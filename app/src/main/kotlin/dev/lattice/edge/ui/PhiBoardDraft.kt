@@ -26,6 +26,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
@@ -140,6 +141,8 @@ internal class PhiBoardDraftController(
     private val engine: ChatEngine,
     private val log: PhiBoardLog,
     private val scope: CoroutineScope,
+    /** The read-only shadow scorer (R2), or null when this board has none. It can never change a draft. */
+    private val shadow: ShadowScorer? = null,
 ) {
     var activeJob by mutableStateOf<Job?>(null)
         private set
@@ -152,6 +155,11 @@ internal class PhiBoardDraftController(
     private var startedAt = 0L
     /** Bumped on every turn, so a turn that finishes late never clears the state of a newer one. */
     private var generation = 0L
+    /** Bumped by every turn, a cancel and a reset, so a late shadow pass never lands on a newer turn. */
+    private val epoch = AtomicLong()
+    private val _shadow = mutableStateMapOf<String, ShadowScore>()
+    /** The last shadow score per tile, for the read-only sheet. Only this controller ever writes it. */
+    val shadowScores: Map<String, ShadowScore> get() = _shadow
 
     private fun elapsedMs(): Long = (System.nanoTime() - startedAt) / 1_000_000L
 
@@ -164,6 +172,7 @@ internal class PhiBoardDraftController(
     /** Starts one draft for [tileId]. Does nothing while a turn is in flight. */
     fun draft(tileId: String, title: String, sub: String, state: String, note: String) {
         if (inFlightTileId != null) return
+        epoch.incrementAndGet()
         val mine = ++generation
         inFlightTileId = tileId
         startedAt = System.nanoTime()
@@ -214,6 +223,9 @@ internal class PhiBoardDraftController(
                     val parsed = parsePhiTileDraft(text)
                     pending[tileId] = TileDraft(tileId, parsed, ms)
                     log.append("draft:$tileId", NodeState.AWAITING_APPROVAL, text, "action=draft; parse_ok=${parsed.parseOk}; proposed_state=${parsed.proposedState ?: "none"}; latency_ms=$ms")
+                    // Only a turn that came back normally is scored: a cancel, a timeout or an error may still
+                    // have the chat model busy, so no shadow pass starts for them.
+                    startShadow(tileId, title, sub, note, if (parsed.parseOk) parsed.note else text.trim())
                 }
             }
         } catch (e: CancellationException) {
@@ -225,10 +237,26 @@ internal class PhiBoardDraftController(
         }
     }
 
+    /**
+     * Starts one shadow pass for a draft that came back normally. Nothing waits for it, and nothing it
+     * produces can reach the draft, the tile or an Accept or a Reject. A pass whose epoch is stale is dropped.
+     */
+    private fun startShadow(tileId: String, title: String, sub: String, note: String, draftText: String) {
+        val scorer = shadow ?: return
+        val mine = epoch.get()
+        val tileWords = PhiShadowMath.tileText(title, sub, note)
+        scope.launch {
+            val score = scorer.score(tileId, tileWords, draftText, mine) { epoch.get() }
+            // A pass that finishes after its draft was accepted, rejected or replaced leaves nothing behind.
+            if (score != null && tileId in pending && epoch.get() == mine) _shadow[tileId] = score
+        }
+    }
+
     /** Stops the turn in flight. The user asked for it, so the log says so; the model is never freed here. */
     fun cancel() {
         val job = activeJob ?: return
         val tileId = inFlightTileId ?: return
+        epoch.incrementAndGet()
         val ms = elapsedMs()
         job.cancel()
         scope.launch { log.append("cancel:$tileId", NodeState.HELD, null, "action=cancel; latency_ms=$ms") }
@@ -236,6 +264,7 @@ internal class PhiBoardDraftController(
 
     /** Cancels the turn in flight and waits for its cleanup, then frees the model. Only the Reset button calls this. */
     fun resetModel(onResetModel: suspend () -> Unit) {
+        epoch.incrementAndGet()
         scope.launch {
             activeJob?.cancelAndJoin()
             onResetModel()
@@ -246,12 +275,14 @@ internal class PhiBoardDraftController(
     /** The user accepted the staged draft for [tileId]; [appliedState] is the state they chose, or null. */
     fun accept(tileId: String, appliedState: String?, noteMode: String, parseOk: Boolean) {
         pending.remove(tileId)
+        _shadow.remove(tileId)
         scope.launch { log.append("accept:$tileId", NodeState.DONE, null, "action=accept; applied_state=${appliedState ?: "none"}; note_mode=$noteMode; parse_ok=$parseOk") }
     }
 
     /** The user dropped the staged draft for [tileId]. The tile's own note is left exactly as it is. */
     fun reject(tileId: String) {
         pending.remove(tileId)
+        _shadow.remove(tileId)
         scope.launch { log.append("reject:$tileId", NodeState.SKIPPED, null, "action=reject") }
     }
 }
