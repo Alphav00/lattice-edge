@@ -34,8 +34,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.lattice.edge.ui.theme.InstrumentSize
+import dev.lattice.edge.ui.theme.InstrumentSpacing
+import dev.lattice.edge.ui.theme.PhiSize
+import dev.lattice.edge.ui.theme.PhiSpacing
 
 /*
  * Phi tab: Chi's Agents of Phi board (Board A1-D7, tile inspector, Deck bench and roster) as a native screen.
@@ -114,18 +117,18 @@ internal fun PhiBoard() {
     val seats = remember { mutableStateMapOf<String, String>().also { m -> PhiSeats.forEach { m[it.key] = store.seat(it.key) } } }
     var sel by remember { mutableStateOf("C2") }
     val all = PhiLanes.flatMap { it.tiles }
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(PhiSpacing.xl)) {
         PhiPanel {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(Modifier.fillMaxWidth().padding(start = 62.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(PhiSpacing.grid)) {
+                Row(Modifier.fillMaxWidth().padding(start = PhiSize.laneIndent), horizontalArrangement = Arrangement.spacedBy(PhiSpacing.grid)) {
                     listOf("A · Idea", "B · Build", "C · Test", "D · Gate").forEach {
                         Text(it, Modifier.weight(1f), color = Gold, fontSize = 9.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                     }
                 }
                 PhiLanes.forEach { lane ->
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(PhiSpacing.grid)) {
                         Column(
-                            Modifier.size(width = 56.dp, height = 56.dp).background(WellBg, RoundedCornerShape(10.dp)).border(1.dp, Color(0xFF3A3350), RoundedCornerShape(10.dp)).padding(horizontal = 5.dp),
+                            Modifier.size(width = PhiSize.tile, height = PhiSize.tile).background(WellBg, RoundedCornerShape(PhiSize.cornerTile)).border(InstrumentSize.hairline, Color(0xFF3A3350), RoundedCornerShape(PhiSize.cornerTile)).padding(horizontal = PhiSpacing.sm),
                             verticalArrangement = Arrangement.Center,
                         ) {
                             Text(lane.name, color = Cream, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, softWrap = false)
@@ -133,14 +136,14 @@ internal fun PhiBoard() {
                         }
                         lane.tiles.forEach { tile ->
                             val st = states[tile.id] ?: tile.state
-                            val shape = RoundedCornerShape(10.dp)
+                            val shape = RoundedCornerShape(PhiSize.cornerTile)
                             val dim = st == PhiState.FOG
                             Column(
-                                Modifier.weight(1f).height(56.dp).background(st.bg, shape)
-                                    .border(BorderStroke(if (tile.id == sel) 2.5.dp else 1.5.dp, if (tile.id == sel) Cream else st.line), shape)
+                                Modifier.weight(1f).height(PhiSize.tile).background(st.bg, shape)
+                                    .border(BorderStroke(if (tile.id == sel) PhiSize.edgeStrong else PhiSize.edgeThin, if (tile.id == sel) Cream else st.line), shape)
                                     .clickable { sel = tile.id }
                                     .semantics { contentDescription = "Tile ${tile.id}, ${tile.title} ${tile.sub}, ${st.label}" }
-                                    .padding(horizontal = 5.dp, vertical = 4.dp),
+                                    .padding(horizontal = PhiSpacing.sm, vertical = InstrumentSpacing.xs),
                                 verticalArrangement = Arrangement.SpaceBetween,
                             ) {
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -155,25 +158,25 @@ internal fun PhiBoard() {
                 }
             }
         }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            PhiLinks.forEach { (l, c) -> Text(l, color = c, fontSize = 10.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, modifier = Modifier.border(1.dp, c, RoundedCornerShape(5.dp)).padding(horizontal = 6.dp, vertical = 2.dp)) }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(PhiSpacing.grid), verticalArrangement = Arrangement.spacedBy(PhiSpacing.grid)) {
+            PhiLinks.forEach { (l, c) -> Text(l, color = c, fontSize = 10.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, modifier = Modifier.border(InstrumentSize.hairline, c, RoundedCornerShape(PhiSize.cornerChip)).padding(horizontal = PhiSpacing.grid, vertical = InstrumentSpacing.xxs)) }
         }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(InstrumentSpacing.md), verticalArrangement = Arrangement.spacedBy(InstrumentSpacing.xs)) {
             PhiState.entries.forEach { Text("${it.mark} ${it.label}", color = if (it == PhiState.YOU) Cyan else it.ink, fontSize = 11.sp) }
         }
         val cur = all.first { it.id == sel }
         val curState = states[sel] ?: cur.state
         PhiPanel(border = curState.line) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(InstrumentSpacing.sm)) {
                 Text("Tile ${cur.id} · ${PhiLanes.first { l -> l.tiles.any { it.id == sel } }.name} lane", color = Gold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 Text(cur.title + if (cur.sub.isNotEmpty()) " · ${cur.sub}" else "", color = Cream, fontSize = 18.sp, fontFamily = FontFamily.Serif)
                 Text("Set this tile", color = Muted, fontSize = 11.sp)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(PhiSpacing.grid), verticalArrangement = Arrangement.spacedBy(PhiSpacing.grid)) {
                     PhiState.entries.forEach { s ->
                         val on = s == curState
                         Box(
-                            Modifier.heightIn(min = 44.dp).background(if (on) s.line else WellBg, RoundedCornerShape(10.dp)).border(1.dp, s.line, RoundedCornerShape(10.dp))
-                                .clickable { states[sel] = s; store.setState(sel, s) }.padding(horizontal = 12.dp),
+                            Modifier.heightIn(min = PhiSize.rowMin).background(if (on) s.line else WellBg, RoundedCornerShape(PhiSize.cornerTile)).border(InstrumentSize.hairline, s.line, RoundedCornerShape(PhiSize.cornerTile))
+                                .clickable { states[sel] = s; store.setState(sel, s) }.padding(horizontal = InstrumentSpacing.md),
                             contentAlignment = Alignment.Center,
                         ) { Text(s.label, color = if (on) Void else Cream, fontSize = 12.sp, fontWeight = FontWeight.Bold) }
                     }
@@ -184,15 +187,15 @@ internal fun PhiBoard() {
             }
         }
         PhiPanel {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(InstrumentSpacing.sm)) {
                 Text("ACTIVE FIELD BENCH (1 LOCAL SLOT · NO OOM)", color = Gold, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Column(Modifier.weight(1f).background(Color(0xFF0E2326), RoundedCornerShape(12.dp)).border(1.5.dp, Cyan, RoundedCornerShape(12.dp)).padding(10.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(InstrumentSpacing.sm)) {
+                    Column(Modifier.weight(1f).background(Color(0xFF0E2326), RoundedCornerShape(PhiSize.cornerCard)).border(PhiSize.edgeThin, Cyan, RoundedCornerShape(PhiSize.cornerCard)).padding(PhiSpacing.xl)) {
                         Text("Local slot (1/1)", color = Cyan, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
                         Text("Val · on-device", color = Cream, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                         Text("Private OK · \$0", color = Muted, fontSize = 11.sp)
                     }
-                    Column(Modifier.weight(1f).background(Color(0xFF1D1835), RoundedCornerShape(12.dp)).border(1.5.dp, Amethyst, RoundedCornerShape(12.dp)).padding(10.dp)) {
+                    Column(Modifier.weight(1f).background(Color(0xFF1D1835), RoundedCornerShape(PhiSize.cornerCard)).border(PhiSize.edgeThin, Amethyst, RoundedCornerShape(PhiSize.cornerCard)).padding(PhiSpacing.xl)) {
                         Text("Off-line sub", color = Amethyst, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
                         Text("Bunny · MiniMax", color = Cream, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                         Text("No private · 5h/7d", color = Muted, fontSize = 11.sp)
@@ -201,23 +204,23 @@ internal fun PhiBoard() {
             }
         }
         PhiPanel {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(InstrumentSpacing.sm)) {
                 Text("SUMMONABLE ROSTER (TAP A CARD TO CHANGE ITS STATUS)", color = Gold, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                 PhiSeats.chunked(2).forEach { pair ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(InstrumentSpacing.sm)) {
                         pair.forEach { s ->
                             val cur2 = seats[s.key] ?: "ready"
                             Column(
-                                Modifier.weight(1f).heightIn(min = 96.dp).background(if (s.local) Color(0xFF0E2326) else WellBg, RoundedCornerShape(12.dp))
-                                    .border(1.5.dp, if (s.local) Cyan else Color(0xFF3A3C55), RoundedCornerShape(12.dp))
+                                Modifier.weight(1f).heightIn(min = PhiSize.cardMin).background(if (s.local) Color(0xFF0E2326) else WellBg, RoundedCornerShape(PhiSize.cornerCard))
+                                    .border(PhiSize.edgeThin, if (s.local) Cyan else Color(0xFF3A3C55), RoundedCornerShape(PhiSize.cornerCard))
                                     .clickable { val n = SeatStates[(SeatStates.indexOf(cur2) + 1) % SeatStates.size]; seats[s.key] = n; store.setSeat(s.key, n) }
                                     .semantics { contentDescription = "${s.name} card, ${cur2}, tap to change" }
-                                    .padding(10.dp),
-                                verticalArrangement = Arrangement.spacedBy(3.dp),
+                                    .padding(PhiSpacing.xl),
+                                verticalArrangement = Arrangement.spacedBy(PhiSpacing.xs),
                             ) {
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                     Text(s.name, color = Cream, fontSize = 14.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif, maxLines = 1)
-                                    Text(s.tag, color = Void, fontSize = 9.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, softWrap = false, modifier = Modifier.background(Gold, RoundedCornerShape(5.dp)).padding(horizontal = 5.dp, vertical = 1.dp))
+                                    Text(s.tag, color = Void, fontSize = 9.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, softWrap = false, modifier = Modifier.background(Gold, RoundedCornerShape(PhiSize.cornerChip)).padding(horizontal = PhiSpacing.sm, vertical = InstrumentSize.hairline))
                                 }
                                 Text(s.role, color = Cream, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                 Text(s.line, color = Muted, fontSize = 11.sp)
@@ -239,5 +242,5 @@ internal fun PhiBoard() {
 
 @Composable
 private fun PhiPanel(border: Color = Hair, content: @Composable () -> Unit) {
-    Box(Modifier.fillMaxWidth().background(PanelBg, RoundedCornerShape(16.dp)).border(1.dp, border, RoundedCornerShape(16.dp)).padding(12.dp)) { content() }
+    Box(Modifier.fillMaxWidth().background(PanelBg, RoundedCornerShape(PhiSize.cornerPanel)).border(InstrumentSize.hairline, border, RoundedCornerShape(PhiSize.cornerPanel)).padding(InstrumentSpacing.md)) { content() }
 }
