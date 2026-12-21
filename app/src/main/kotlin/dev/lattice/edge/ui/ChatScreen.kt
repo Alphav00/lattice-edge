@@ -1672,7 +1672,7 @@ private fun ActionTagChip(label: String, accent: Color = MaterialTheme.colorSche
                 },
             )
             .border(
-                1.dp,
+                InstrumentSize.hairline,
                 when {
                     cold -> if (accent == cs.primary) ColdOccultPalette.ember else ColdOccultPalette.outline
                     useAeroGlass -> AeroPalette.borderMetal
