@@ -21,7 +21,6 @@ import dev.lattice.edge.model.ChatMsg
 import dev.lattice.edge.model.EngineId
 import dev.lattice.edge.model.Role
 import dev.lattice.edge.model.ToolSpec
-import dev.lattice.edge.router.OffDeviceToolGate
 import dev.lattice.edge.router.Router
 import dev.lattice.edge.tools.ConfirmationBroker
 import kotlinx.coroutines.Dispatchers
@@ -54,22 +53,11 @@ class ChatRepositoryMemoryTest {
     private class FakeLocal(var script: List<ChatEvent> = listOf(ChatEvent.Token("hi from the phone"), ChatEvent.Done)) : ChatEngine {
         override val id = EngineId.GGUF
         var lastHistory: List<ChatMsg> = emptyList()
-        /** Every tool list the engine was offered, one entry per turn. */
-        val toolsSeen = ArrayList<List<ToolSpec>>()
-        /**
-         * True when, while a turn ran, the off-device gate would refuse a call carrying the local-only
-         * value. Sampled inside the stream: the mask is installed only while the turn runs, so it cannot
-         * be read after the turn.
-         */
-        var localOnlyRefused = false
         /** Runs inside the stream, before the script (to change settings mid-turn or throw). */
         var during: suspend () -> Unit = {}
         override suspend fun available() = true
         override fun stream(history: List<ChatMsg>, tools: List<ToolSpec>): Flow<ChatEvent> = flow {
             lastHistory = history
-            toolsSeen += tools
-            localOnlyRefused = localOnlyRefused ||
-                OffDeviceToolGate.carriesLocalOnly("""{"code":"SECRET-4321"}""")
             during()
             script.forEach { emit(it) }
         }
@@ -78,7 +66,6 @@ class ChatRepositoryMemoryTest {
     private lateinit var db: AppDatabase
     private lateinit var store: MemoryStoreRepository
     private lateinit var settings: SettingsRepository
-    private lateinit var engine: FakeEngine
     private lateinit var local: FakeLocal
     private lateinit var repo: ChatRepository
 
@@ -90,15 +77,6 @@ class ChatRepositoryMemoryTest {
             .build()
         store = MemoryStoreRepository(db, ConfirmationBroker(allowNonInteractiveBypass = true))
         settings = SettingsRepository(targetContext)
-        engine = FakeEngine()
-        // Every turn goes to the one fake engine, with an off-device tool the gate may withhold.
-        val router = Router(
-            engines = mapOf(EngineId.GEMMA to engine),
-            network = { true },
-            tools = emptyList(),
-            // Stands for every off-device tool (an MCP server's tool): what the gate must withhold.
-            extraTools = { listOf(OFF_DEVICE_TOOL) },
-        )
         local = FakeLocal()
         val router = Router(mapOf(EngineId.GGUF to local), { true }, emptyList())
         repo = ChatRepository(
@@ -106,8 +84,6 @@ class ChatRepositoryMemoryTest {
             memory = ChatMemory(records = { store.list() }, io = Dispatchers.Unconfined),
         )
         runBlocking {
-            // Settings persist between tests in one JVM, so every test sets what it reads.
-            settings.setPrivate(false)
             save("name", "Chi-NAME-VALUE")
             save("door_code", "SECRET-4321", tags = listOf("Local_Only"))
         }
@@ -151,8 +127,6 @@ class ChatRepositoryMemoryTest {
         settings.setMemoryInChat(false)
         val session = repo.ensureSession()
         repo.send("what's my name?")
-        assertTrue(engine.lastHistory.none { it.memory })
-        assertFalse(engine.lastHistory.any { "Chi-NAME-VALUE" in it.content })
         assertTrue(local.lastHistory.none { it.memory })
         assertFalse(local.lastHistory.any { "Chi-NAME-VALUE" in it.content })
         val reply = db.messageDao().observeSession(session).first().last()
@@ -161,7 +135,6 @@ class ChatRepositoryMemoryTest {
 
     @Test fun error_row_has_no_memory_note() = runBlocking<Unit> {
         settings.setMemoryInChat(true)
-        engine.script = listOf(ChatEvent.Error("boom"))
         local.script = listOf(ChatEvent.Error("boom"))
         val session = repo.ensureSession()
         repo.send("what's my name?")
@@ -190,7 +163,6 @@ class ChatRepositoryMemoryTest {
     /** PR 215 MINOR 10: a turn that throws still stores an error row with the turn's Private mode. */
     @Test fun a_thrown_engine_error_stores_an_error_row_with_the_turn_private_value() = runBlocking<Unit> {
         settings.setPrivate(false)
-        engine.during = { throw IllegalStateException("engine blew up") }
         local.during = { throw IllegalStateException("engine blew up") }
         val session = repo.newSession()
         repo.send("will this fail")
@@ -203,7 +175,6 @@ class ChatRepositoryMemoryTest {
     /** PR 215 MINOR 10: Private mode switched on during a turn does not change that turn's rows. */
     @Test fun private_mode_flipped_mid_turn_keeps_the_turn_value() = runBlocking<Unit> {
         settings.setPrivate(false)
-        engine.during = { settings.setPrivate(true) }
         local.during = { settings.setPrivate(true) }
         val session = repo.newSession()
         repo.send("an ordinary question")
@@ -218,7 +189,6 @@ class ChatRepositoryMemoryTest {
     @Test fun a_chat_turn_cancels_a_dream_on_gemma_and_starts_the_quiet_period() = runBlocking<Unit> {
         settings.setPrivate(false)
         val lease = DreamLease()
-        val leased = ChatRepository(db.messageDao(), db.sessionDao(), Router(mapOf(EngineId.GEMMA to engine), { true }, emptyList()), settings, dreamLease = lease)
         val leased = ChatRepository(db.messageDao(), db.sessionDao(), Router(mapOf(EngineId.GGUF to local), { true }, emptyList()), settings, dreamLease = lease)
         val dream = Job()
         assertEquals(null, lease.tryAcquire(dream, EngineId.GEMMA))
@@ -226,7 +196,6 @@ class ChatRepositoryMemoryTest {
         val dream2 = Job()
         assertEquals(null, lease.tryAcquire(dream2, EngineId.GEMMA))
         var sawStreaming = false
-        engine.during = { sawStreaming = lease.chatStreaming }
         local.during = { sawStreaming = lease.chatStreaming }
         leased.send("hello")
         assertTrue(dream2.isCancelled)

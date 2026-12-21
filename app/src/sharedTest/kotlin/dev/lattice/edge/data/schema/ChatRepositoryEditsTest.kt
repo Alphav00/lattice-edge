@@ -40,18 +40,6 @@ import org.junit.runner.RunWith
 class ChatRepositoryEditsTest {
     private val targetContext get() = InstrumentationRegistry.getInstrumentation().targetContext
 
-    private companion object {
-        /** Stands for every off-device tool (an MCP server's tool); what the gate must withhold. */
-        val OFF_DEVICE_TOOL = ToolSpec("mcp_probe", "an off-device tool")
-    }
-
-    private class FakeEngine : ChatEngine {
-        // Gemma, not GGUF: Nano and GGUF are never offered any tool, so a turn they answer would prove
-        // nothing about the off-device gate this test is about.
-        override val id = EngineId.GEMMA
-        val calls = ArrayList<List<ChatMsg>>()
-        /** Every tool list the engine was offered, one entry per turn. */
-        val toolsSeen = ArrayList<List<ToolSpec>>()
     private class FakeLocal : ChatEngine {
         override val id = EngineId.GEMMA
         val calls = ArrayList<List<ChatMsg>>()
@@ -60,7 +48,6 @@ class ChatRepositoryEditsTest {
         override suspend fun available() = true
         override fun stream(history: List<ChatMsg>, tools: List<ToolSpec>): Flow<ChatEvent> = flow {
             calls += history
-            toolsSeen += tools
             offered += tools.map { it.name }
             emit(ChatEvent.Token("answer ${++replies}"))
             emit(ChatEvent.Done)
@@ -69,7 +56,6 @@ class ChatRepositoryEditsTest {
 
     private lateinit var db: AppDatabase
     private lateinit var settings: SettingsRepository
-    private lateinit var engine: FakeEngine
     private lateinit var local: FakeLocal
     private lateinit var repo: ChatRepository
     private val changed = ArrayList<Long>()
@@ -171,24 +157,23 @@ class ChatRepositoryEditsTest {
         val reply = db.messageDao().insert(MessageEntity(role = Role.ASSISTANT.name, content = "failed", isError = true, sessionId = session, isPrivate = true))
 
         repo.regenerate(reply)
-        // Every engine runs on the phone now, so the question does reach one. What must not happen is that
-        // it leaves the phone: a private turn is offered no off-device tool, and the gate is closed while it
-        // runs, so no MCP call can carry the text out.
-        assertTrue("the private turn was offered an off-device tool", engine.toolsSeen.last().none { it.name == OFF_DEVICE_TOOL.name })
+        assertStayedOnPhone(1)
 
         val newest = rows(session).last().id
         assertTrue(rows(session).last().isPrivate)
         repo.edit(q, "secret question, edited")
-        assertTrue("the private turn was offered an off-device tool", engine.toolsSeen.last().none { it.name == OFF_DEVICE_TOOL.name })
+        assertStayedOnPhone(2)
         assertTrue(rows(session).first().isPrivate)
         assertFalse(rows(session).any { it.id == newest })
+    } }
 
-        // Control: a plain turn is offered the tool, so the two assertions above mean something.
-        repo.send("an ordinary question")
-        assertTrue("a plain turn must be offered the off-device tool", engine.toolsSeen.last().any { it.name == OFF_DEVICE_TOOL.name })
-    }
+    @Test fun a_plain_question_is_offered_the_off_device_tool() = runBlocking<Unit> { gated {
+        repo.ensureSession()
+        repo.send("hello")
+        assertTrue("the control must see the tool, or the private tests prove nothing", webTool.name in local.offered.single())
+    } }
 
-    @Test fun an_edited_on_device_only_question_keeps_its_mark_and_stays_off_the_phone() = runBlocking<Unit> {
+    @Test fun an_edited_on_device_only_question_keeps_its_mark_and_stays_on_the_phone() = runBlocking<Unit> { gated {
         val session = repo.ensureSession()
         val q = db.messageDao().insert(MessageEntity(role = Role.USER.name, content = "about my screen", routeReason = LocalOnlyRows.MARKER, sessionId = session))
 

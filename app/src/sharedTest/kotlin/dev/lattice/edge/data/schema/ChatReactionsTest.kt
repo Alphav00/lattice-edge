@@ -24,7 +24,6 @@ import dev.lattice.edge.model.ChatMsg
 import dev.lattice.edge.model.EngineId
 import dev.lattice.edge.model.Role
 import dev.lattice.edge.model.ToolSpec
-import dev.lattice.edge.router.OffDeviceToolGate
 import dev.lattice.edge.router.RouteRequest
 import dev.lattice.edge.router.Router
 import dev.lattice.edge.tools.ConfirmationBroker
@@ -53,32 +52,12 @@ import org.junit.runner.RunWith
 class ChatReactionsTest {
     private val targetContext get() = InstrumentationRegistry.getInstrumentation().targetContext
 
-    private companion object {
-        /** Stands for every off-device tool (an MCP server's tool); what the gate must withhold. */
-        val OFF_DEVICE_TOOL = ToolSpec("mcp_probe", "an off-device tool")
-    }
-
-    private class FakeEngine : ChatEngine {
-        // Gemma, not GGUF: Nano and GGUF are never offered any tool, so a turn they answer would prove
-        // nothing about the off-device gate this test is about.
-        override val id = EngineId.GEMMA
     private class FakeLocal : ChatEngine {
         override val id = EngineId.GGUF
         var lastHistory: List<ChatMsg> = emptyList()
-        /** Every tool list the engine was offered, one entry per turn. */
-        val toolsSeen = ArrayList<List<ToolSpec>>()
-        /**
-         * True when, while a turn ran, the off-device gate would refuse a call carrying the local-only
-         * meaning. Sampled inside the stream: the mask is installed only while the turn runs, so it cannot
-         * be read after the turn.
-         */
-        var localOnlyRefused = false
         override suspend fun available() = true
         override fun stream(history: List<ChatMsg>, tools: List<ToolSpec>): Flow<ChatEvent> = flow {
             lastHistory = history
-            toolsSeen += tools
-            localOnlyRefused = localOnlyRefused ||
-                OffDeviceToolGate.carriesLocalOnly("""{"meaning":"secret-unicorn-meaning"}""")
             emit(ChatEvent.Token("ok"))
             emit(ChatEvent.Done)
         }
