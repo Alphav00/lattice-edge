@@ -288,7 +288,12 @@ class Router(
         // Gemma goes first for tools only when the active .litertlm file takes them (#113);
         // otherwise the request follows the normal on-device order.
         val gemmaForTools = needsTools && gemmaSupportsTools()
-        val local = localChain(gemmaForTools, tokens + memoryTokens, preferredLocal, nanoFits(req.history))
+        // Chi 2026-12-21: a turn that carries screen text does not wait for Gemini Nano. Nano's readiness
+        // probe costs about two seconds when AICore is not ready, and the screen turn falls back to Gemma
+        // anyway. A Nano the user pinned explicitly still goes first.
+        val screenText = req.screen?.let { !it.local.isEmpty } == true
+        val nanoAllowed = !screenText || preferredLocal == EngineId.NANO
+        val local = localChain(gemmaForTools, tokens + memoryTokens, preferredLocal, nanoFits(req.history), nanoAllowed)
         fun localOnly(reason: String) = RouteDecision(local, reason, needsTools)
         val toolsReason = when {
             gemmaForTools -> "tools needed: LiteRT-LM"
@@ -806,8 +811,10 @@ class Router(
     private fun nanoFits(history: List<ChatMsg>): Boolean =
         history.none { it.role != Role.SYSTEM && it.content.length > config.nanoMaxTurnChars }
 
-    private suspend fun localChain(gemmaForTools: Boolean, tokens: Int, preferred: EngineId?, nanoFits: Boolean): List<EngineId> {
-        val nanoOk = nanoFits && isAvailable(EngineId.NANO)
+    private suspend fun localChain(gemmaForTools: Boolean, tokens: Int, preferred: EngineId?, nanoFits: Boolean, nanoAllowed: Boolean): List<EngineId> {
+        // The Nano probe runs only when the turn wants Nano. A screen turn skips it entirely: no wait, no
+        // cooldown entry, and Gemma answers straight away.
+        val nanoOk = nanoAllowed && nanoFits && isAvailable(EngineId.NANO)
         val gemmaOk = isAvailable(EngineId.GEMMA)
         val ggufOk = isAvailable(EngineId.GGUF)
         val base = when {

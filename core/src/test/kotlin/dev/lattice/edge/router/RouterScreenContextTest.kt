@@ -4,6 +4,7 @@ import dev.lattice.edge.engine.ChatEngine
 import dev.lattice.edge.model.ChatEvent
 import dev.lattice.edge.model.ChatMsg
 import dev.lattice.edge.model.EngineId
+import dev.lattice.edge.model.ModelChoice
 import dev.lattice.edge.model.Role
 import dev.lattice.edge.model.ToolSpec
 import dev.lattice.edge.screen.ScreenContext
@@ -22,8 +23,10 @@ import org.junit.Test
 class RouterScreenContextTest {
     private class Fake(override val id: EngineId, val fail: Boolean = false) : ChatEngine {
         var calls = 0
+        /** How often the router asked this engine whether it is ready: the probe that costs the wait. */
+        var availabilityChecks = 0
         var history: List<ChatMsg> = emptyList()
-        override suspend fun available() = true
+        override suspend fun available(): Boolean { availabilityChecks++; return true }
         override fun stream(history: List<ChatMsg>, tools: List<ToolSpec>): Flow<ChatEvent> = flow {
             calls++; this@Fake.history = history
             if (fail) emit(ChatEvent.Error("boom")) else { emit(ChatEvent.Token("ok")); emit(ChatEvent.Done) }
@@ -87,16 +90,56 @@ class RouterScreenContextTest {
 
     @Test fun each_engine_gets_its_own_screen_block() = runTest {
         val b = blocks()
-        val nano = Rig().also { it.router.run(RouteRequest(q, screen = b)).toList() }
+        // A screen turn skips Nano unless the user pinned it, so the small nano block is used only then.
+        val nano = Rig().also {
+            it.router.run(RouteRequest(q, screen = b, choice = ModelChoice.Local(EngineId.NANO))).toList()
+        }
         assertEquals(b.nano.text, nano.nano.history.single { it.screen }.content)
 
-        val gemma = Rig(nano = Fake(EngineId.NANO, fail = true)).also { it.router.run(RouteRequest(q, screen = b)).toList() }
+        val gemma = Rig().also { it.router.run(RouteRequest(q, screen = b)).toList() }
         assertEquals(b.local.text, gemma.gemma.history.single { it.screen }.content)
         assertTrue(b.local.text.length > b.nano.text.length)
     }
 
-    @Test fun screen_block_sits_after_the_system_text_and_before_the_turns() = runTest {
+    /** The default screen turn reaches Gemma, with the screen block in the same place in the prompt. */
+    @Test fun a_screen_turn_reaches_gemma_with_the_screen_block_in_place() = runTest {
         val rig = Rig().also { it.router.run(RouteRequest(q, screen = blocks())).toList() }
+        val h = rig.gemma.history
+        assertEquals(listOf(Role.SYSTEM, Role.SYSTEM, Role.USER), h.map { it.role })
+        assertTrue(h[1].screen && !h[0].screen)
+        assertEquals("summarise this screen", h.last().content)
+    }
+
+    /**
+     * Chi 2026-12-21: a screen turn does not wait for Gemini Nano. The readiness probe costs about two
+     * seconds when AICore is not ready, and the screen turn falls back to Gemma anyway.
+     */
+    @Test fun a_screen_turn_does_not_probe_nano() = runTest {
+        val rig = Rig()
+        val d = rig.router.decide(RouteRequest(q, screen = blocks()))
+        assertEquals(0, rig.nano.availabilityChecks)
+        assertEquals(listOf(EngineId.GEMMA), d.order)
+        assertTrue(rig.gemma.availabilityChecks > 0)
+    }
+
+    @Test fun a_plain_turn_still_probes_nano() = runTest {
+        val rig = Rig()
+        rig.router.decide(RouteRequest(q))
+        assertTrue(rig.nano.availabilityChecks > 0)
+    }
+
+    /** A Nano the user pinned explicitly still takes a screen turn, with its own smaller block. */
+    @Test fun a_pinned_nano_still_takes_a_screen_turn() = runTest {
+        val rig = Rig()
+        val d = rig.router.decide(RouteRequest(q, screen = blocks(), choice = ModelChoice.Local(EngineId.NANO)))
+        assertEquals(EngineId.NANO, d.order.first())
+        assertTrue(rig.nano.availabilityChecks > 0)
+    }
+
+    @Test fun screen_block_sits_after_the_system_text_and_before_the_turns() = runTest {
+        val rig = Rig().also {
+            it.router.run(RouteRequest(q, screen = blocks(), choice = ModelChoice.Local(EngineId.NANO))).toList()
+        }
         val h = rig.nano.history
         assertEquals(listOf(Role.SYSTEM, Role.SYSTEM, Role.USER), h.map { it.role })
         assertTrue(h[1].screen && !h[0].screen)
