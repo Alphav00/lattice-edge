@@ -245,6 +245,21 @@ screens. `maxTokens` and `thinking = false` are unchanged.
 Tests: `KeyboardRunPromptTest` (fencing, chip resolution, what a run may read, context placement, engine
 choice) plus the updated `RefineSessionTest` rows, in `:core`.
 
+## 12. Push record (2026-12-22)
+
+- Branch `batch/2026-12-22-ime-m1-spec-lock` is on the remote. **No pull request was opened and nothing was
+  merged.**
+- The push went through the connected GitHub app, which writes text only and commits one file set per call,
+  so the remote history does not mirror the four local commits one-to-one. The **file contents are
+  identical**: every one of the 20 pushed text files has the same git blob SHA on the remote as in
+  `3292d686` (checked file by file against the remote tree).
+- The four artboard renders (`docs/keyboard/artboards/renders/artboard*.png`, 876 KB of binary) are
+  **not on the remote**: the app cannot write a binary file, and a base64 copy would be a text file that
+  no image viewer opens. Chi's decision (2026-12-22): the remote keeps the self-contained artboard HTML
+  and `manifest.json` (which carries the sha256 of every render), and the PNGs stay local.
+- Local commits: `f7fcdf2d` (this lock), `c09da802` (S1), `692fec1e` (D4 sizes), `3292d686` (S2), plus
+  this record. The branch stays unmerged until the S2 CI run is green.
+
 ## 11. Verification notes
 
 - The build ran locally in this sandbox: JDK 21 (Temurin), Android SDK 37.2 (platform, build-tools
