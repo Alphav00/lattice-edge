@@ -50,6 +50,8 @@ data class KeyboardSettings(
     val languages: List<String> = DEFAULT_LANGUAGES,
     /** The Translate instruction. */
     val translateInstruction: String = DEFAULT_TRANSLATE_INSTRUCTION,
+    /** Translate reads the page and the open chat too. Off by default (artboard 3: "Off for Translate"). */
+    val translateIncludeContext: Boolean = false,
     /** The keyboard-only prompt's own settings (artboard 4). */
     val prompt: PromptSettings = PromptSettings.DEFAULT,
 ) {

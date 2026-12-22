@@ -49,6 +49,7 @@ import dev.lattice.edge.hash.sha256
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import java.util.UUID
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -98,6 +99,39 @@ internal const val TAB_SETTINGS = 3
 internal const val TAB_STATUS = 4
 internal const val TAB_HORUS = 5
 
+/**
+ * Settings > Keyboard's own small stack: the root screen (mockup artboard 1) and its three sub-screens.
+ * [Chip] carries the chip's name ("Tighten", "Polish", "Deconstruct").
+ */
+sealed interface KeyboardRoute {
+    data object Root : KeyboardRoute
+    data class Chip(val name: String) : KeyboardRoute
+    data object Tones : KeyboardRoute
+    data object Prompt : KeyboardRoute
+}
+
+/** Saves the route as one string, so the open sub-screen survives a rotation. */
+private val KeyboardRouteSaver = Saver<KeyboardRoute?, String>(
+    save = { route ->
+        when (route) {
+            null -> ""
+            KeyboardRoute.Root -> "root"
+            is KeyboardRoute.Chip -> "chip:" + route.name
+            KeyboardRoute.Tones -> "tones"
+            KeyboardRoute.Prompt -> "prompt"
+        }
+    },
+    restore = { saved ->
+        when {
+            saved == "root" -> KeyboardRoute.Root
+            saved.startsWith("chip:") -> KeyboardRoute.Chip(saved.removePrefix("chip:"))
+            saved == "tones" -> KeyboardRoute.Tones
+            saved == "prompt" -> KeyboardRoute.Prompt
+            else -> null
+        }
+    },
+)
+
 @Composable
 fun AppRoot(
     graph: AppGraph,
@@ -113,8 +147,8 @@ fun AppRoot(
     var memoryOpen by rememberSaveable { mutableStateOf(false) }
     // Connections (user-added MCP servers): full screen over the tabs, opened from Settings.
     var connectionsOpen by rememberSaveable { mutableStateOf(false) }
-    /** Settings > Keyboard (mockup artboard 1). */
-    var keyboardOpen by rememberSaveable { mutableStateOf(false) }
+    /** Settings > Keyboard (mockup artboards 1-4): the root screen and its three sub-screens. Null = closed. */
+    var keyboardRoute by rememberSaveable(stateSaver = KeyboardRouteSaver) { mutableStateOf<KeyboardRoute?>(null) }
     // Hub UI kit (issue #173): the tabs, the accordion and the expandable section, opened from Settings > System > Developer.
     var kitOpen by rememberSaveable { mutableStateOf(false) }
     // Hex Lab: Hex's colours and motion, the app's edge shape and glow; opened by tapping Hex in the Hub core.
@@ -166,10 +200,24 @@ fun AppRoot(
         AppFrame(tab, { tab = it; kitOpen = false }, hex = false) {
             HubShowcaseScreen(onClose = { kitOpen = false })
         }
-    } else if (keyboardOpen) {
-        BackHandler { keyboardOpen = false }
-        AppFrame(tab, { tab = it; keyboardOpen = false }, hex = false) {
-            KeyboardSettingsScreen(graph, onClose = { keyboardOpen = false })
+    } else if (keyboardRoute != null) {
+        val route = keyboardRoute
+        // Back pops a sub-screen to the Keyboard root first, and the root closes Settings > Keyboard.
+        BackHandler { keyboardRoute = if (route is KeyboardRoute.Root) null else KeyboardRoute.Root }
+        AppFrame(tab, { tab = it; keyboardRoute = null }, hex = false) {
+            when (route) {
+                KeyboardRoute.Root -> KeyboardSettingsScreen(
+                    graph,
+                    onClose = { keyboardRoute = null },
+                    onOpenChip = { keyboardRoute = KeyboardRoute.Chip(it) },
+                    onOpenTones = { keyboardRoute = KeyboardRoute.Tones },
+                    onOpenPrompt = { keyboardRoute = KeyboardRoute.Prompt },
+                )
+                is KeyboardRoute.Chip -> KeyboardChipScreen(graph, route.name, onClose = { keyboardRoute = KeyboardRoute.Root })
+                KeyboardRoute.Tones -> KeyboardTonesScreen(graph, onClose = { keyboardRoute = KeyboardRoute.Root })
+                KeyboardRoute.Prompt -> KeyboardPromptScreen(graph, onClose = { keyboardRoute = KeyboardRoute.Root })
+                null -> Unit
+            }
         }
     } else if (connectionsOpen) {
         BackHandler { connectionsOpen = false }
@@ -228,7 +276,7 @@ fun AppRoot(
                     editMacroId = editMacroId,
                     onConsumeEditRequest = onConsumeEditRequest,
                 )
-                TAB_SETTINGS -> SettingsScreen(graph, onOpenMemory = { memoryOpen = true }, onOpenDecide = openDecide, onOpenConnections = { connectionsOpen = true }, onOpenKit = { kitOpen = true }, onOpenHexLab = { hexLabOpen = true }, onOpenKeyboard = { keyboardOpen = true })
+                TAB_SETTINGS -> SettingsScreen(graph, onOpenMemory = { memoryOpen = true }, onOpenDecide = openDecide, onOpenConnections = { connectionsOpen = true }, onOpenKit = { kitOpen = true }, onOpenHexLab = { hexLabOpen = true }, onOpenKeyboard = { keyboardRoute = KeyboardRoute.Root })
                 TAB_HORUS -> CockpitScreen()
                 else -> StatusScreen(graph, onOpenSettings = { tab = TAB_SETTINGS })
             }

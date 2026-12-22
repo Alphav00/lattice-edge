@@ -46,9 +46,9 @@ import kotlin.math.roundToInt
 fun KeyboardSettingsScreen(
     graph: AppGraph,
     onClose: () -> Unit,
-    onOpenChip: (String) -> Unit = {},
-    onOpenTones: () -> Unit = {},
-    onOpenPrompt: () -> Unit = {},
+    onOpenChip: (String) -> Unit,
+    onOpenTones: () -> Unit,
+    onOpenPrompt: () -> Unit,
 ) {
     val settings by graph.settings.flow.collectAsStateWithLifecycle(initialValue = AppSettings())
     val keyboard = settings.keyboardSettings
@@ -208,9 +208,19 @@ fun KeyboardSettingsScreen(
     }
 }
 
-/** The header: a back chevron, "Settings", and the title "Keyboard". */
+/** The header of the Keyboard root screen (mockup artboard 1). */
 @Composable
 private fun KeyboardHeader(onClose: () -> Unit) {
+    KeyboardScreenHeader(
+        title = "Keyboard",
+        subtitle = "Choose what each chip sends to the model, and how the model answers when you use the keyboard.",
+        onClose = onClose,
+    )
+}
+
+/** The header every Keyboard screen shares: a back chevron, "Settings", the title and a one-line caption. */
+@Composable
+internal fun KeyboardScreenHeader(title: String, subtitle: String, onClose: () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(horizontal = InstrumentSpacing.lg, vertical = InstrumentSpacing.md)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(InstrumentSpacing.sm)) {
             ControlButton(onClick = onClose, style = ControlStyle.OUTLINED) { ink ->
@@ -219,13 +229,13 @@ private fun KeyboardHeader(onClose: () -> Unit) {
             Text("Settings", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
         }
         Text(
-            "Keyboard",
+            title,
             style = MaterialTheme.typography.headlineMedium,
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.padding(top = InstrumentSpacing.sm),
         )
         Text(
-            "Choose what each chip sends to the model, and how the model answers when you use the keyboard.",
+            subtitle,
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = InstrumentSpacing.xs),

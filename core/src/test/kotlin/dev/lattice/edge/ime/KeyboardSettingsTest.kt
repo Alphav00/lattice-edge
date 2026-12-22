@@ -96,6 +96,12 @@ class KeyboardSettingsTest {
         assertEquals(PromptResultMode.PREVIEW, p.result)
     }
 
+    @Test fun translate_reads_no_context_unless_the_switch_is_on() {
+        assertFalse(KeyboardSettings().translateIncludeContext)
+        val s = KeyboardSettings(translateIncludeContext = true)
+        assertTrue(KeyboardSettings.decode(s.encode()).translateIncludeContext)
+    }
+
     @Test fun the_context_sizes_are_the_drawn_ones() {
         val s = KeyboardSettings()
         assertEquals(1_200, s.pageContextChars)
