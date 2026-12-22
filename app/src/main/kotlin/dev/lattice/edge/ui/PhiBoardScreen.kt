@@ -29,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -206,6 +207,7 @@ internal fun PhiBoard(controller: PhiBoardDraftController? = null, onResetModel:
                     }
                     if (busy) Text("VAL is drafting tile ${controller.inFlightTileId}; the draft lands on that tile, not on this one.", color = Cyan, fontSize = 11.sp)
                     controller.message?.let { Text(it, color = Gold, fontSize = 11.sp) }
+                    PhiHandoffInspector(phiHandoffPreview(sel, cur.title, cur.sub, curState.name, note, controller.shadowScores[sel]))
                 }
                 Text("A tile only counts as Done after your Pixel run.", color = Muted, fontSize = 11.sp)
             }
@@ -281,6 +283,28 @@ internal fun PhiBoard(controller: PhiBoardDraftController? = null, onResetModel:
         }
         Text("A6: builder warrior locked out of audit slot · I7: cloud warriors blocked on private tiles", color = Cyan, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
         Text("Tile figures are the project notes of 19 Dec 2026, typed in by hand. Your taps and notes stay on this phone.", color = Muted, fontSize = 11.sp)
+    }
+}
+
+/** Collapsed by default. It only shows [preview]: no button in here edits, stores, logs or sends anything. */
+@Composable
+private fun PhiHandoffInspector(preview: PhiHandoffPreview) {
+    var open by remember { mutableStateOf(false) }
+    Column(verticalArrangement = Arrangement.spacedBy(InstrumentSpacing.xs)) {
+        Box(
+            Modifier.fillMaxWidth().heightIn(min = PhiSize.rowMin)
+                .clickable(onClickLabel = if (open) "Collapse" else "Expand", role = Role.Button) { open = !open },
+            contentAlignment = Alignment.CenterStart,
+        ) { Text("${if (open) "▾" else "▸"} Handoff payload", color = Cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+        if (open) {
+            Column(
+                Modifier.fillMaxWidth().background(WellBg, RoundedCornerShape(PhiSize.cornerCard)).padding(InstrumentSpacing.md),
+                verticalArrangement = Arrangement.spacedBy(InstrumentSpacing.sm),
+            ) {
+                Text(preview.payload, color = Cream, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+                Text(preview.shadow, color = Muted, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+            }
+        }
     }
 }
 
