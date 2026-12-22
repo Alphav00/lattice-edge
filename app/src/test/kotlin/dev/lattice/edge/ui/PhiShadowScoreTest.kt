@@ -272,6 +272,67 @@ class PhiShadowScoreTest {
         assertNull(LogVerifier.verify(records))
     }
 
+// ---- the epoch after an accept or a reject ------------------------------------------------------
+
+    @Test fun a_reject_while_a_pass_is_in_flight_leaves_no_ghost_score() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        val controller = PhiBoardDraftController(
+            FakeEngine("{\"note\": \"Ship it\", \"proposed_state\": \"DONE\"}"),
+            log(MemoryCheckpointStore(), this),
+            this,
+            scorer(GatedEmbedder(gate), this),
+        )
+        controller.draft("A2", "Spec", "v1.3.1", "WAIT", "")
+        runCurrent()
+        assertEquals(setOf("A2"), controller.pending.keys.toSet())
+        controller.reject("A2")
+        gate.complete(Unit)
+        advanceUntilIdle()
+        assertTrue(controller.pending.isEmpty())
+        assertTrue(controller.shadowScores.isEmpty())
+    }
+
+    @Test fun an_accept_moves_the_epoch_on_so_the_next_pass_is_a_new_one() = runTest {
+        val controller = PhiBoardDraftController(
+            FakeEngine("{\"note\": \"Ship it\", \"proposed_state\": \"DONE\"}"),
+            log(MemoryCheckpointStore(), this),
+            this,
+            scorer(FakeEmbedder(), this),
+        )
+        controller.draft("A2", "Spec", "v1.3.1", "WAIT", "")
+        advanceUntilIdle()
+        val first = controller.shadowScores["A2"]
+        assertNotNull(first)
+        controller.accept("A2", "DONE", "append", true)
+        advanceUntilIdle()
+        controller.draft("A2", "Spec", "v1.3.1", "WAIT", "")
+        advanceUntilIdle()
+        val second = controller.shadowScores["A2"]
+        assertNotNull(second)
+        // draft() moves the epoch on once, so the second pass would be first + 1 if accept() left it be.
+        assertTrue(second!!.epoch >= first!!.epoch + 2)
+    }
+
+    @Test fun a_reject_moves_the_epoch_on_so_the_next_pass_is_a_new_one() = runTest {
+        val controller = PhiBoardDraftController(
+            FakeEngine("{\"note\": \"Ship it\", \"proposed_state\": \"DONE\"}"),
+            log(MemoryCheckpointStore(), this),
+            this,
+            scorer(FakeEmbedder(), this),
+        )
+        controller.draft("A2", "Spec", "v1.3.1", "WAIT", "")
+        advanceUntilIdle()
+        val first = controller.shadowScores["A2"]
+        assertNotNull(first)
+        controller.reject("A2")
+        advanceUntilIdle()
+        controller.draft("A2", "Spec", "v1.3.1", "WAIT", "")
+        advanceUntilIdle()
+        val second = controller.shadowScores["A2"]
+        assertNotNull(second)
+        assertTrue(second!!.epoch >= first!!.epoch + 2)
+    }
+
     @Test fun a_vector_of_the_wrong_size_never_becomes_a_score() = runTest {
         val controller = PhiBoardDraftController(
             FakeEngine("{\"note\": \"Ship it\"}"),

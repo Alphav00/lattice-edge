@@ -100,9 +100,12 @@ internal object PhiTileDraftPrompt {
      */
     fun user(tileId: String, title: String, sub: String, state: String, note: String): String {
         fun safe(s: String) = s.replace("&", "&amp;").replace("\"", "&quot;").replace("<", "&lt;").replace(">", "&gt;")
+        // An attribute value is escaped harder than body text: the quote ends the attribute, and the
+        // apostrophe is escaped too, so the values stay safe if the quoting ever changes.
+        fun attr(s: String) = s.replace("&", "&amp;").replace("\"", "&quot;").replace("'", "&apos;").replace("<", "&lt;").replace(">", "&gt;")
         return buildString {
-            append("<tile id=\"").append(safe(tileId)).append("\" title=\"").append(safe(title))
-            append("\" state=\"").append(safe(state)).append("\">")
+            append("<tile id=\"").append(attr(tileId)).append("\" title=\"").append(attr(title))
+            append("\" state=\"").append(attr(state)).append("\">")
             if (sub.isNotBlank()) append("\nsub: ").append(safe(sub))
             append("\nnote: ").append(if (note.isBlank()) "(empty)" else safe(note))
             append("\n</tile>")
