@@ -288,6 +288,8 @@ class SettingsActions(
     val onOpenKit: () -> Unit = {},
     /** Opens Hex Lab: Hex's colours and motion, the app's edge shape and glow. */
     val onOpenHexLab: () -> Unit = {},
+    /** Opens Settings > Keyboard (mockup artboard 1). */
+    val onOpenKeyboard: () -> Unit = {},
     /** Opens the debug-only Vex Lab (MediaPipe Decision Maker adviser; no gate or ledger change). */
     val onOpenVexLab: () -> Unit = {},
     /** Offers Lattice Edge as the Android digital assistant, or opens the system assistant settings. */
@@ -302,6 +304,7 @@ fun SettingsScreen(
     onOpenConnections: () -> Unit = {},
     onOpenKit: () -> Unit = {},
     onOpenHexLab: () -> Unit = {},
+    onOpenKeyboard: () -> Unit = {},
 ) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -498,6 +501,7 @@ fun SettingsScreen(
             onOpenVoiceLab = { ctx.startLabActivity("dev.lattice.edge.lab.voice.VoiceLabActivity") },
             onOpenKit = onOpenKit,
             onOpenHexLab = onOpenHexLab,
+            onOpenKeyboard = onOpenKeyboard,
             onOpenVexLab = { ctx.startLabActivity("dev.lattice.edge.vexlab.VexLabActivity") },
             onSaveSearxngToken = { id, secret ->
                 scope.launch {
@@ -722,6 +726,7 @@ private fun ConsentTab(ui: SettingsUi, actions: SettingsActions) {
             )
         }
         ConnectionsEntryCard(actions.onOpenConnections, ui.settings.mcpServers.size)
+        KeyboardEntryCard(actions.onOpenKeyboard)
         CollapsibleCard("Screen in answers", if (ui.settings.screenContextEnabled) "On" else "Off") {
             ToggleRow(
                 "Use the screen in answers",
@@ -1029,6 +1034,14 @@ private fun ConnectionsEntryCard(onOpen: () -> Unit, serverCount: Int) {
 }
 
 /** The "Memory" row: opens the Memory Store full screen, with no fifth dock tab. */
+/** Settings > Keyboard: what each chip sends to the model, and how the model answers (artboard 1). */
+@Composable
+private fun KeyboardEntryCard(onOpenKeyboard: () -> Unit) {
+    CollapsibleCard("Keyboard", "What each chip sends to the model, and how the model answers") {
+        PillButton("Open the keyboard settings", onOpenKeyboard, Modifier.fillMaxWidth())
+    }
+}
+
 @Composable
 private fun MemoryEntryCard(
     onOpen: () -> Unit,

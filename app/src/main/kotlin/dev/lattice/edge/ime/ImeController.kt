@@ -28,7 +28,6 @@ import dev.lattice.edge.screen.ScreenContextBlocks
 import dev.lattice.edge.screen.ScreenDenyList
 import dev.lattice.edge.screen.ScreenPrep
 import dev.lattice.edge.screen.rewritesWholeField
-import dev.lattice.edge.screen.withFieldContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -239,7 +238,9 @@ class ImeController(
             refreshPrivateMode()
             // A protected field gets no context block: no read, no block. Gate 0 again, as for any other read.
             if (classify(info)) { logStrike(Threat.SENSITIVE_FIELD_READ); onStart(info); return@launch }
-            when (val outcome = session.prepare(req)) {
+            // The keyboard's own settings, read per run: which chip this is, and what that chip may read.
+            val kreq = req.copy(keyboard = graph.settings.snapshot().keyboardSettings)
+            when (val outcome = session.prepare(kreq)) {
                 is RefineOutcome.Refused -> {
                     state.message = outcome.reason
                     // Every refusal is logged, as a word and never as text.
@@ -252,20 +253,27 @@ class ImeController(
                     // The field moved on while the gate was read: drop the run before anything is sent.
                     if (info !== infoAtTap || classify(info)) return@launch
                     // Read the field only once the run will start, and not for a whole-field rewrite: the
-                    // block would only repeat the text.
-                    // The field (when the run is not the whole field) plus the page or conversation behind it, so a rewrite knows
-                    // what is being answered even when only a little of it is on screen (Chi 2026-12-19).
-                    val field = mergeBlocks(mergeBlocks(if (req.rewritesWholeField()) null else fieldContext(), pageContext()), chatContext())
+                    // block would only repeat the text. The field block stays as it was (Chi 2026-12-19).
+                    // The page and the open chat are read only when this run's chip asks for them
+                    // (artboard 2); a run with no chip reads neither. Each is cut to the D4 caps.
+                    val keyboard = kreq.keyboard
+                    val field = if (kreq.rewritesWholeField()) null else fieldContext()
+                    val page = if (KeyboardPrompt.readsPage(kreq.spec, keyboard)) pageContext(keyboard.pageContextChars) else null
+                    val chat = if (KeyboardPrompt.readsChat(kreq.spec, keyboard)) chatContext(keyboard.chatContextChars) else null
+                    val blocks = mergeBlocks(mergeBlocks(field, page), chat)
+                    // The context goes into the prompt, where the chip says (KeyboardPrompt), not as a
+                    // screen block: a keyboard run never hands the block to an engine by itself.
+                    val run = outcome.run.copy(context = blocks?.local?.text?.takeIf { it.isNotBlank() })
                     writer.invalidate()
                     val src = outcome.source
-                    lastRun = outcome.run
+                    lastRun = run
                     state.candidates.clear(); state.index = 0; state.source = src; state.sourceFieldChars = outcome.fieldChars; state.lastSpec = spec
                     state.bufferMode = toBuffer || Macro.BUFFER_ONLY in spec.macros || input != null && src == null
                     state.message = null
                     // Say how much text this run uses (#94); a buffer run never replaces field text, so it gets no note.
                     if (!state.bufferMode) outcome.scopeNote?.let { state.notice(it) }
                     if (!state.bufferMode) show(DrawerView.DIFF)
-                    stream(outcome.request.withFieldContext(field))
+                    stream(session.request(run, outcome.text))
                 }
             }
         }
@@ -309,7 +317,7 @@ class ImeController(
      * guard (off-screen text too). Same rules as screen text: the in-app switch, the same app, the never-AI list,
      * the deny list, a sensitive field, number masking. Null when any rule says no or the guard is not on.
      */
-    private suspend fun pageContext(): ScreenContextBlocks? {
+    private suspend fun pageContext(maxChars: Int): ScreenContextBlocks? {
         if (!neverAiLoaded) return null
         val e = info ?: return null
         if (!graph.settings.snapshot().screenContextEnabled) return null
@@ -317,7 +325,7 @@ class ImeController(
         val snap = runCatching { withContext(Dispatchers.Default) { port.snapshotScrolled() } }.getOrNull() ?: return null
         if (snap.hostPackage != e.packageName) return null
         val ask = runCatching { screenAsk(ctx, snap) }.getOrNull() ?: return null
-        val blocks = ask.blocks?.takeIf { !it.local.isEmpty }
+        val blocks = ask.blocks?.takeIf { !it.local.isEmpty }?.capped(maxChars)
         graph.debugLog.add("ime_context", detail = "page: " + (blocks?.logWords() ?: "none"))
         return blocks
     }
@@ -326,7 +334,7 @@ class ImeController(
      * v7: the last messages of the conversation in the app the keyboard is typing in, from its message notifications
      * ([dev.lattice.edge.notify.ChatHistory], memory only). Null when Notification access is off or nothing came in.
      */
-    private suspend fun chatContext(): ScreenContextBlocks? {
+    private suspend fun chatContext(maxChars: Int): ScreenContextBlocks? {
         val pkg = info?.packageName ?: return null
         // Phase 2: the deduplicated thread store, as the escaped ContextEnvelope payload; v7's plain history as fallback.
         val store = dev.lattice.edge.notify.Threads.store
@@ -340,7 +348,7 @@ class ImeController(
                     return ScreenContextBlock(p.take(max), minOf(w, env.recentMessages.size))
                 }
                 graph.debugLog.add("ime_context", detail = "thread: msgs=" + env.recentMessages.size)
-                return ScreenContextBlocks(nano = cut(600, 6), local = cut(4_000, 25), source = dev.lattice.edge.screen.ScreenSource.IME)
+                return ScreenContextBlocks(nano = cut(600, 6), local = cut(maxChars, 25), source = dev.lattice.edge.screen.ScreenSource.IME)
             }
         }
         val (title, lines) = dev.lattice.edge.notify.ChatHistory.recent(pkg)
@@ -353,8 +361,12 @@ class ImeController(
             return ScreenContextBlock((head + "\n" + kept.joinToString("\n")).take(max), kept.size)
         }
         graph.debugLog.add("ime_context", detail = "chat: lines=" + lines.size)
-        return ScreenContextBlocks(nano = block(600), local = block(4_000), source = dev.lattice.edge.screen.ScreenSource.IME)
+        return ScreenContextBlocks(nano = block(600), local = block(maxChars), source = dev.lattice.edge.screen.ScreenSource.IME)
     }
+
+    /** The local block cut to [max] characters (D4). A keyboard run never sends the Nano block. */
+    private fun ScreenContextBlocks.capped(max: Int): ScreenContextBlocks =
+        if (local.text.length <= max) this else copy(local = local.copy(text = local.text.take(max)))
 
     private fun mergeBlocks(a: ScreenContextBlocks?, b: ScreenContextBlocks?): ScreenContextBlocks? {
         if (a == null) return b

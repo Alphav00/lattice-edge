@@ -25,12 +25,14 @@ object ImeRouterPolicy {
         system: String,
         user: String,
         maxTokens: Int? = null,
+        /** The engine the keyboard's own settings ask for; Auto keeps the on-device chain. Nano is never offered. */
+        choice: ModelChoice = ModelChoice.Auto,
     ): RouteRequest = RouteRequest(
         history = listOf(ChatMsg(Role.SYSTEM, system), ChatMsg(Role.USER, user)),
         mode = RouteMode.LOCAL,
         private = true,
         toolsEnabled = false,
-        choice = ModelChoice.Auto,
+        choice = choice,
         ephemeral = true,
         maxTokens = maxTokens,
         // The rewrite cap is sized for the answer alone: thinking would use it up first (Chi 2026-12-19, Tone).
