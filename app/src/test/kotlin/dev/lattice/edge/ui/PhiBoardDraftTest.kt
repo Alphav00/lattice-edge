@@ -170,4 +170,26 @@ class PhiBoardDraftTest {
         assertTrue(records.any { it.state == NodeState.HELD && it.note.startsWith("action=cancel;") })
         assertNull(LogVerifier.verify(records))
     }
+
+    // ---- the tile prompt -------------------------------------------------------------------------
+
+    @Test fun the_tile_prompt_escapes_what_could_end_an_attribute() {
+        val u = PhiTileDraftPrompt.user("a&b\"c", "T&D \"x\"", "sub", "WAIT", "")
+        assertTrue(u.contains("id=\"a&amp;b&quot;c\""))
+        assertTrue(u.contains("title=\"T&amp;D &quot;x&quot;\""))
+        // No raw quote survives inside an attribute value.
+        assertFalse(u.contains("\"x\""))
+    }
+
+    @Test fun an_attribute_value_escapes_the_apostrophe_too() {
+        val u = PhiTileDraftPrompt.user("a'b", "it's", "sub", "WAIT", "")
+        assertTrue(u.contains("id=\"a&apos;b\""))
+        assertTrue(u.contains("title=\"it&apos;s\""))
+    }
+
+    @Test fun the_note_keeps_its_apostrophes_but_loses_its_angle_brackets() {
+        val u = PhiTileDraftPrompt.user("A2", "Spec", "sub", "WAIT", "don't ship <this>")
+        assertTrue(u.contains("note: don't ship &lt;this&gt;"))
+    }
 }
+
