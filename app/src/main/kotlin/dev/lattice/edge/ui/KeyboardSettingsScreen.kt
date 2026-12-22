@@ -53,7 +53,11 @@ fun KeyboardSettingsScreen(
     val settings by graph.settings.flow.collectAsStateWithLifecycle(initialValue = AppSettings())
     val keyboard = settings.keyboardSettings
     val scope = rememberCoroutineScope()
-    val save: (KeyboardSettings) -> Unit = { next -> scope.launch { graph.settings.setKeyboardSettings(next) } }
+    // Every change goes through the store's own read-modify-write, so two quick edits (a slider drag
+    // and a switch tap) cannot undo each other by writing back an older snapshot.
+    val save: ((KeyboardSettings) -> KeyboardSettings) -> Unit = { transform ->
+        scope.launch { graph.settings.updateKeyboardSettings(transform) }
+    }
 
     Column(
         Modifier
@@ -68,7 +72,7 @@ fun KeyboardSettingsScreen(
                 options = KeyboardEngine.entries,
                 selected = keyboard.engine,
                 label = { it.name.lowercase().replaceFirstChar { c -> c.uppercase() } },
-                onSelect = { save(keyboard.copy(engine = it)) },
+                onSelect = { e -> save { cur -> cur.copy(engine = e) } },
                 modifier = Modifier.fillMaxWidth().padding(vertical = InstrumentSpacing.xs),
             )
             Text(
@@ -81,12 +85,12 @@ fun KeyboardSettingsScreen(
                 title = "Use the open chat's settings",
                 detail = "Off: the keyboard keeps its own values below. Today it borrows them from whatever chat is open.",
                 checked = keyboard.useOpenChatSettings,
-                onChange = { save(keyboard.copy(useOpenChatSettings = it)) },
+                onChange = { on -> save { cur -> cur.copy(useOpenChatSettings = on) } },
             )
             InstrumentSlider(
                 label = "Temperature",
                 value = keyboard.sampling.temperature.toFloat(),
-                onValueChange = { save(keyboard.copy(sampling = keyboard.sampling.copy(temperature = it.toDouble().round2()))) },
+                onValueChange = { v -> save { cur -> cur.copy(sampling = cur.sampling.copy(temperature = v.toDouble().round2())) } },
                 valueRange = 0f..2f,
                 steps = 19,
                 valueText = { "%.2f".format(it) },
@@ -99,7 +103,7 @@ fun KeyboardSettingsScreen(
             InstrumentSlider(
                 label = "Top-k",
                 value = keyboard.sampling.topK.toFloat(),
-                onValueChange = { save(keyboard.copy(sampling = keyboard.sampling.copy(topK = it.roundToInt().coerceIn(1, 200)))) },
+                onValueChange = { v -> save { cur -> cur.copy(sampling = cur.sampling.copy(topK = v.roundToInt().coerceIn(1, 200))) } },
                 valueRange = 1f..200f,
                 steps = 0,
                 valueText = { it.roundToInt().toString() },
@@ -107,7 +111,7 @@ fun KeyboardSettingsScreen(
             InstrumentSlider(
                 label = "Top-p",
                 value = keyboard.sampling.topP.toFloat(),
-                onValueChange = { save(keyboard.copy(sampling = keyboard.sampling.copy(topP = it.toDouble().round2()))) },
+                onValueChange = { v -> save { cur -> cur.copy(sampling = cur.sampling.copy(topP = v.toDouble().round2())) } },
                 valueRange = 0f..1f,
                 steps = 19,
                 valueText = { "%.2f".format(it) },
@@ -115,7 +119,7 @@ fun KeyboardSettingsScreen(
             InstrumentSlider(
                 label = "Max output",
                 value = keyboard.sampling.maxOutputMultiplier.toFloat(),
-                onValueChange = { save(keyboard.copy(sampling = keyboard.sampling.copy(maxOutputMultiplier = it.toDouble().round1()))) },
+                onValueChange = { v -> save { cur -> cur.copy(sampling = cur.sampling.copy(maxOutputMultiplier = v.toDouble().round1())) } },
                 valueRange = 0.5f..3f,
                 steps = 24,
                 valueText = { "%.1f × input, min %d tokens".format(it, keyboard.sampling.maxOutputFloor) },
@@ -124,7 +128,37 @@ fun KeyboardSettingsScreen(
                 title = "Thinking",
                 detail = "Off makes rewrites faster.",
                 checked = keyboard.thinking,
-                onChange = { save(keyboard.copy(thinking = it)) },
+                onChange = { on -> save { cur -> cur.copy(thinking = on) } },
+            )
+        }
+
+        GroupLabel("Context the keyboard may read")
+        CollapsibleCard("Context limits", contextSummary(keyboard), initiallyOpen = true) {
+            InstrumentSlider(
+                label = "Page context",
+                value = keyboard.pageContextChars.toFloat(),
+                onValueChange = { v -> save { cur -> cur.copy(pageContextChars = v.roundToInt().coerceIn(PAGE_MIN, PAGE_MAX)) } },
+                valueRange = PAGE_MIN.toFloat()..PAGE_MAX.toFloat(),
+                steps = 0,
+                valueText = { "${it.roundToInt()} characters" },
+            )
+            Text(
+                "How much of the page behind the keyboard a run may read. 1,200 as drawn.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            InstrumentSlider(
+                label = "Chat context",
+                value = keyboard.chatContextChars.toFloat(),
+                onValueChange = { v -> save { cur -> cur.copy(chatContextChars = v.roundToInt().coerceIn(CHAT_MIN, CHAT_MAX)) } },
+                valueRange = CHAT_MIN.toFloat()..CHAT_MAX.toFloat(),
+                steps = 0,
+                valueText = { "${it.roundToInt()} characters" },
+            )
+            Text(
+                "How much of the open chat a run may read. 4,000 as drawn.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
 
@@ -154,7 +188,7 @@ fun KeyboardSettingsScreen(
                 title = "Apply results right away",
                 detail = "Off: results wait in the Diff view for Apply.",
                 checked = keyboard.applyResultsRightAway,
-                onChange = { save(keyboard.copy(applyResultsRightAway = it)) },
+                onChange = { on -> save { cur -> cur.copy(applyResultsRightAway = on) } },
             )
         }
         CollapsibleCard("Show what it's doing", "\"Reading page…\", \"Waiting for Gemma…\" before the first word.", initiallyOpen = true) {
@@ -162,7 +196,7 @@ fun KeyboardSettingsScreen(
                 title = "Show what it's doing",
                 detail = "\"Reading page…\", \"Waiting for Gemma…\" before the first word.",
                 checked = keyboard.showProgress,
-                onChange = { save(keyboard.copy(showProgress = it)) },
+                onChange = { on -> save { cur -> cur.copy(showProgress = on) } },
             )
         }
         Text(
@@ -252,6 +286,10 @@ private fun chipSummary(keyboard: KeyboardSettings, name: String): String {
     return "$scope · $context · $temperature"
 }
 
+/** The context card's summary line: the two caps, as drawn. */
+private fun contextSummary(keyboard: KeyboardSettings): String =
+    "page ${keyboard.pageContextChars} chars \u00b7 chat ${keyboard.chatContextChars} chars"
+
 /** The engine card's summary line. */
 private fun engineSummary(keyboard: KeyboardSettings): String =
     when (keyboard.engine) {
@@ -259,6 +297,18 @@ private fun engineSummary(keyboard: KeyboardSettings): String =
         KeyboardEngine.GEMMA -> "Gemma"
         KeyboardEngine.GGUF -> "GGUF"
     }
+
+/** The smallest page cap the slider offers. */
+private const val PAGE_MIN = 200
+
+/** The largest page cap the slider offers; the page read itself is cut at 8,000. */
+private const val PAGE_MAX = 8_000
+
+/** The smallest chat cap the slider offers. */
+private const val CHAT_MIN = 200
+
+/** The largest chat cap the slider offers; the chat read itself is cut at 8,000. */
+private const val CHAT_MAX = 8_000
 
 /** Rounds to two decimals, so a slider step does not drift the stored value. */
 private fun Double.round2(): Double = (this * 100).roundToInt() / 100.0

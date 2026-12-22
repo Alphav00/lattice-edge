@@ -123,4 +123,75 @@ class KeyboardSettingsTest {
         assertEquals(KeyboardSettings(), KeyboardSettings.decode(null))
         assertEquals(KeyboardSettings(), KeyboardSettings.decode("not json"))
     }
+
+    @Test fun a_corrupt_blob_falls_back_to_the_defaults() {
+        assertEquals(KeyboardSettings(), KeyboardSettings.decode(null))
+        assertEquals(KeyboardSettings(), KeyboardSettings.decode(""))
+        assertEquals(KeyboardSettings(), KeyboardSettings.decode("not json at all"))
+        assertEquals(KeyboardSettings(), KeyboardSettings.decode("{\"engine\":"))
+        // A valid JSON value of the wrong shape is a corrupt blob too.
+        assertEquals(KeyboardSettings(), KeyboardSettings.decode("[1,2,3]"))
+        assertEquals(KeyboardSettings(), KeyboardSettings.decode("42"))
+    }
+
+    @Test fun an_out_of_range_sampling_is_pulled_back_into_range() {
+        val s = KeyboardSettings.decode(
+            """{"sampling":{"temperature":9.5,"topK":9999,"topP":7.0,"maxOutputMultiplier":0.01,"maxOutputFloor":-5}}"""
+        )
+        assertEquals(KeyboardSampling.MAX_TEMPERATURE, s.sampling.temperature, 0.0001)
+        assertEquals(KeyboardSampling.MAX_TOP_K, s.sampling.topK)
+        assertEquals(KeyboardSampling.MAX_TOP_P, s.sampling.topP, 0.0001)
+        assertEquals(KeyboardSampling.MIN_MULTIPLIER, s.sampling.maxOutputMultiplier, 0.0001)
+        assertEquals(KeyboardSampling.MIN_OUTPUT_FLOOR, s.sampling.maxOutputFloor)
+    }
+
+    @Test fun a_negative_sampling_is_pulled_up_to_the_minimum() {
+        val s = KeyboardSettings.decode(
+            """{"sampling":{"temperature":-3.0,"topK":0,"topP":-0.5,"maxOutputMultiplier":-2.0,"maxOutputFloor":0}}"""
+        )
+        assertEquals(KeyboardSampling.MIN_TEMPERATURE, s.sampling.temperature, 0.0001)
+        assertEquals(KeyboardSampling.MIN_TOP_K, s.sampling.topK)
+        assertEquals(KeyboardSampling.MIN_TOP_P, s.sampling.topP, 0.0001)
+        assertEquals(KeyboardSampling.MIN_MULTIPLIER, s.sampling.maxOutputMultiplier, 0.0001)
+        assertEquals(KeyboardSampling.MIN_OUTPUT_FLOOR, s.sampling.maxOutputFloor)
+    }
+
+    @Test fun an_out_of_range_context_cap_is_pulled_back_into_range() {
+        val s = KeyboardSettings.decode("""{"pageContextChars":999999,"chatContextChars":-50}""")
+        assertEquals(KeyboardSettings.MAX_CONTEXT_CHARS, s.pageContextChars)
+        assertEquals(KeyboardSettings.MIN_CONTEXT_CHARS, s.chatContextChars)
+    }
+
+    @Test fun a_nan_or_infinite_sampling_falls_back_to_the_default() {
+        val s = KeyboardSettings.decode("""{"sampling":{"temperature":1e400,"topP":-1e400}}""")
+        assertTrue(s.sampling.temperature.isFinite())
+        assertTrue(s.sampling.topP.isFinite())
+        assertEquals(KeyboardSampling.DEFAULT.temperature, s.sampling.temperature, 0.0001)
+        assertEquals(KeyboardSampling.DEFAULT.topP, s.sampling.topP, 0.0001)
+    }
+
+    @Test fun a_long_instruction_is_cut_to_a_length_a_prompt_can_carry() {
+        val s = KeyboardSettings.decode("""{"chips":{"Tighten":{"instruction":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}},"prompt":{"systemPrompt":"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy"}}""")
+        assertEquals(ChipSettings.MAX_INSTRUCTION_CHARS, s.chip("Tighten").instruction.length)
+        assertEquals(PromptSettings.MAX_SYSTEM_PROMPT_CHARS, s.prompt.systemPrompt.length)
+    }
+
+    @Test fun a_stored_blob_with_a_good_value_survives_the_clamp_unchanged() {
+        val s = KeyboardSettings.decode(
+            """{"pageContextChars":1200,"chatContextChars":4000,"sampling":{"temperature":0.2,"topK":40,"topP":0.9}}"""
+        )
+        assertEquals(1_200, s.pageContextChars)
+        assertEquals(4_000, s.chatContextChars)
+        assertEquals(40, s.sampling.topK)
+    }
+
+    @Test fun the_normalized_blob_is_what_gets_stored() {
+        // What updateKeyboardSettings writes: the transform's result, normalized, encoded.
+        val s = KeyboardSettings().normalized()
+        assertEquals(KeyboardSettings(), KeyboardSettings.decode(s.encode()))
+        val bad = KeyboardSettings(pageContextChars = 99_999, sampling = KeyboardSampling(topK = 5_000)).normalized()
+        assertEquals(KeyboardSettings.MAX_CONTEXT_CHARS, bad.pageContextChars)
+        assertEquals(KeyboardSampling.MAX_TOP_K, bad.sampling.topK)
+    }
 }
+

@@ -378,6 +378,20 @@ class SettingsRepository(private val ctx: Context) {
     }
     /** The keyboard's own settings: the whole blob is replaced, so one write keeps it consistent. */
     suspend fun setKeyboardSettings(v: KeyboardSettings) = ctx.settingsStore.edit { it[K.keyboardSettings] = v.encode() }
+
+    /**
+     * Changes the keyboard's settings inside the store's own write, so two quick edits cannot undo
+     * each other.
+     *
+     * The blob is read and written inside one [edit]: the newest stored value is decoded, [transform] is
+     * applied to it, and the result goes back. A slider drag and a switch tap in the same moment
+     * therefore both land, instead of the second one writing back a snapshot taken before the first.
+     */
+    suspend fun updateKeyboardSettings(transform: (KeyboardSettings) -> KeyboardSettings) =
+        ctx.settingsStore.edit { prefs ->
+            val current = KeyboardSettings.decode(prefs[K.keyboardSettings])
+            prefs[K.keyboardSettings] = transform(current).normalized().encode()
+        }
     suspend fun setMemoryInChat(v: Boolean) = ctx.settingsStore.edit { it[K.memoryInChat] = v }
     suspend fun setScreenContextEnabled(v: Boolean) = ctx.settingsStore.edit { it[K.screenContext] = v }
     suspend fun setPilotAllowed(v: Boolean) = ctx.settingsStore.edit { it[K.pilot] = v }

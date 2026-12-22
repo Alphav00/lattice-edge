@@ -79,11 +79,37 @@ data class KeyboardSettings(
 
     fun encode(): String = CODEC.encodeToString(serializer(), this)
 
+    /**
+     * This settings blob with every out-of-range value pulled back into range.
+     *
+     * The blob is one JSON string in the settings store, so it can hold a value the app never wrote:
+     * a hand-edited file, a half-written write, or a version of the app that knew other bounds. Every
+     * number here is clamped, so a corrupt blob cannot push an invalid value into a run.
+     */
+    fun normalized(): KeyboardSettings = copy(
+        sampling = sampling.normalized(),
+        pageContextChars = pageContextChars.coerceIn(MIN_CONTEXT_CHARS, MAX_CONTEXT_CHARS),
+        chatContextChars = chatContextChars.coerceIn(MIN_CONTEXT_CHARS, MAX_CONTEXT_CHARS),
+        chips = chips.mapValues { (_, c) -> c.normalized() },
+        toneLines = toneLines.mapValues { (_, line) -> line.take(MAX_TONE_LINE_CHARS) },
+        prompt = prompt.normalized(),
+    )
+
     companion object {
         private val CODEC = Json { ignoreUnknownKeys = true; explicitNulls = false; encodeDefaults = true }
 
+        /** The smallest context a chip may read; 0 would mean "read nothing" without saying so. */
+        const val MIN_CONTEXT_CHARS = 100
+
+        /** The largest context a chip may read; past this the prompt costs more than the answer is worth. */
+        const val MAX_CONTEXT_CHARS = 8_000
+
+        /** A tone line is an instruction, not a document. */
+        const val MAX_TONE_LINE_CHARS = 400
+
+        /** Decodes a stored blob. Corrupt or unreadable JSON falls back to the defaults. */
         fun decode(s: String?): KeyboardSettings =
-            s?.let { runCatching { CODEC.decodeFromString(serializer(), it) }.getOrNull() } ?: KeyboardSettings()
+            s?.let { runCatching { CODEC.decodeFromString(serializer(), it) }.getOrNull() }?.normalized() ?: KeyboardSettings()
     }
 }
 
@@ -109,10 +135,33 @@ data class KeyboardSampling(
         topP = topP,
     ).clamped()
 
+    /** These values pulled into the drawn ranges; a NaN or an infinity falls back to the default. */
+    fun normalized(): KeyboardSampling = copy(
+        temperature = temperature.finiteOr(DEFAULT.temperature).coerceIn(MIN_TEMPERATURE, MAX_TEMPERATURE),
+        topK = topK.coerceIn(MIN_TOP_K, MAX_TOP_K),
+        topP = topP.finiteOr(DEFAULT.topP).coerceIn(MIN_TOP_P, MAX_TOP_P),
+        maxOutputMultiplier = maxOutputMultiplier.finiteOr(DEFAULT.maxOutputMultiplier).coerceIn(MIN_MULTIPLIER, MAX_MULTIPLIER),
+        maxOutputFloor = maxOutputFloor.coerceIn(MIN_OUTPUT_FLOOR, MAX_OUTPUT_FLOOR),
+    )
+
     companion object {
         val DEFAULT = KeyboardSampling()
+
+        const val MIN_TEMPERATURE = 0.0
+        const val MAX_TEMPERATURE = 2.0
+        const val MIN_TOP_K = 1
+        const val MAX_TOP_K = 200
+        const val MIN_TOP_P = 0.0
+        const val MAX_TOP_P = 1.0
+        const val MIN_MULTIPLIER = 0.5
+        const val MAX_MULTIPLIER = 3.0
+        const val MIN_OUTPUT_FLOOR = 32
+        const val MAX_OUTPUT_FLOOR = 2_048
     }
 }
+
+/** A number that is not NaN and not infinite; otherwise [fallback]. */
+private fun Double.finiteOr(fallback: Double): Double = if (isFinite()) this else fallback
 
 /** Where the context block goes relative to the instruction (artboard 2: "Where context goes"). */
 @Serializable
@@ -155,12 +204,18 @@ data class ChipSettings(
     /** What the keyboard does with the result. */
     val result: ResultMode = ResultMode.SHOW_DIFF,
 ) {
+    /** This chip's values pulled into range; the instruction is cut to a length a prompt can carry. */
+    fun normalized(): ChipSettings = copy(instruction = instruction.take(MAX_INSTRUCTION_CHARS))
+
     companion object {
         /** The defaults for a chip the user never edited. Deconstruct reads the page; the others read nothing. */
         fun defaultFor(name: String): ChipSettings = when (name) {
             "Deconstruct" -> ChipSettings(pageContext = true)
             else -> ChipSettings()
         }
+
+        /** A chip's own instruction is one line of guidance, not a document. */
+        const val MAX_INSTRUCTION_CHARS = 400
     }
 }
 
@@ -184,11 +239,20 @@ data class PromptSettings(
     /** What the keyboard does with the result. */
     val result: PromptResultMode = PromptResultMode.PREVIEW,
 ) {
+    /** These values pulled into range; the prompt's own text is cut to a length a prompt can carry. */
+    fun normalized(): PromptSettings = copy(
+        systemPrompt = systemPrompt.take(MAX_SYSTEM_PROMPT_CHARS),
+        sampling = sampling.normalized(),
+    )
+
     companion object {
         /** The prompt's own sampling, as drawn (artboard 4): 0.7 / 64 / 0.95, capped at 512 tokens. */
         val DEFAULT_SAMPLING = KeyboardSampling(temperature = 0.7, topK = 64, topP = 0.95, maxOutputMultiplier = 1.0, maxOutputFloor = 512)
 
         val DEFAULT = PromptSettings()
+
+        /** The keyboard-only prompt's system prompt is a few lines, not a document. */
+        const val MAX_SYSTEM_PROMPT_CHARS = 2_000
     }
 }
 
