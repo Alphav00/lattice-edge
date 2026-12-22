@@ -182,6 +182,8 @@ internal class PhiBoardDraftController(
         epoch.incrementAndGet()
         val mine = ++generation
         inFlightTileId = tileId
+        // The last score belongs to an earlier draft, so it goes as soon as a redraft starts.
+        _shadow.remove(tileId)
         startedAt = System.nanoTime()
         message = null
         val job = scope.launch {

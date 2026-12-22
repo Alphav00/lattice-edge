@@ -5,6 +5,7 @@ import dev.lattice.edge.engine.TurnContext
 import dev.lattice.edge.model.ChatEvent
 import dev.lattice.edge.model.ChatMsg
 import dev.lattice.edge.model.EngineId
+import dev.lattice.edge.model.Role
 import dev.lattice.edge.model.ToolSpec
 import dev.lattice.edge.runner.FileCheckpointStore
 import dev.lattice.edge.runner.LogRecord
@@ -117,6 +118,8 @@ class PhiBoardDraftTest {
         override val id: EngineId = EngineId.GEMMA
         var lastTurn: TurnContext? = null
             private set
+        var lastHistory: List<ChatMsg> = emptyList()
+            private set
         override suspend fun available(): Boolean = true
         override fun stream(history: List<ChatMsg>, tools: List<ToolSpec>): Flow<ChatEvent> = flow {
             if (hang) awaitCancellation()
@@ -125,6 +128,7 @@ class PhiBoardDraftTest {
         }
         override fun stream(history: List<ChatMsg>, tools: List<ToolSpec>, turn: TurnContext): Flow<ChatEvent> {
             lastTurn = turn
+            lastHistory = history
             return stream(history, tools)
         }
     }
@@ -143,6 +147,15 @@ class PhiBoardDraftTest {
         assertEquals("DONE", controller.pending["A2"]?.parsed?.proposedState)
         assertEquals(256, engine.lastTurn?.maxTokens)
         assertEquals(false, engine.lastTurn?.thinking)
+    }
+
+    @Test fun the_preview_is_the_user_message_the_turn_sends() = runTest {
+        val engine = FakeEngine("{\"note\": \"Ship it\"}")
+        val controller = PhiBoardDraftController(engine, log(MemoryCheckpointStore(), this), this)
+        controller.draft("C2", "Audit", "wait", "WAIT", "a <b> note")
+        advanceUntilIdle()
+        val preview = phiHandoffPreview("C2", "Audit", "wait", "WAIT", "a <b> note", null)
+        assertEquals(engine.lastHistory.single { it.role == Role.USER }.content, preview.payload)
     }
 
     @Test fun a_timeout_says_so_and_only_the_reset_button_frees_the_model() = runTest {

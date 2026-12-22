@@ -177,6 +177,21 @@ class PhiShadowScoreTest {
         assertTrue(embedder.seen.all { it.startsWith(PhiShadowContract.PREFIX) })
     }
 
+    @Test fun a_redraft_clears_the_tiles_old_score_at_once() = runTest {
+        val controller = PhiBoardDraftController(
+            FakeEngine("{\"note\": \"Ship it\"}"),
+            log(MemoryCheckpointStore(), this),
+            this,
+            scorer(FakeEmbedder(), this),
+        )
+        controller.draft("A2", "Spec", "v1.3.1", "WAIT", "")
+        advanceUntilIdle()
+        assertNotNull(controller.shadowScores["A2"])
+        controller.draft("A2", "Spec", "v1.3.1", "WAIT", "a new note")
+        assertNull(controller.shadowScores["A2"])
+        advanceUntilIdle()
+    }
+
     @Test fun a_score_never_reaches_the_tile_or_an_accept() = runTest {
         val controller = PhiBoardDraftController(
             FakeEngine("{\"note\": \"Ship it\", \"proposed_state\": \"DONE\"}"),
