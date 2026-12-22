@@ -125,7 +125,8 @@ class RefineSessionTest {
         assertEquals(4, ready.source?.start)
         assertEquals(9, ready.source?.end)
         session.run(ready.request).toList()
-        assertEquals("quick", gemma.lastUser)
+        // S2: the text goes fenced, so the model edits it instead of answering it.
+        assertEquals(KeyboardPrompt.user("quick"), gemma.lastUser)
     }
 
     @Test fun the_sentence_scope_reads_the_field_around_the_cursor() = runTest {
@@ -206,7 +207,7 @@ class RefineSessionTest {
         ) as RefineOutcome.Ready
         assertEquals(original, ready.source?.text)
         session.run(ready.request).toList()
-        assertEquals(original, gemma.lastUser)
+        assertEquals(KeyboardPrompt.user(original), gemma.lastUser)
         // The host mints the approval and applies the candidate itself.
         val writer = FieldWriter(port)
         val approval = writer.approve("shorter", ready.source)
@@ -242,7 +243,7 @@ class RefineSessionTest {
         assertEquals(field.length, ready.source?.end)
         assertEquals("Rewriting the whole message", ready.scopeNote)
         session.run(ready.request).toList()
-        assertEquals(field, gemma.lastUser)
+        assertEquals(KeyboardPrompt.user(field), gemma.lastUser)
     }
 
     @Test fun the_sentence_scope_still_takes_one_sentence_with_nothing_selected() = runTest {

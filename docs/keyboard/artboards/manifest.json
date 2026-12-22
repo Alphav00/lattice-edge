@@ -1,0 +1,63 @@
+{
+  "source": {
+    "name": "Lattice Edge keyboard settings mockup (1).html",
+    "space_path": "/My Uploads/Lattice Edge keyboard settings mockup (1).html",
+    "bytes": 1059435,
+    "sha256": "8ece218df2cd329308e341797009c090768ece5a088842705c8c302396a8b523",
+    "unpacked": "4 artboards, 390px wide; each is a self-contained bundler page with 13 assets (3 JS + 10 woff2)"
+  },
+  "artboards": [
+    {
+      "n": 1,
+      "title": "Keyboard settings",
+      "preview_px": {
+        "width": 390,
+        "height": 1520
+      },
+      "page_sha256": "51c8b5e02b3574b5be1154fb23e317216c4a2e82df2848ce502fce30954bc481",
+      "page_bytes": 279827,
+      "template_sha256": "52fd9ba8292eb7502333710904d7d991a00f5ff5d0ff7a60bd96c1da81710af6",
+      "template_bytes": 22160,
+      "repo_copy": "docs/keyboard/artboards/artboard1.html"
+    },
+    {
+      "n": 2,
+      "title": "Edit chip: Tighten",
+      "preview_px": {
+        "width": 390,
+        "height": 1800
+      },
+      "page_sha256": "d14940362c94113d3d46270fbcfb9aedcb0e22d0f42ec84ab41ed6564123621f",
+      "page_bytes": 279503,
+      "template_sha256": "cc1988559f7860119959bf202d098c457a72e83ff8cde87d8468fcf211bc236f",
+      "template_bytes": 21896,
+      "repo_copy": "docs/keyboard/artboards/artboard2.html"
+    },
+    {
+      "n": 3,
+      "title": "Tones and Translate",
+      "preview_px": {
+        "width": 390,
+        "height": 1800
+      },
+      "page_sha256": "f5632d722a27b6a2e4d21b509b128ed2cdeb3899d4ea19f7b09c152108493d40",
+      "page_bytes": 285287,
+      "template_sha256": "9fe56fcae43e952c1550abcff68d8f98b0cd642195c693fb1dbc7756ddf52b33",
+      "template_bytes": 27385,
+      "repo_copy": "docs/keyboard/artboards/artboard3.html"
+    },
+    {
+      "n": 4,
+      "title": "Prompt from the keyboard",
+      "preview_px": {
+        "width": 390,
+        "height": 1760
+      },
+      "page_sha256": "d9c1811a7a486611cf3e950ad61520407159856299989185df11929636842c0f",
+      "page_bytes": 279029,
+      "template_sha256": "7abc317556a24770ef6b28b98f04ef72ed9a95707499347b928ebfddbc0df9ed",
+      "template_bytes": 21432,
+      "repo_copy": "docs/keyboard/artboards/artboard4.html"
+    }
+  ]
+}

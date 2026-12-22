@@ -21,6 +21,7 @@ import dev.lattice.edge.engine.GenerationOptions
 import dev.lattice.edge.engine.LocalPrompt
 import dev.lattice.edge.engine.SpeculativeMode
 import dev.lattice.edge.mcp.McpServerConfig
+import dev.lattice.edge.ime.KeyboardSettings
 import dev.lattice.edge.memory.ReactionContextMode
 import dev.lattice.edge.model.ChatPreset
 import dev.lattice.edge.model.EngineId
@@ -190,6 +191,11 @@ data class AppSettings(
     val ttsVoice: String = "",
     /** Android TTS engine package (#127); "" = the system default engine. */
     val ttsEngine: String = "",
+    /**
+     * The keyboard's own settings (mockup artboard 1). The keyboard keeps its own values here instead
+     * of borrowing the open chat's; the switch that goes back to the chat's lives in this blob.
+     */
+    val keyboardSettings: KeyboardSettings = KeyboardSettings(),
 ) {
     /** The voice settings as one value for the speech controller. */
     val tts: TtsPrefs get() = TtsPrefs(ttsAutoSpeak, ttsProvider, ttsRate, ttsVoice, ttsEngine)
@@ -256,6 +262,8 @@ class SettingsRepository(private val ctx: Context) {
         val debugShareOn = booleanPreferencesKey("debug_share_on")
         val debugShareServer = stringPreferencesKey("debug_share_server_id")
         val debugShareTool = stringPreferencesKey("debug_share_tool")
+        /** The keyboard's own settings (mockup artboard 1). One JSON blob; no Room migration. */
+        val keyboardSettings = stringPreferencesKey("keyboard_settings")
     }
 
     /** The settings file, for the one-time cleanup of retired keys ([RetiredSettings]). */
@@ -323,6 +331,7 @@ class SettingsRepository(private val ctx: Context) {
             ttsRate = tts.rate,
             ttsVoice = tts.voice,
             ttsEngine = tts.engine,
+            keyboardSettings = KeyboardSettings.decode(this[K.keyboardSettings]),
         )
     }
 
@@ -367,6 +376,8 @@ class SettingsRepository(private val ctx: Context) {
         it[K.debugShareServer] = serverId
         it[K.debugShareTool] = tool
     }
+    /** The keyboard's own settings: the whole blob is replaced, so one write keeps it consistent. */
+    suspend fun setKeyboardSettings(v: KeyboardSettings) = ctx.settingsStore.edit { it[K.keyboardSettings] = v.encode() }
     suspend fun setMemoryInChat(v: Boolean) = ctx.settingsStore.edit { it[K.memoryInChat] = v }
     suspend fun setScreenContextEnabled(v: Boolean) = ctx.settingsStore.edit { it[K.screenContext] = v }
     suspend fun setPilotAllowed(v: Boolean) = ctx.settingsStore.edit { it[K.pilot] = v }

@@ -31,6 +31,8 @@ data class RefineRequest(
     val scope: RefineScope = RefineScope.AUTO,
     /** Characters read on each side of the cursor. */
     val readChars: Int = 2000,
+    /** The keyboard's own settings for this run: which chip it acts as, and what that chip may read. */
+    val keyboard: KeyboardSettings = KeyboardSettings(),
 )
 
 /**
@@ -60,6 +62,13 @@ data class RefineRun(
     val action: ImeAction,
     /** The host package the run was prepared for; a rerun for another host is refused. */
     val hostPackage: String? = null,
+    /** The keyboard settings the run was prepared with, so a rerun sends the same prompt shape. */
+    val keyboard: KeyboardSettings = KeyboardSettings(),
+    /**
+     * The context the host read for this run, placed where the run's chip says it goes; null when the
+     * run reads nothing. Kept here so a rerun (Cycle) sends exactly what the first run sent.
+     */
+    val context: String? = null,
 )
 
 /** The result of preparing a rerun. */
@@ -147,21 +156,31 @@ class RefineSession(
             }
         }
         val text = req.input ?: source!!.text
-        val run = RefineRun(req.spec, req.action, port.hostPackage()?.takeIf { it.isNotBlank() })
-        return RefineOutcome.Ready(source, text, request(run.spec, text), fieldChars, scopeNote, run)
+        // No context yet: the host reads it only once the run will start, then asks for the request again.
+        val run = RefineRun(req.spec, req.action, port.hostPackage()?.takeIf { it.isNotBlank() }, req.keyboard)
+        return RefineOutcome.Ready(source, text, request(run, text), fieldChars, scopeNote, run)
     }
 
-    /** Builds the on-device request for text the host already holds, such as a rerun of the same scope. */
-    fun request(spec: PromptBuilder.Spec, text: String): RouteRequest {
-        val cap = RewriteCap.forRun(spec, text)
-        return ImeRouterPolicy.request(PromptBuilder.system(spec), PromptBuilder.user(spec, text), maxTokens = cap)
+    /**
+     * The on-device request for [run] on [text]: the text fenced, and the run's context where its chip
+     * says it goes ([KeyboardPrompt]). A host that read context after the gate calls this again with
+     * [RefineRun.copy].
+     */
+    fun request(run: RefineRun, text: String): RouteRequest {
+        val cap = RewriteCap.forRun(run.spec, text)
+        return ImeRouterPolicy.request(
+            KeyboardPrompt.system(run.spec, run.keyboard, run.context),
+            KeyboardPrompt.user(run.spec, text),
+            maxTokens = cap,
+            choice = run.keyboard.modelChoice(),
+        )
     }
 
     /** A rerun of [run] on [text]. Gate 0 is asked again, and the field must still belong to the same app. */
     fun rerun(run: RefineRun, text: String, sensitivity: Sensitivity): Rerun {
         if (sensitivity == Sensitivity.SENSITIVE) return Rerun.Refused(SENSITIVE_REFUSAL)
         if (port.hostPackage()?.takeIf { it.isNotBlank() } != run.hostPackage) return Rerun.Refused(HOST_CHANGED)
-        return Rerun.Go(request(run.spec, text))
+        return Rerun.Go(request(run, text))
     }
 
     /** Runs a prepared request. The router's own events pass through unchanged. */

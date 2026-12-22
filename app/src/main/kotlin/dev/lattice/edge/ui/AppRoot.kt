@@ -113,6 +113,8 @@ fun AppRoot(
     var memoryOpen by rememberSaveable { mutableStateOf(false) }
     // Connections (user-added MCP servers): full screen over the tabs, opened from Settings.
     var connectionsOpen by rememberSaveable { mutableStateOf(false) }
+    /** Settings > Keyboard (mockup artboard 1). */
+    var keyboardOpen by rememberSaveable { mutableStateOf(false) }
     // Hub UI kit (issue #173): the tabs, the accordion and the expandable section, opened from Settings > System > Developer.
     var kitOpen by rememberSaveable { mutableStateOf(false) }
     // Hex Lab: Hex's colours and motion, the app's edge shape and glow; opened by tapping Hex in the Hub core.
@@ -163,6 +165,11 @@ fun AppRoot(
         BackHandler { kitOpen = false }
         AppFrame(tab, { tab = it; kitOpen = false }, hex = false) {
             HubShowcaseScreen(onClose = { kitOpen = false })
+        }
+    } else if (keyboardOpen) {
+        BackHandler { keyboardOpen = false }
+        AppFrame(tab, { tab = it; keyboardOpen = false }, hex = false) {
+            KeyboardSettingsScreen(graph, onClose = { keyboardOpen = false })
         }
     } else if (connectionsOpen) {
         BackHandler { connectionsOpen = false }
@@ -221,7 +228,7 @@ fun AppRoot(
                     editMacroId = editMacroId,
                     onConsumeEditRequest = onConsumeEditRequest,
                 )
-                TAB_SETTINGS -> SettingsScreen(graph, onOpenMemory = { memoryOpen = true }, onOpenDecide = openDecide, onOpenConnections = { connectionsOpen = true }, onOpenKit = { kitOpen = true }, onOpenHexLab = { hexLabOpen = true })
+                TAB_SETTINGS -> SettingsScreen(graph, onOpenMemory = { memoryOpen = true }, onOpenDecide = openDecide, onOpenConnections = { connectionsOpen = true }, onOpenKit = { kitOpen = true }, onOpenHexLab = { hexLabOpen = true }, onOpenKeyboard = { keyboardOpen = true })
                 TAB_HORUS -> CockpitScreen()
                 else -> StatusScreen(graph, onOpenSettings = { tab = TAB_SETTINGS })
             }
