@@ -126,11 +126,12 @@ class Fold(private val graph: RunnerGraph) {
             "APPROVED_ASK" -> { e.unpark(v, clk); e.p += v; e.sigma = SpecState.Status.Running }
             "CONFIRMED" -> {
                 e.f -= v; e.unpark(v, clk)
-                val (dt, dc) = Spend.parse(body.substringAfter(PASTED, "")) ?: (0L to 0L)
+                val spendText = body.substringAfter("tokens=", "").let { if (it.isEmpty()) "" else "tokens=$it" }
+                val (dt, dc) = Spend.parse(spendText) ?: (0L to 0L)
                 val (tokCap, cCap) = caps(v, e.b)
                 val over = e.spend(dt, dc)
                 if (over || dt > tokCap || dc > cCap) e.sigma = SpecState.Status.Stopped("budget_exceeded")
-                else { e.resolveDone(v, r.output ?: "", false); e.sigma = SpecState.Status.Running }
+                else { e.resolveDone(v, r.output ?: "", body.endsWith(PRIV_FLAG)); e.sigma = SpecState.Status.Running }
             }
             "FAILED" -> { e.f -= v; e.clk0.remove(v); e.sigma = SpecState.Status.Stopped("inflight_failed") }
             "REJECTED" -> { e.clk0.remove(v); e.sigma = SpecState.Status.Stopped("rejected") }
@@ -215,6 +216,9 @@ class Fold(private val graph: RunnerGraph) {
         const val RUN_ID = "@run"
         const val LOOP_SPENT = "loop budget spent"
         const val PASTED = "pasted by Chi"
+        const val DRAFTED = "drafted by "
+        /** True for a hold/inflight confirm, whether Chi pasted the words or accepted a draft. */
+        fun isConfirmed(body: String): Boolean = body.startsWith(PASTED) || body.startsWith(DRAFTED)
         const val PRIV_FLAG = " priv=true"
         val SPENDING_KINDS = setOf(NodeKind.MODEL, NodeKind.DECIDE, NodeKind.SUBGRAPH)
     }

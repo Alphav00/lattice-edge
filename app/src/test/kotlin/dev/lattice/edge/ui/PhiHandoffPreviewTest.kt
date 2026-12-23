@@ -21,6 +21,14 @@ class PhiHandoffPreviewTest {
     }
 
     @Test
+    fun noControllerSaysUnavailable() {
+        assertEquals(
+            "Draft controller unavailable. No shadow score for this tile.",
+            phiHandoffPreview("C2", "Audit", "wait", "WAIT", "", null, controllerAvailable = false).shadow,
+        )
+    }
+
+    @Test
     fun okScoreShowsCosineAndLatency() {
         val preview = phiHandoffPreview("C2", "Audit", "wait", "WAIT", "", score(ShadowStatus.OK, cosine = 0.8125f))
         assertEquals("Last shadow score: OK · cosine 0.813 · 256d · 12 ms", preview.shadow)

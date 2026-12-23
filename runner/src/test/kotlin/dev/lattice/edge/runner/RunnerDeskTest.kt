@@ -38,7 +38,7 @@ class RunnerDeskTest {
         var taps = 0
         while (s.active && taps < 30) {
             val p = s.step()
-            s = d.answer(p, true, answers[p.nodeId] ?: if (p.mode == StepMode.PASTE) "did ${p.nodeId}" else null)
+            s = d.answer(p, true, answers[p.nodeId] ?: if (p.mode == StepMode.PASTE) "did ${p.nodeId}" else null, tokens = 0, costUsd = 0.0)
             assertNull(s.problem); taps++
         }
         assertEquals("Finished", s.status()); assertEquals(11, taps); assertNull(s.pending)
@@ -46,7 +46,7 @@ class RunnerDeskTest {
 
     @Test fun a_step_before_a_branch_offers_its_paths_and_takes_no_other() {
         var s = begin()
-        while (s.step().nodeId != "audit") s = d.answer(s.step(), true, "x")
+        while (s.step().nodeId != "audit") s = d.answer(s.step(), true, "x", tokens = 0, costUsd = 0.0)
         assertEquals(listOf("AUDIT_PASS", "REJECTED"), s.step().choices)
         val before = s.step().seen
         s = d.answer(s.step(), true, "maybe")
@@ -55,14 +55,14 @@ class RunnerDeskTest {
 
     @Test fun spent_retries_never_offer_the_loop_again() {
         var s = begin()
-        while (s.step().nodeId != "verdict") s = d.answer(s.step(), true, if (s.step().nodeId == "audit") "REJECTED" else "x")
+        while (s.step().nodeId != "verdict") s = d.answer(s.step(), true, if (s.step().nodeId == "audit") "REJECTED" else "x", tokens = 0, costUsd = 0.0)
         assertEquals(listOf("AUDIT_PASS"), s.step().choices)
     }
 
     @Test fun a_second_tap_cannot_answer_the_next_step() {
         val first = begin().step()
-        val after = d.answer(first, true, "one")
-        val again = d.answer(first, true, "two")
+        val after = d.answer(first, true, "one", tokens = 0, costUsd = 0.0)
+        val again = d.answer(first, true, "two", tokens = 0, costUsd = 0.0)
         assertTrue(again.problem!!.contains("already moved on")); assertEquals(after.step(), again.step())
     }
 
@@ -81,7 +81,7 @@ class RunnerDeskTest {
     }
 
     @Test fun only_a_human_step_takes_notes_so_a_gate_keeps_the_work_it_passes_on() {
-        var s = begin(); s = d.answer(s.step(), true, "3 orders")
+        var s = begin(); s = d.answer(s.step(), true, "3 orders", tokens = 0, costUsd = 0.0)
         assertEquals("plan_gate", s.step().nodeId); assertFalse(s.step().canEdit)
         assertEquals("3 orders", d.answer(s.step(), true).step().material)
     }
@@ -89,9 +89,57 @@ class RunnerDeskTest {
     @Test fun only_writing_steps_can_be_drafted() {
         var s = begin(); val seen = mutableMapOf<String, Boolean>()
         val answers = mapOf("audit" to "AUDIT_PASS", "local_gates" to "green", "review" to "clean")
-        while (s.active) { val p = s.step(); seen[p.nodeId] = p.canDraft; s = d.answer(p, true, answers[p.nodeId] ?: if (p.mode == StepMode.PASTE) "pr 1" else null) }
+        while (s.active) { val p = s.step(); seen[p.nodeId] = p.canDraft; s = d.answer(p, true, answers[p.nodeId] ?: if (p.mode == StepMode.PASTE) "pr 1" else null, tokens = 0, costUsd = 0.0) }
         assertEquals(setOf("work_orders", "build"), seen.filterValues { it }.keys)
         assertEquals("pr 1", s.result!!.text)
+    }
+
+    @Test fun manual_answers_record_spend_private_and_cfo() {
+        val fetch = d.start(RunnerTemplate.SUMMARY.json(), "https://example.com").step()
+        val p = d.answer(fetch, true, "page text", tokens = 0, costUsd = 0.0).step()
+        assertEquals("summarize", p.nodeId)
+        val missing = d.answer(p, true, "five bullets")
+        assertEquals("Enter the token count and cost (0 if none) before saving.", missing.problem)
+        assertEquals(p.seen, missing.step().seen)
+
+        val s = d.answer(p, true, "five bullets", tokens = 120, costUsd = 0.0025, private = true)
+        assertNull(s.problem)
+        val cfo = (s.view as RunnerView.Ready).cfo
+        assertEquals(120L, cfo.tokensUsed)
+        assertEquals(2500L, cfo.costMicro)
+        // Private text reaches the next cloud-seat model, so the advocate stops the run on device.
+        assertFalse(s.active)
+        assertEquals("Stopped: refused", (s.view as RunnerView.Ready).status)
+        val record = RunnerTabSource.open(dir)!!.records.last { it.nodeId == "summarize" && it.state == NodeState.DONE }
+        assertTrue(LogMeta.body(record.note).startsWith("pasted by Chi tokens=120 cost_micro=2500"))
+        assertTrue(LogMeta.body(record.note).endsWith("priv=true"))
+    }
+
+    @Test fun a_drafted_answer_logs_gemma_attribution_and_private_flag() {
+        val p = begin().step()
+        val s = d.answer(p, true, "draft words", tokens = 99, costUsd = 0.0, private = true, attribution = "Gemma/GPU")
+        assertNull(s.problem)
+        val record = RunnerTabSource.open(dir)!!.records.last { it.nodeId == "work_orders" && it.state == NodeState.DONE }
+        val body = LogMeta.body(record.note)
+        assertEquals("drafted by Gemma/GPU; accepted by Chi tokens=99 cost_micro=0 priv=true", body)
+        assertEquals("CONFIRMED", LogMeta.event(record.note))
+        assertEquals(99L, (s.view as RunnerView.Ready).cfo.tokensUsed)
+        assertTrue(s.step().private)
+    }
+
+    @Test fun every_finished_sink_result_is_kept_in_graph_order() {
+        val graph = graphJson(
+            """$ENDS, { "id": "out2", "kind": "sink", "name": "Second sink" }""",
+            """{ "from": "in", "to": "out" }, { "from": "in", "to": "out2" }""",
+        )
+        val s = d.start(graph, "hello")
+        assertNull(s.problem)
+        val result = requireNotNull(s.result)
+        assertEquals(listOf("out", "out2"), result.results.map { it.nodeId })
+        assertEquals(listOf("out", "Second sink"), result.results.map { it.name })
+        assertTrue(result.results.all { it.text == "hello" })
+        assertEquals("hello", result.text)
+        assertFalse(result.private)
     }
 
     @Test fun material_cannot_close_its_own_tag_and_is_cut_to_fit() {

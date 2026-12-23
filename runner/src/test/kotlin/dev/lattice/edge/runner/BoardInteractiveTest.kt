@@ -28,7 +28,7 @@ class BoardInteractiveTest {
     @Test fun accept_records_verifiable_lineage_receipt_without_altering_fold_state() {
         val s0 = startRelease()
         val p0 = s0.step()
-        val s1 = desk.decide(p0, BoardAction.ACCEPT, output = "3 work orders")
+        val s1 = desk.decide(p0, BoardAction.ACCEPT, output = "3 work orders", tokens = 10, costUsd = 0.0)
 
         assertNull(s1.problem)
         assertTrue(s1.active)
@@ -64,7 +64,7 @@ class BoardInteractiveTest {
                 StepMode.PASTE -> "ok"
                 StepMode.APPROVE -> null
             }
-            s = desk.decide(p, action, output = output)
+            s = desk.decide(p, action, output = output, tokens = 10, costUsd = 0.0)
             assertNull(s.problem)
         }
         val audit = s.step()
@@ -87,7 +87,7 @@ class BoardInteractiveTest {
         val s0 = startRelease()
         val p0 = s0.step()
         assertEquals(StepMode.PASTE, p0.mode)
-        val refused = desk.decide(p0, BoardAction.ADVANCE, output = "anything")
+        val refused = desk.decide(p0, BoardAction.ADVANCE, output = "anything", tokens = 10, costUsd = 0.0)
         assertNotNull(refused.problem)
         assertEquals(p0.seen, refused.step().seen)
     }
@@ -118,7 +118,7 @@ class BoardInteractiveTest {
         assertEquals(beforeCount, records().size)
 
         val complexReason = "Hotfix; window \\ approved \u00a6 ops"
-        val ok = desk.decide(p0, BoardAction.OVERRIDE, output = "forced output", reason = complexReason)
+        val ok = desk.decide(p0, BoardAction.OVERRIDE, output = "forced output", reason = complexReason, tokens = 10, costUsd = 0.0)
         assertNull(ok.problem)
         val r = ok.receipts.single()
         assertEquals(BoardAction.OVERRIDE, r.action)
@@ -137,7 +137,7 @@ class BoardInteractiveTest {
         val s0 = startRelease()
         val p0 = s0.step()
         // Advance via answer() to simulate a crash right after resume() before BOARD_ACTION append.
-        desk.answer(p0, true, "done")
+        desk.answer(p0, true, "done", tokens = 10, costUsd = 0.0)
         val sidecar = File(dir, "pending-board-receipt.json")
         sidecar.writeText(
             "{\"thread\":\"${activeThread()}\",\"nodeId\":\"${p0.nodeId}\",\"action\":\"ACCEPT\",\"epoch\":${p0.seen},\"timestampMs\":1700000099000,\"graphSha256\":\"abcdef1234567890\",\"authority\":\"chi\",\"reason\":\"Recovered\"}"
@@ -153,10 +153,10 @@ class BoardInteractiveTest {
     @Test fun stale_epoch_prevents_double_mutation() {
         val s0 = startRelease()
         val first = s0.step()
-        val after = desk.decide(first, BoardAction.ACCEPT, output = "first")
+        val after = desk.decide(first, BoardAction.ACCEPT, output = "first", tokens = 10, costUsd = 0.0)
         val countAfter = records().size
 
-        val stale = desk.decide(first, BoardAction.ACCEPT, output = "second")
+        val stale = desk.decide(first, BoardAction.ACCEPT, output = "second", tokens = 10, costUsd = 0.0)
         assertTrue(stale.problem!!.contains("already moved on"))
         assertEquals(countAfter, records().size)
         assertEquals(after.step(), stale.step())
