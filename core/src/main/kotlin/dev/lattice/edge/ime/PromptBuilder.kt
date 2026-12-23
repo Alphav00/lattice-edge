@@ -110,7 +110,7 @@ object PromptBuilder {
         return if (includeField) {
             "INSTRUCTION:\n$instruction\n\nTEXT:\n<<<\n$text\n>>>"
         } else if (instruction.isBlank()) {
-            text
+            ""
         } else {
             "INSTRUCTION:\n$instruction"
         }
