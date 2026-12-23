@@ -123,10 +123,18 @@ class PromptBuilderTest {
     }
 
     @Test fun structured_json_includes_schema_instruction_and_round_trips() {
+        assertEquals(10, Tone.entries.size)
+        assertEquals(Tone.entries.map { it.name.lowercase() }, TargetRegister.entries.map { it.name.lowercase() })
         for (tone in Tone.entries) {
             val spec = PromptBuilder.Spec(tone = tone, structuredJson = true)
             val systemPrompt = PromptBuilder.system(spec)
             assertTrue(systemPrompt.contains(PromptBuilder.STRUCTURED_JSON_INSTRUCTION))
+            assertTrue(PromptBuilder.STRUCTURED_JSON_INSTRUCTION.contains("\"${tone.name.lowercase()}\""))
+            val schemaEnum = ToneAdjustmentSchema.aiStudioResponseSchema["properties"]!!.let { it as kotlinx.serialization.json.JsonObject }
+                .getValue("target_register").let { it as kotlinx.serialization.json.JsonObject }
+                .getValue("enum").let { it as kotlinx.serialization.json.JsonArray }
+                .map { (it as kotlinx.serialization.json.JsonPrimitive).content }
+            assertTrue(schemaEnum.contains(tone.name.lowercase()))
             assertFalse(systemPrompt.contains(PromptBuilder.REWRITE_ONLY))
             assertFalse(PromptBuilder.replacesText(spec))
 
@@ -139,7 +147,12 @@ class PromptBuilderTest {
             val encoded = ToneAdjustmentSchema.encode(payload)
             val decoded = ToneAdjustmentSchema.decode(encoded)
             assertEquals(payload, decoded)
+            assertEquals(tone.name.lowercase(), decoded.targetRegister.name.lowercase())
             assertEquals(TONE_ADJUSTMENT_SCHEMA_VERSION, decoded.schemaVersion)
+            // The raw wire value for each tone must decode, not only the Kotlin enum instance.
+            val raw = "{\"tone\":\"${tone.name}\",\"target_register\":\"${tone.name.lowercase()}\"," +
+                "\"rewritten_text\":\"Adjusted\",\"schema_version\":\"$TONE_ADJUSTMENT_SCHEMA_VERSION\",\"constraints\":[]}"
+            assertEquals(tone.name.lowercase(), ToneAdjustmentSchema.decode(raw).targetRegister.name.lowercase())
         }
 
         assertThrows(IllegalArgumentException::class.java) {

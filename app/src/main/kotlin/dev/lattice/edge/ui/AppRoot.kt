@@ -45,8 +45,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import dev.lattice.edge.ime.data.SavedPromptEntity
+import dev.lattice.edge.ime.data.StarterPromptPackSeeder
+import dev.lattice.edge.BuildConfig
 import dev.lattice.edge.hash.sha256
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
 import kotlinx.coroutines.launch
 import java.util.UUID
 import androidx.compose.runtime.saveable.Saver
@@ -90,8 +94,17 @@ import dev.lattice.edge.ui.theme.pressFeedback
 import dev.lattice.edge.ui.theme.InstrumentSpacing
 import dev.lattice.edge.ui.theme.InstrumentSize
 
-/** Dock order. Hub is home (tab 0, the Y2K scene hub); the rest keep their old relative order. Horus is last. */
-private val tabs = listOf("Hub", "Chat", "Prompts", "Settings", "Status", "Horus")
+/** Dock order. Hub is home (tab 0, the Y2K scene hub); the rest keep their old relative order. Horus is debug-only. */
+internal fun visibleDockTabs(isDebug: Boolean): List<String> =
+    if (isDebug) listOf("Hub", "Chat", "Prompts", "Settings", "Status", "Horus")
+    else listOf("Hub", "Chat", "Prompts", "Settings", "Status")
+
+internal fun clampDockTab(index: Int, isDebug: Boolean): Int {
+    val max = visibleDockTabs(isDebug).lastIndex
+    return if (index in 0..max) index else TAB_HUB
+}
+
+private val tabs = visibleDockTabs(BuildConfig.DEBUG)
 internal const val TAB_HUB = 0
 internal const val TAB_CHAT = 1
 internal const val TAB_PROMPTS = 2
@@ -158,10 +171,27 @@ fun AppRoot(
     // The decision helper's own screen, full screen over the tabs; opened from Settings or a Decide chat.
     var decideOpen by rememberSaveable { mutableStateOf(false) }
     val decisionState by graph.decisions.state.collectAsStateWithLifecycle()
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val appSettings by graph.settings.flow.collectAsStateWithLifecycle(initialValue = null)
+    val modelSetupPrefs = remember(ctx) { ModelSetupPrefs(ctx.applicationContext) }
+    var modelSetupDismissed by remember { mutableStateOf(modelSetupPrefs.isDismissed()) }
+    var hasLocalModel by remember { mutableStateOf<Boolean?>(null) }
+    LaunchedEffect(appSettings?.litertlmModelPath, appSettings?.ggufModelPath, decisionState.installedMb) {
+        if (appSettings == null) return@LaunchedEffect
+        val litertOk = withContext(Dispatchers.IO) { runCatching { graph.activeLitertlmFile().isFile }.getOrDefault(false) }
+        val ggufPath = appSettings?.ggufModelPath.orEmpty()
+        val ggufOk = withContext(Dispatchers.IO) { ggufPath.isNotBlank() && File(ggufPath).isFile }
+        hasLocalModel = litertOk || ggufOk || (decisionState.installedMb != null)
+    }
     // A Propose memory tap in Chat: Memory opens on the prefilled editor, then this is cleared.
     var proposal by remember { mutableStateOf<MemoryProposal?>(null) }
     val pending by graph.broker.pending.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
+    LaunchedEffect(Unit) {
+        withContext(Dispatchers.IO) {
+            StarterPromptPackSeeder.seedIfNeeded(graph.imeDb.dao(), ctx.applicationContext)
+        }
+    }
     LaunchedEffect(editPromptId, editMacroId) {
         if (editPromptId != null || editMacroId != null) {
             tab = TAB_PROMPTS
@@ -242,8 +272,9 @@ fun AppRoot(
     } else {
         // Back from any other tab goes to the Hub; Back on the Hub leaves the app. A screen's own BackHandler (composed later) still wins first.
         BackHandler(enabled = tab != TAB_HUB) { tab = TAB_HUB }
-        AppFrame(tab, { tab = it }) {
-            when (tab) {
+        val safeTab = clampDockTab(tab, BuildConfig.DEBUG)
+        AppFrame(safeTab, { tab = clampDockTab(it, BuildConfig.DEBUG) }) {
+            when (safeTab) {
                 TAB_HUB -> HubScreen(graph) { target ->
                     when (target) {
                         HubTarget.CHAT -> tab = TAB_CHAT
@@ -277,10 +308,25 @@ fun AppRoot(
                     onConsumeEditRequest = onConsumeEditRequest,
                 )
                 TAB_SETTINGS -> SettingsScreen(graph, onOpenMemory = { memoryOpen = true }, onOpenDecide = openDecide, onOpenConnections = { connectionsOpen = true }, onOpenKit = { kitOpen = true }, onOpenHexLab = { hexLabOpen = true }, onOpenKeyboard = { keyboardRoute = KeyboardRoute.Root })
-                TAB_HORUS -> CockpitScreen()
+                TAB_HORUS -> if (BuildConfig.DEBUG) CockpitScreen() else StatusScreen(graph, onOpenSettings = { tab = TAB_SETTINGS })
                 else -> StatusScreen(graph, onOpenSettings = { tab = TAB_SETTINGS })
             }
         }
+    }
+
+    // First-run walkthrough when no local model is installed and user has not dismissed it.
+    if (pending == null && hasLocalModel != null && shouldShowModelSetupDialog(hasLocalModel == true, modelSetupDismissed)) {
+        ModelSetupDialog(
+            onOpenSettings = {
+                modelSetupPrefs.markDismissed()
+                modelSetupDismissed = true
+                tab = TAB_SETTINGS
+            },
+            onDismiss = {
+                modelSetupPrefs.markDismissed()
+                modelSetupDismissed = true
+            },
+        )
     }
 
     // In-app confirmation for any tool with side effects (set_timer, open_url, remember, MCP write tools).
