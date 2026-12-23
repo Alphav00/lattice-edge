@@ -30,25 +30,123 @@ class SpeculativePolicyTest {
         assertEquals(SpeculativeMode.ADAPTIVE, cpu.mode)
     }
 
-    @Test fun adaptiveStaysAdaptiveOnGpu() {
+    @Test fun adaptiveStaysAdaptiveOnGpuAndCpuFallback() {
         val gpu = SpeculativePolicy.effective(SpeculativeMode.ADAPTIVE, GemmaBackend.GPU)
         assertTrue(gpu.enabled)
         assertEquals(SpeculativeMode.ADAPTIVE, gpu.mode)
+        val cpu = SpeculativePolicy.effective(SpeculativeMode.ADAPTIVE, null)
+        assertTrue(cpu.enabled)
+        assertEquals(SpeculativeMode.ADAPTIVE, cpu.mode)
     }
 
-    @Test fun onDoesNotEnableOnNpu() {
-        assertFalse(SpeculativePolicy.effective(SpeculativeMode.ON, GemmaBackend.NPU).enabled)
+    @Test fun npuDisablesBothOnAndAdaptive() {
+        val on = SpeculativePolicy.effective(SpeculativeMode.ON, GemmaBackend.NPU)
+        assertFalse(on.enabled)
+        assertEquals(SpeculativeMode.OFF, on.mode)
+        val adaptive = SpeculativePolicy.effective(SpeculativeMode.ADAPTIVE, GemmaBackend.NPU)
+        assertFalse(adaptive.enabled)
+        assertEquals(SpeculativeMode.OFF, adaptive.mode)
+    }
+
+    @Test fun speculativeConfigSpecMapsLosslessModes() {
+        assertNull(SpeculativePolicy.speculativeConfigSpec(SpeculativeMode.OFF))
+        assertEquals(
+            SpeculativePolicy.ConfigSpec(SpeculativeMode.ON, lenience = 0f),
+            SpeculativePolicy.speculativeConfigSpec(SpeculativeMode.ON),
+        )
+        assertEquals(
+            SpeculativePolicy.ConfigSpec(SpeculativeMode.ADAPTIVE, lenience = 0f),
+            SpeculativePolicy.speculativeConfigSpec(SpeculativeMode.ADAPTIVE),
+        )
     }
 
     @Test fun reloadOnModeChange() {
         assertTrue(SpeculativePolicy.needsReload(SpeculativeMode.OFF, SpeculativeMode.ON))
+        assertTrue(SpeculativePolicy.needsReload(SpeculativeMode.ON, SpeculativeMode.ADAPTIVE))
         assertTrue(SpeculativePolicy.needsReload(null, SpeculativeMode.OFF))
         assertFalse(SpeculativePolicy.needsReload(SpeculativeMode.ON, SpeculativeMode.ON))
     }
 
-    @Test fun retryOnlyWhenSpeculationWasOn() {
-        assertTrue(SpeculativePolicy.retryWithoutSpeculation(true))
-        assertFalse(SpeculativePolicy.retryWithoutSpeculation(false))
+    @Test fun retryOnlyWhenSpeculationActiveAndNotOom() {
+        assertFalse(SpeculativePolicy.retryWithoutSpeculation(SpeculativeMode.OFF))
+        assertTrue(SpeculativePolicy.retryWithoutSpeculation(SpeculativeMode.ON))
+        assertTrue(SpeculativePolicy.retryWithoutSpeculation(SpeculativeMode.ADAPTIVE))
+        assertFalse(
+            SpeculativePolicy.retryWithoutSpeculation(
+                SpeculativeMode.ON,
+                OutOfMemoryError("KV cache allocation failed"),
+                GemmaBackend.GPU,
+            ),
+        )
+        assertFalse(
+            SpeculativePolicy.retryWithoutSpeculation(
+                SpeculativeMode.ON,
+                RuntimeException("std::bad_alloc"),
+                GemmaBackend.GPU,
+            ),
+        )
+        assertFalse(
+            SpeculativePolicy.retryWithoutSpeculation(
+                SpeculativeMode.ADAPTIVE,
+                IllegalStateException("cannot allocate memory"),
+                null,
+            ),
+        )
+        assertTrue(
+            SpeculativePolicy.retryWithoutSpeculation(
+                SpeculativeMode.ON,
+                IllegalStateException("MTP drafter unsupported"),
+                GemmaBackend.GPU,
+            ),
+        )
+    }
+
+    @Test fun oomAtFullWindowRetriesReducedWindowBeforePoisoning() {
+        val memory = SpeculativeFailureMemory()
+        val attempts = mutableListOf<Pair<Int, SpeculativeMode>>()
+        val loaded = GemmaWindow.load { window ->
+            val decision = SpeculativePolicy.effective(SpeculativeMode.ON, GemmaBackend.GPU)
+            val skipped = decision.enabled && memory.blocked(SpeculativeMode.ON, "/m", GemmaBackend.GPU)
+            val applied = if (decision.enabled && !skipped) decision.mode else SpeculativeMode.OFF
+            attempts += window to applied
+            try {
+                if (window == GemmaWindow.FULL) throw OutOfMemoryError("out of memory at 8192")
+                applied
+            } catch (t: Throwable) {
+                if (t is VirtualMachineError || !SpeculativePolicy.retryWithoutSpeculation(applied, t, GemmaBackend.GPU)) throw t
+                memory.remember("/m", GemmaBackend.GPU)
+                attempts += window to SpeculativeMode.OFF
+                SpeculativeMode.OFF
+            }
+        }
+        assertEquals(GemmaWindow.REDUCED, loaded.window)
+        assertEquals(SpeculativeMode.ON, loaded.value)
+        assertEquals(listOf(GemmaWindow.FULL to SpeculativeMode.ON, GemmaWindow.REDUCED to SpeculativeMode.ON), attempts)
+        assertFalse(memory.blocked(SpeculativeMode.ON, "/m", GemmaBackend.GPU))
+    }
+
+    @Test fun nonMemoryFailurePoisonsAndRetriesOff() {
+        val memory = SpeculativeFailureMemory()
+        val attempts = mutableListOf<Pair<Int, SpeculativeMode>>()
+        val loaded = GemmaWindow.load { window ->
+            val decision = SpeculativePolicy.effective(SpeculativeMode.ON, GemmaBackend.GPU)
+            val skipped = decision.enabled && memory.blocked(SpeculativeMode.ON, "/m", GemmaBackend.GPU)
+            val applied = if (decision.enabled && !skipped) decision.mode else SpeculativeMode.OFF
+            attempts += window to applied
+            try {
+                if (applied != SpeculativeMode.OFF) throw IllegalStateException("MTP drafter missing")
+                applied
+            } catch (t: Throwable) {
+                if (t is VirtualMachineError || !SpeculativePolicy.retryWithoutSpeculation(applied, t, GemmaBackend.GPU)) throw t
+                memory.remember("/m", GemmaBackend.GPU)
+                attempts += window to SpeculativeMode.OFF
+                SpeculativeMode.OFF
+            }
+        }
+        assertEquals(GemmaWindow.FULL, loaded.window)
+        assertEquals(SpeculativeMode.OFF, loaded.value)
+        assertEquals(listOf(GemmaWindow.FULL to SpeculativeMode.ON, GemmaWindow.FULL to SpeculativeMode.OFF), attempts)
+        assertTrue(memory.blocked(SpeculativeMode.ON, "/m", GemmaBackend.GPU))
     }
 
     @Test fun tokensPerSecond() {
@@ -58,9 +156,12 @@ class SpeculativePolicyTest {
         assertNotNull(SpeculativePolicy.tokensPerSecond(1, 1))
     }
 
-    @Test fun keyDiffersByFlag() {
-        val a = ConversationReuse.Key("c", "/m", "GPU", "s", emptyList(), "o", speculative = false)
-        val b = a.copy(speculative = true)
-        assertTrue(a != b)
+    @Test fun keyDiffersBySpeculativeMode() {
+        val off = ConversationReuse.Key("c", "/m", "GPU", "s", emptyList(), "o", speculative = SpeculativeMode.OFF)
+        val on = off.copy(speculative = SpeculativeMode.ON)
+        val adaptive = off.copy(speculative = SpeculativeMode.ADAPTIVE)
+        assertTrue(off != on)
+        assertTrue(off != adaptive)
+        assertTrue(on != adaptive)
     }
 }

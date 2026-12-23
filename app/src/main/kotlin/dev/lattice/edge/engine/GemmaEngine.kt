@@ -114,9 +114,8 @@ class GemmaEngine(
     private var requestedBackend: GemmaBackend? = null
     /** The speculative setting [engine] was loaded for; a different setting forces a reload (#148). */
     private var requestedSpeculative: SpeculativeMode? = null
-    /** True when speculation was actually applied to the loaded engine; part of the reuse key. */
-    private var loadedSpeculative = false
-    @Volatile private var lastInitSpeculative = false
+    /** Speculative mode actually applied to the loaded engine; part of the reuse key. */
+    private var loadedSpeculative: SpeculativeMode = SpeculativeMode.OFF
     private val speculativeFailures = SpeculativeFailureMemory()
     /** Absolute path of the file [engine] was loaded from; a different active file forces a reload. */
     private var loadedPath: String? = null
@@ -252,7 +251,7 @@ class GemmaEngine(
         engineBackend = null
         requestedBackend = null
         requestedSpeculative = null
-        loadedSpeculative = false
+        loadedSpeculative = SpeculativeMode.OFF
         loadedPath = null
         // A later load may fall back to the smaller window; until it reports, budget for the smaller one.
         loadedWindow = GemmaWindow.UNLOADED
@@ -281,7 +280,8 @@ class GemmaEngine(
         val result = try {
             withContext(Dispatchers.Default) {
                 try {
-                    Loaded(initEngine(file, backendFor(first), first, wantedSpec), first, null, if (skipNpu) GemmaNpu.SKIPPED_NOTE else null)
+                    val init = initEngine(file, backendFor(first), first, wantedSpec)
+                    Loaded(init.engine, first, null, if (skipNpu) GemmaNpu.SKIPPED_NOTE else null, init.speculative)
                 } catch (t: Throwable) {
                     if (t is CancellationException) throw t
                     var reason = friendlyError(t, first)
@@ -293,7 +293,8 @@ class GemmaEngine(
                         npuFailed = GemmaFailure.classify(t, first).rememberForNpu
                         _state.value = "Loading on GPU (NPU failed: $reason)"
                         try {
-                            gpuLoaded = Loaded(initEngine(file, backendFor(GemmaBackend.GPU), GemmaBackend.GPU, wantedSpec), GemmaBackend.GPU, null, "fallback from NPU: $reason")
+                            val init = initEngine(file, backendFor(GemmaBackend.GPU), GemmaBackend.GPU, wantedSpec)
+                            gpuLoaded = Loaded(init.engine, GemmaBackend.GPU, null, "fallback from NPU: $reason", init.speculative)
                         } catch (gpuErr: Throwable) {
                             if (gpuErr is CancellationException) throw gpuErr
                             reason = "$reason; GPU: ${friendlyError(gpuErr, GemmaBackend.GPU)}"
@@ -306,7 +307,8 @@ class GemmaEngine(
                         // Keep the "NPU skipped" note when GPU was only tried because of it.
                         val cpuReason = if (skipNpu) "${GemmaNpu.SKIPPED_NOTE}; GPU: $reason" else reason
                         try {
-                            Loaded(initEngine(file, Backend.CPU(), null, wantedSpec), null, cpuReason, null)
+                            val init = initEngine(file, Backend.CPU(), null, wantedSpec)
+                            Loaded(init.engine, null, cpuReason, null, init.speculative)
                         } catch (cpuErr: Throwable) {
                             if (cpuErr is CancellationException) throw cpuErr
                             throw IllegalStateException(
@@ -327,7 +329,7 @@ class GemmaEngine(
         engineBackend = result.backend
         requestedBackend = wanted
         requestedSpeculative = wantedSpec
-        loadedSpeculative = lastInitSpeculative
+        loadedSpeculative = result.speculative
         loadedPath = path
         loadedWindow = lastInitWindow
         fallbackReason = result.cpuReason
@@ -349,14 +351,23 @@ class GemmaEngine(
      * One load's outcome. [backend] null = the CPU safety fallback, with [cpuReason]; [note] says why
      * a GPU engine runs instead of the NPU one asked for (skipped or failed).
      */
-    private class Loaded(val engine: Engine, val backend: GemmaBackend?, val cpuReason: String?, val note: String?)
+    private data class InitResult(val engine: Engine, val speculative: SpeculativeMode)
+
+    private class Loaded(
+        val engine: Engine,
+        val backend: GemmaBackend?,
+        val cpuReason: String?,
+        val note: String?,
+        val speculative: SpeculativeMode,
+    )
 
     /**
      * Builds and initialises an Engine. Speculative decoding is passed through EngineConfig, per
      * LiteRT-LM 0.21.0 (the old process-global flag is deprecated). A failed attempt with speculation
-     * on is retried once with it off; [lastInitSpeculative] records what the loaded engine got.
+     * on is retried once with it off unless the failure is a memory/KV-cache OOM, so the window
+     * ladder tries the smaller window with speculation still enabled before poisoning this pair.
      */
-    private fun initEngine(file: File, backend: Backend, on: GemmaBackend?, mode: SpeculativeMode): Engine {
+    private fun initEngine(file: File, backend: Backend, on: GemmaBackend?, mode: SpeculativeMode): InitResult {
         // Retry once at the smaller window on this backend before the caller moves on (PR 249 M1).
         val loaded = GemmaWindow.load { window ->
             if (window != GemmaWindow.FULL) {
@@ -369,22 +380,20 @@ class GemmaEngine(
         return loaded.value
     }
 
-    private fun initEngineAt(file: File, backend: Backend, on: GemmaBackend?, mode: SpeculativeMode, window: Int): Engine {
+    private fun initEngineAt(file: File, backend: Backend, on: GemmaBackend?, mode: SpeculativeMode, window: Int): InitResult {
         val decision = SpeculativePolicy.effective(mode, on)
         val skipped = decision.enabled && speculativeFailures.blocked(mode, file.absolutePath, on)
         val applied = if (decision.enabled && !skipped) decision.mode else SpeculativeMode.OFF
         Log.d(TAG, "speculative decoding ${applied.name.lowercase()} (${if (skipped) "unavailable for this model and backend" else decision.reason})")
         try {
             val engine = buildEngine(file, backend, window, applied)
-            lastInitSpeculative = applied != SpeculativeMode.OFF
-            return engine
+            return InitResult(engine, applied)
         } catch (t: Throwable) {
-            if (t is CancellationException || !SpeculativePolicy.retryWithoutSpeculation(applied != SpeculativeMode.OFF)) throw t
+            if (t is CancellationException || t is VirtualMachineError || !SpeculativePolicy.retryWithoutSpeculation(applied, t, on)) throw t
             Log.w(TAG, "speculative decoding unavailable (${t.message}); retrying without it and not trying again for this model and backend")
             speculativeFailures.remember(file.absolutePath, on)
             val engine = buildEngine(file, backend, window, SpeculativeMode.OFF)
-            lastInitSpeculative = false
-            return engine
+            return InitResult(engine, SpeculativeMode.OFF)
         }
     }
 
@@ -567,7 +576,7 @@ class GemmaEngine(
         val rate = SpeculativePolicy.tokensPerSecond(replyTokens + thinkingTokens, end - firstEventAt)
         val rateText = rate?.let { String.format(java.util.Locale.US, "%.1f", it) } ?: "n/a"
         val ttft = if (firstTokenAt == 0L) "n/a" else "${firstTokenAt - start} ms"
-        Log.d(TAG, "turn speed: ~$replyTokens reply + ~$thinkingTokens thinking tokens, $rateText tok/s, first token $ttft, total ${end - start} ms, backend ${loadedOn?.name ?: "CPU"}, speculative $loadedSpeculative")
+        Log.d(TAG, "turn speed: ~$replyTokens reply + ~$thinkingTokens thinking tokens, $rateText tok/s, first token $ttft, total ${end - start} ms, backend ${loadedOn?.name ?: "CPU"}, speculative ${loadedSpeculative.name.lowercase()}")
     }
 
     /** A new conversation from the whole (already fitted) history; the caller holds [convLock] and closed the kept one. */
@@ -868,10 +877,14 @@ class GemmaEngine(
          * the lossless setting: emitted tokens follow the same distribution as no speculation.
          * OFF returns null so the model and engine use their default (no drafter).
          */
-        internal fun speculativeConfig(mode: SpeculativeMode): SpeculativeDecodingConfig? = when (mode) {
-            SpeculativeMode.OFF -> null
-            SpeculativeMode.ON -> SpeculativeDecodingConfig(mode = SpeculativeDecodingMode.ON, lenience = 0f)
-            SpeculativeMode.ADAPTIVE -> SpeculativeDecodingConfig(mode = SpeculativeDecodingMode.ADAPTIVE, lenience = 0f)
-        }
+        internal fun speculativeConfig(mode: SpeculativeMode): SpeculativeDecodingConfig? =
+            SpeculativePolicy.speculativeConfigSpec(mode)?.let { spec ->
+                val litertMode = when (spec.mode) {
+                    SpeculativeMode.ON -> SpeculativeDecodingMode.ON
+                    SpeculativeMode.ADAPTIVE -> SpeculativeDecodingMode.ADAPTIVE
+                    SpeculativeMode.OFF -> return null
+                }
+                SpeculativeDecodingConfig(mode = litertMode, lenience = spec.lenience)
+            }
     }
 }

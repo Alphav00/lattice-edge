@@ -30,6 +30,9 @@ enum class SpeculativeMode {
 object SpeculativePolicy {
     data class Decision(val enabled: Boolean, val mode: SpeculativeMode, val reason: String)
 
+    /** Pure representation of LiteRT-LM speculative decoding config parameters (`lenience = 0f`). */
+    data class ConfigSpec(val mode: SpeculativeMode, val lenience: Float = 0f)
+
     fun effective(mode: SpeculativeMode, backend: GemmaBackend?): Decision = when {
         mode == SpeculativeMode.OFF -> Decision(false, SpeculativeMode.OFF, "setting off")
         backend == GemmaBackend.NPU -> Decision(false, SpeculativeMode.OFF, "NPU not enabled")
@@ -38,11 +41,28 @@ object SpeculativePolicy {
         else -> Decision(true, SpeculativeMode.ON, "enabled on ${backend.name}")
     }
 
+    /** Lossless config parameters for [mode], or null when speculation is disabled. */
+    fun speculativeConfigSpec(mode: SpeculativeMode): ConfigSpec? = when (mode) {
+        SpeculativeMode.OFF -> null
+        SpeculativeMode.ON -> ConfigSpec(SpeculativeMode.ON, lenience = 0f)
+        SpeculativeMode.ADAPTIVE -> ConfigSpec(SpeculativeMode.ADAPTIVE, lenience = 0f)
+    }
+
     /** True when the loaded engine was set up for a different mode than [wanted]. */
     fun needsReload(loadedMode: SpeculativeMode?, wanted: SpeculativeMode): Boolean = loadedMode != wanted
 
-    /** Retry the load once without speculative decoding only when it was on for the failed attempt. */
-    fun retryWithoutSpeculation(speculativeWasOn: Boolean): Boolean = speculativeWasOn
+    /**
+     * Retry the load once without speculative decoding only when speculation was active for the
+     * failed attempt and [failure] is not a memory/KV-cache OOM (so the window ladder tries the
+     * smaller window with speculation still enabled before poisoning this model and backend).
+     */
+    fun retryWithoutSpeculation(
+        applied: SpeculativeMode,
+        failure: Throwable? = null,
+        backend: GemmaBackend? = null,
+    ): Boolean =
+        applied != SpeculativeMode.OFF &&
+            (failure == null || GemmaFailure.classify(failure, backend) != GemmaFailure.MEMORY)
 
     /** Decode speed in tokens per second, or null when there is no usable measurement. */
     fun tokensPerSecond(tokens: Int, millis: Long): Double? =

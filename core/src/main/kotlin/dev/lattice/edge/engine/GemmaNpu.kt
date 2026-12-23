@@ -46,8 +46,26 @@ object GemmaNpu {
         cpuReason: String?,
         note: String?,
         speculative: Boolean = false,
+    ): String = readyState(
+        wanted = wanted,
+        loaded = loaded,
+        cpuReason = cpuReason,
+        note = note,
+        speculative = if (speculative) SpeculativeMode.ON else SpeculativeMode.OFF,
+    )
+
+    fun readyState(
+        wanted: GemmaBackend,
+        loaded: GemmaBackend?,
+        cpuReason: String?,
+        note: String?,
+        speculative: SpeculativeMode,
     ): String {
-        val label = if (speculative && loaded == GemmaBackend.GPU) "GPU + MTP" else loaded?.toString()
+        val label = when {
+            loaded == GemmaBackend.GPU && speculative == SpeculativeMode.ON -> "GPU + MTP"
+            loaded == GemmaBackend.GPU && speculative == SpeculativeMode.ADAPTIVE -> "GPU + MTP (adaptive)"
+            else -> loaded?.toString()
+        }
         return when {
             loaded == null -> "Ready on CPU (fallback from $wanted: ${cpuReason ?: "unknown error"})"
             loaded == GemmaBackend.NPU -> "Ready on NPU ($SAMPLING_NOTE)"
