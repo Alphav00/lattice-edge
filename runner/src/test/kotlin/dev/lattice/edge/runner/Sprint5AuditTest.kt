@@ -42,7 +42,9 @@ class Sprint5AuditTest {
         val store = MemoryCheckpointStore()
         val r = GraphRunner(graph, emptyMap(), store)
         assertTrue(r.start("t", "x") is RunOutcome.Parked)
-        val again = r.resume("t", Answer("gate", output = "fail")) // p passes "fail" to the branch: loop back
+        val atBranch = r.resume("t", Answer("gate", output = "fail"))
+        assertTrue(atBranch.toString(), atBranch is RunOutcome.Parked && (atBranch as RunOutcome.Parked).nodeId == "b")
+        val again = r.resume("t", Answer("b", output = "fail")) // branch picks the loop back to the gate
         assertTrue(again.toString(), again is RunOutcome.Parked && (again as RunOutcome.Parked).nodeId == "gate")
         val s = r.replay("t")
         assertFalse("gate" in s.p)
