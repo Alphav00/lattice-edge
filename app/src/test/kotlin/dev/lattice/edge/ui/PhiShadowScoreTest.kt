@@ -9,19 +9,28 @@ import dev.lattice.edge.model.ToolSpec
 import dev.lattice.edge.runner.LogVerifier
 import dev.lattice.edge.runner.MemoryCheckpointStore
 import dev.lattice.edge.runner.NodeState
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
 import kotlin.math.sqrt
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -79,6 +88,28 @@ class PhiShadowScoreTest {
         override suspend fun signature(): String? = "fake-256"
         override suspend fun embed(text: String): FloatArray? {
             gate.await()
+            return unitVector(text)
+        }
+    }
+
+    /**
+     * A fake native call that ignores coroutine cancellation: [CountDownLatch.await] blocks the worker
+     * thread until the test releases it. Only the tile and note ending in "A" block, so a later pass can
+     * run on the other bounded worker while the first one is still stuck.
+     */
+    private class BlockingNativeEmbedder(private val release: CountDownLatch) : ShadowEmbedder {
+        val calls = AtomicInteger(0)
+        val firstPassReturned = CountDownLatch(1)
+
+        override suspend fun signature(): String? = "fake-256"
+
+        override suspend fun embed(text: String): FloatArray? {
+            calls.incrementAndGet()
+            if (text.endsWith("A")) {
+                // This is a blocking native call. Coroutine cancellation does not wake it.
+                release.await(2, TimeUnit.SECONDS)
+                if (text.endsWith("note-A")) firstPassReturned.countDown()
+            }
             return unitVector(text)
         }
     }
@@ -152,6 +183,75 @@ class PhiShadowScoreTest {
         val second = s.score("B2", "tile", "note", 1L) { 1L }
         assertEquals(ShadowStatus.SKIPPED_SHADOW_BUSY, second?.status)
         job.cancel()
+    }
+
+    @Test fun a_blocking_native_call_times_out_promptly_and_releases_the_lane() = runBlocking {
+        val pool = Executors.newFixedThreadPool(2) { r -> Thread(r, "shadow-test").apply { isDaemon = true } }
+            .asCoroutineDispatcher()
+        val release = CountDownLatch(1)
+        val embedder = BlockingNativeEmbedder(release)
+        val s = ShadowScorer(embedder, pool, timeoutMs = 50L)
+        try {
+            val started = System.nanoTime()
+            val first = withTimeout(2_000L) { s.score("A2", "tile-A", "note-A", 1L) { 1L } }
+            val elapsedMs = (System.nanoTime() - started) / 1_000_000L
+            assertEquals(ShadowStatus.TIMEOUT, first?.status)
+            assertNull(first?.cosine)
+            assertTrue("timeout waited $elapsedMs ms", elapsedMs < 1_000L)
+
+            // The lane is free and a second bounded worker runs the next pass while the first is stuck.
+            val second = withTimeout(2_000L) { s.score("B2", "tile-B", "note-B", 1L) { 1L } }
+            assertEquals(ShadowStatus.OK, second?.status)
+            assertNotNull(second?.cosine)
+        } finally {
+            release.countDown()
+            pool.close()
+        }
+    }
+
+    @Test fun a_late_native_result_is_discarded_and_never_saved() = runBlocking {
+        val pool = Executors.newFixedThreadPool(2) { r -> Thread(r, "shadow-test").apply { isDaemon = true } }
+            .asCoroutineDispatcher()
+        val release = CountDownLatch(1)
+        val embedder = BlockingNativeEmbedder(release)
+        val controller = PhiBoardDraftController(
+            FakeEngine("{\"note\": \"Ship it\", \"proposed_state\": \"DONE\"}"),
+            PhiBoardLog(MemoryCheckpointStore(), Dispatchers.IO),
+            this,
+            ShadowScorer(embedder, pool, timeoutMs = 50L),
+        )
+        try {
+            controller.draft("A2", "Spec", "v1.3.1", "WAIT", "")
+            withTimeout(2_000L) {
+                while (controller.shadowScores["A2"]?.status != ShadowStatus.TIMEOUT) delay(10)
+            }
+            assertEquals(ShadowStatus.TIMEOUT, controller.shadowScores["A2"]?.status)
+            assertNull(controller.shadowScores["A2"]?.cosine)
+
+            // Let the controller clear the first turn, then prove a new pass can run on the other worker.
+            withTimeout(2_000L) {
+                while (controller.pending["B2"] == null) {
+                    controller.draft("B2", "Core", "tests ok", "DONE", "")
+                    delay(10)
+                }
+            }
+            withTimeout(2_000L) {
+                while (controller.shadowScores["B2"]?.status != ShadowStatus.OK) delay(10)
+            }
+            assertNotNull(controller.shadowScores["B2"]?.cosine)
+
+            // Release the first blocking call. Its late OK result must not replace the saved TIMEOUT.
+            release.countDown()
+            assertTrue(embedder.firstPassReturned.await(2, TimeUnit.SECONDS))
+            delay(100)
+            assertEquals(ShadowStatus.TIMEOUT, controller.shadowScores["A2"]?.status)
+            assertNull(controller.shadowScores["A2"]?.cosine)
+            assertNotNull(controller.pending["A2"])
+        } finally {
+            release.countDown()
+            controller.cancel()
+            pool.close()
+        }
     }
 
     // ---- the controller seam ----------------------------------------------------------------------
