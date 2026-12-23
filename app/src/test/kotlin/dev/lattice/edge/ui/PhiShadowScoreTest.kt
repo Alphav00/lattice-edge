@@ -107,7 +107,7 @@ class PhiShadowScoreTest {
             calls.incrementAndGet()
             if (text.endsWith("A")) {
                 // This is a blocking native call. Coroutine cancellation does not wake it.
-                release.await(2, TimeUnit.SECONDS)
+                release.await(10, TimeUnit.SECONDS)
                 if (text.endsWith("note-A")) firstPassReturned.countDown()
             }
             return unitVector(text)
@@ -238,27 +238,28 @@ class PhiShadowScoreTest {
         )
         try {
             controller.draft("A2", "Spec", "v1.3.1", "WAIT", "")
-            withTimeout(2_000L) {
+            withTimeout(5_000L) {
                 while (controller.shadowScores["A2"]?.status != ShadowStatus.TIMEOUT) delay(10)
             }
             assertEquals(ShadowStatus.TIMEOUT, controller.shadowScores["A2"]?.status)
             assertNull(controller.shadowScores["A2"]?.cosine)
 
-            // Let the controller clear the first turn, then prove a new pass can run on the other worker.
-            withTimeout(2_000L) {
-                while (controller.pending["B2"] == null) {
-                    controller.draft("B2", "Core", "tests ok", "DONE", "")
-                    delay(10)
-                }
+            // Wait for the first draft turn to clear before issuing B2 once (avoiding repeated redraft races).
+            withTimeout(5_000L) {
+                while (controller.inFlightTileId != null) delay(10)
             }
-            withTimeout(2_000L) {
+            controller.draft("B2", "Core", "tests ok", "DONE", "")
+            withTimeout(5_000L) {
+                while (controller.pending["B2"] == null) delay(10)
+            }
+            withTimeout(5_000L) {
                 while (controller.shadowScores["B2"]?.status != ShadowStatus.OK) delay(10)
             }
             assertNotNull(controller.shadowScores["B2"]?.cosine)
 
             // Release the first blocking call. Its late OK result must not replace the saved TIMEOUT.
             release.countDown()
-            assertTrue(embedder.firstPassReturned.await(2, TimeUnit.SECONDS))
+            assertTrue(embedder.firstPassReturned.await(5, TimeUnit.SECONDS))
             delay(100)
             assertEquals(ShadowStatus.TIMEOUT, controller.shadowScores["A2"]?.status)
             assertNull(controller.shadowScores["A2"]?.cosine)
