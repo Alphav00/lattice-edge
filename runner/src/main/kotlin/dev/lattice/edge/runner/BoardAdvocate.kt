@@ -44,6 +44,7 @@ data class BoardReceipt(
     val authority: String,
     val provenanceRef: String,
     val headHash: String,
+    val graphSha: String = "",
     val reason: String? = null,
 )
 
@@ -59,6 +60,7 @@ object BoardAdvocate {
     const val MAX_LABEL_WORDS = 4
     const val MAX_MATERIAL_CHARS = 3_000
     const val MAX_TOKENS = 320
+    const val MAX_FALLBACK_RATIONALE_CHARS = 240
     const val LINEAGE_EVENT = "BOARD_ACTION"
     const val DEFAULT_AUTHORITY = "chi"
 
@@ -119,23 +121,24 @@ object BoardAdvocate {
 
     /**
      * Parses an on-phone Gemma advisory response safely. Any malformed output fails closed to
-     * [Verdict.ASK] and preserves the trimmed text as rationale without mutating board state.
+     * [Verdict.ASK] and preserves a capped rationale without mutating board state.
      */
     fun parseAdvisory(nodeId: String, epoch: Int, raw: String): BoardAdvisory {
-        val cleaned = stripFences(raw)
+        val cleaned = extractJsonObject(raw)
+        val fallback = raw.trim().take(MAX_FALLBACK_RATIONALE_CHARS).ifBlank { "No advisory text returned." }
         val obj = runCatching { Json.parseToJsonElement(cleaned) }.getOrNull() as? JsonObject
             ?: return BoardAdvisory(
                 nodeId = nodeId,
                 epoch = epoch,
                 verdict = Verdict.ASK,
-                rationale = raw.trim().ifBlank { "No advisory text returned." },
+                rationale = fallback,
                 risks = listOf("Unstructured advocate output; review manually."),
                 options = emptyList(),
             )
         val verdictStr = (obj["verdict"] as? JsonPrimitive)?.contentOrNull?.trim()?.uppercase()
         val verdict = VERDICT_MAP[verdictStr] ?: Verdict.ASK
         val rationale = (obj["rationale"] as? JsonPrimitive)?.contentOrNull?.trim()
-            ?.takeIf { it.isNotBlank() } ?: raw.trim()
+            ?.takeIf { it.isNotBlank() } ?: fallback
         val risks = (obj["risks"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf(String::isNotEmpty) }.orEmpty()
         val options = (obj["options"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf(String::isNotEmpty) }.orEmpty()
         return BoardAdvisory(
@@ -148,7 +151,7 @@ object BoardAdvocate {
         )
     }
 
-    /** Escapes angle brackets so step material cannot close the `<step>` tag. */
+    /** Escapes angle brackets and quotes so step material cannot close or break out of the `<step>` tag. */
     fun userPrompt(step: PendingStep, advisory: BoardAdvisory): String {
         val safeName = escapeXml(step.name)
         val safeAsk = escapeXml(step.ask)
@@ -175,11 +178,13 @@ object BoardAdvocate {
         val clean = name.replace('_', ' ').replace('-', ' ').trim()
         if (clean.isEmpty()) return "Step"
         val words = clean.split(WHITESPACE).filter { it.isNotBlank() }
-        return words.take(limit).joinToString(" ")
+        val joined = words.take(limit).joinToString(" ")
+        return joined.replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
     }
 
     /**
      * Formats the canonical provenance body written inside an informational `BOARD_ACTION` record.
+     * Callers escape once at the [LogMeta] boundary via [LogMeta.escape] before appending.
      */
     fun provenanceRef(
         authority: String,
@@ -192,7 +197,7 @@ object BoardAdvocate {
         val safeAuth = sanitizeToken(authority.ifBlank { DEFAULT_AUTHORITY })
         val shaShort = graphSha256.take(12)
         val base = "authority=$safeAuth; action=${action.name}; epoch=$epoch; ts=$timestampMs; graph_sha=$shaShort"
-        val safeReason = reason?.trim()?.takeIf { it.isNotEmpty() }?.let { sanitizeBody(it.take(160)) }
+        val safeReason = reason?.trim()?.takeIf { it.isNotEmpty() }?.let { escapeReason(it.take(160)) }
         return if (safeReason == null) base else "$base; reason=$safeReason"
     }
 
@@ -200,15 +205,16 @@ object BoardAdvocate {
     fun parseReceipt(record: LogRecord): BoardReceipt? {
         if (LogMeta.event(record.note) != LINEAGE_EVENT) return null
         val body = LogMeta.body(record.note)
-        val fields = body.split("; ").mapNotNull { part ->
+        val fields = splitFields(body).mapNotNull { part ->
             val idx = part.indexOf('=')
             if (idx <= 0) null else part.substring(0, idx).trim() to part.substring(idx + 1).trim()
         }.toMap()
         val action = fields["action"]?.let { name -> BoardAction.entries.firstOrNull { it.name == name } } ?: return null
         val epoch = fields["epoch"]?.toIntOrNull() ?: return null
+        val graphSha = fields["graph_sha"]?.takeIf { it.isNotBlank() } ?: return null
         val ts = fields["ts"]?.toLongOrNull() ?: LogMeta.clk(record.note) ?: 0L
         val authority = fields["authority"] ?: DEFAULT_AUTHORITY
-        val reason = fields["reason"]
+        val reason = fields["reason"]?.let { unescapeReason(it) }
         return BoardReceipt(
             seq = record.seq,
             nodeId = record.nodeId,
@@ -218,20 +224,86 @@ object BoardAdvocate {
             authority = authority,
             provenanceRef = body,
             headHash = record.hash,
+            graphSha = graphSha,
             reason = reason,
         )
     }
 
-    private fun stripFences(text: String): String {
-        val lines = text.trim().lines()
-        if (lines.isEmpty() || !lines.first().trim().startsWith("```")) return text.trim()
-        val body = lines.drop(1).dropLastWhile { it.isBlank() }
-        return if (body.lastOrNull()?.trim() == "```") body.dropLast(1).joinToString("\n") else body.joinToString("\n")
+    private fun extractJsonObject(text: String): String {
+        val trimmed = text.trim()
+        val fenceStart = trimmed.indexOf("```")
+        if (fenceStart >= 0) {
+            val afterOpen = trimmed.indexOf('\n', fenceStart)
+            if (afterOpen >= 0) {
+                val fenceEnd = trimmed.indexOf("```", afterOpen + 1)
+                val inner = if (fenceEnd > afterOpen) trimmed.substring(afterOpen + 1, fenceEnd).trim()
+                else trimmed.substring(afterOpen + 1).trim()
+                outermostObject(inner)?.let { return it }
+                if (inner.isNotEmpty()) return inner
+            }
+        }
+        return outermostObject(trimmed) ?: trimmed
+    }
+
+    private fun outermostObject(text: String): String? {
+        val start = text.indexOf('{')
+        val end = text.lastIndexOf('}')
+        return if (start >= 0 && end > start) text.substring(start, end + 1) else null
+    }
+
+    private fun splitFields(body: String): List<String> {
+        val parts = mutableListOf<String>()
+        val cur = StringBuilder()
+        var i = 0
+        while (i < body.length) {
+            val ch = body[i]
+            if (ch == '\\' && i + 1 < body.length) {
+                cur.append(ch).append(body[i + 1])
+                i += 2
+                continue
+            }
+            if (ch == ';' && i + 1 < body.length && body[i + 1] == ' ') {
+                parts.add(cur.toString())
+                cur.setLength(0)
+                i += 2
+                continue
+            }
+            cur.append(ch)
+            i++
+        }
+        if (cur.isNotEmpty()) parts.add(cur.toString())
+        return parts
     }
 
     private fun escapeXml(s: String): String =
-        s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
+        s.replace("&", "&amp;")
+            .replace("<", "&lt;")
+            .replace(">", "&gt;")
+            .replace("\"", "&quot;")
+            .replace("'", "&apos;")
 
     private fun sanitizeToken(s: String): String = s.replace(Regex("[^A-Za-z0-9._-]"), "")
-    private fun sanitizeBody(s: String): String = LogMeta.escape(s).replace('\n', ' ').replace('\t', ' ').replace(';', ',')
+
+    private fun escapeReason(s: String): String =
+        s.replace("\\", "\\\\")
+            .replace("\r", " ")
+            .replace("\n", " ")
+            .replace("\t", " ")
+            .replace(";", "\\;")
+
+    private fun unescapeReason(s: String): String {
+        val out = StringBuilder(s.length)
+        var i = 0
+        while (i < s.length) {
+            val ch = s[i]
+            if (ch == '\\' && i + 1 < s.length) {
+                out.append(s[i + 1])
+                i += 2
+            } else {
+                out.append(ch)
+                i++
+            }
+        }
+        return out.toString()
+    }
 }
