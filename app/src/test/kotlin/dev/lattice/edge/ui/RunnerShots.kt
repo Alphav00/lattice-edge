@@ -32,7 +32,7 @@ class RunnerShots {
     private fun opened(): DeskState = desk.start(RunnerTemplate.RELEASE.json(), "Ship the keyboard fixes as one build")
     private fun at(node: String): DeskState {
         var s = opened()
-        while (s.pending!!.nodeId != node) s = desk.answer(s.pending!!, true, s.pending!!.choices.firstOrNull() ?: "Done: 3 work orders written")
+        while (s.pending!!.nodeId != node) s = desk.answer(s.pending!!, true, s.pending!!.choices.firstOrNull() ?: "Done: 3 work orders written", tokens = 0, costUsd = 0.0)
         return s
     }
     private fun withQuests(): DeskState { desk.addQuest("Review the wireframes"); desk.addQuest("Run the phone script"); desk.addQuest("Pick the launch price"); return desk.checkQuest(1, true) }
@@ -54,13 +54,14 @@ class RunnerShots {
     private fun writing(s: DeskState, going: Boolean) = StepEntry().apply {
         seen = s.pending!!.seen; drafting = going; drafted = true
         text = "1. Fix the space bar label.\n2. Keep the suggestion strip one line high.\n3. Missing: which phones to test on."
+        tokensText = "99"; costText = "0.00"; draftTokens = 99L; draftBackend = "GPU"
     }
     @Test fun drafting() { val s = opened(); shot("runner_drafting", RunnerTab.BOARD, s, entry = writing(s, true), modes = cold) }
     @Test fun drafted() { val s = opened(); shot("runner_drafted", RunnerTab.BOARD, s, entry = writing(s, false)) }
     @Test fun finished() {
         val pick = mapOf("audit" to "AUDIT_PASS", "local_gates" to "green", "review" to "clean")
         var s = opened()
-        while (s.active) s = desk.answer(s.pending!!, true, pick[s.pending!!.nodeId] ?: "Shipped: keyboard fixes, one build, signed off.")
+        while (s.active) s = desk.answer(s.pending!!, true, pick[s.pending!!.nodeId] ?: "Shipped: keyboard fixes, one build, signed off.", tokens = 0, costUsd = 0.0)
         shot("runner_finished", RunnerTab.BOARD, s)
     }
     @Test fun boardApprove() = shot("runner_board_gate", RunnerTab.BOARD, at("plan_gate"), modes = cold + others)

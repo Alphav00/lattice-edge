@@ -39,6 +39,8 @@ data class Answer(
     val costUsd: Double = 0.0,
     /** edit(v, s) with edit_priv (T33). */
     val private: Boolean = false,
+    /** Who made the words for a hold/inflight confirm, such as "Gemma/GPU". Null = Chi pasted them. */
+    val attribution: String? = null,
 ) {
     companion object { fun stop() = Answer(Fold.RUN_ID, stop = true) }
 }
@@ -157,7 +159,9 @@ class GraphRunner(
                 else -> {
                     val micro = Money.micro(a.costUsd)
                     if (a.tokens < 0 || micro == null) return RunOutcome.NoChange("The spend for $v must be a whole number of tokens and a finite cost >= 0.")
-                    t.write(v, NodeState.DONE, a.output, "${Fold.PASTED} tokens=${a.tokens} cost_micro=$micro")
+                    val drafted = a.attribution?.replace(Regex("[\\r\\n\u00a6]+"), " ")?.trim()?.take(48)?.takeIf { it.isNotEmpty() }
+                    val origin = if (drafted == null) Fold.PASTED else "drafted by $drafted; accepted by Chi"
+                    t.write(v, NodeState.DONE, a.output, "$origin tokens=${a.tokens} cost_micro=$micro" + if (a.private) Fold.PRIV_FLAG else "")
                 }
             }
         }
@@ -436,7 +440,7 @@ class GraphRunner(
         state == NodeState.DONE -> when {
             body == APPROVED -> "APPROVED"
             body.startsWith(EDITED) -> "EDITED"
-            body.startsWith(Fold.PASTED) -> "CONFIRMED"
+            Fold.isConfirmed(body) -> "CONFIRMED"
             body == PICKED -> "PICKED"
             else -> "RESULT"
         }
