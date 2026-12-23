@@ -217,4 +217,23 @@ class ContextBudgetTest {
         assertTrue(fit.estTokens <= window.inputBudget)
         assertFalse(fit.overBudget)
     }
+
+    /** #385: summary context blocks are trimmed/dropped before cutting the plain system prompt header. */
+    @Test fun fit_trims_summary_blocks_before_cutting_system_prompt() {
+        val systemText = "You are a concise on-device assistant."
+        val summaryText = "Old summary: " + "fact ".repeat(400).trim()
+        val history = listOf(
+            ChatMsg(Role.SYSTEM, systemText),
+            ChatMsg(Role.SYSTEM, summaryText, summary = true),
+            ChatMsg(Role.USER, "What did we decide?"),
+        )
+        val window = ContextBudget.Window(totalTokens = 300, reserveOutput = 50) // inputBudget = 200
+
+        val fit = ContextBudget.fit(history, window)
+        assertEquals(systemText, fit.history.first { it.role == Role.SYSTEM && !it.isContextBlock }.content)
+        val keptSummary = fit.history.firstOrNull { it.summary }
+        assertTrue(keptSummary == null || keptSummary.content.length < summaryText.length)
+        assertTrue(fit.estTokens <= window.inputBudget)
+        assertFalse(fit.overBudget)
+    }
 }

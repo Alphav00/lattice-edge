@@ -24,6 +24,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -118,7 +119,7 @@ internal fun PhiBoard(controller: PhiBoardDraftController? = null, onResetModel:
     val store = remember { PhiStore(ctx) }
     val states = remember { mutableStateMapOf<String, PhiState>().also { m -> PhiLanes.forEach { l -> l.tiles.forEach { m[it.id] = store.state(it) } } } }
     val seats = remember { mutableStateMapOf<String, String>().also { m -> PhiSeats.forEach { m[it.key] = store.seat(it.key) } } }
-    var sel by remember { mutableStateOf("C2") }
+    var sel by rememberSaveable { mutableStateOf("C2") }
     val all = PhiLanes.flatMap { it.tiles }
     // The hand-typed note, kept above the panels so an accepted draft can be written into it.
     var note by remember(sel) { mutableStateOf(store.note(sel)) }
@@ -208,7 +209,7 @@ internal fun PhiBoard(controller: PhiBoardDraftController? = null, onResetModel:
                     if (busy) Text("VAL is drafting tile ${controller.inFlightTileId}; the draft lands on that tile, not on this one.", color = Cyan, fontSize = 11.sp)
                     controller.message?.let { Text(it, color = Gold, fontSize = 11.sp) }
                 }
-                PhiHandoffInspector(phiHandoffPreview(sel, cur.title, cur.sub, curState.name, note, controller?.shadowScores?.get(sel)))
+                PhiHandoffInspector(phiHandoffPreview(sel, cur.title, cur.sub, curState.name, note, controller?.shadowScores?.get(sel), controllerAvailable = controller != null))
                 Text("A tile only counts as Done after your Pixel run.", color = Muted, fontSize = 11.sp)
             }
         }
@@ -289,7 +290,7 @@ internal fun PhiBoard(controller: PhiBoardDraftController? = null, onResetModel:
 /** Collapsed by default. It only shows [preview]: no button in here edits, stores, logs or sends anything. */
 @Composable
 private fun PhiHandoffInspector(preview: PhiHandoffPreview) {
-    var open by remember { mutableStateOf(false) }
+    var open by rememberSaveable { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(InstrumentSpacing.xs)) {
         Box(
             Modifier.fillMaxWidth().heightIn(min = PhiSize.rowMin)
