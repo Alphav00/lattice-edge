@@ -88,4 +88,44 @@ class ToolArgsTest {
             ToolArgs.validate(spec(LocalTools.RECALL), """{"query":null}"""),
         )
     }
+
+    @Test fun decide_rejects_both_options_and_question() {
+        assertEquals(
+            "Invalid arguments for decide: give options or question, not both.",
+            ToolArgs.validate(
+                spec(LocalTools.DECIDE),
+                """{"situation":"It is raining.","options":"a: bring umbrella","question":"Is it raining?"}""",
+            ),
+        )
+    }
+
+    @Test fun decide_rejects_neither_options_nor_question() {
+        assertEquals(
+            "Invalid arguments for decide: give options or question.",
+            ToolArgs.validate(spec(LocalTools.DECIDE), """{"situation":"It is raining."}"""),
+        )
+    }
+
+    @Test fun decide_accepts_valid_options_example() {
+        val example = spec(LocalTools.DECIDE).example!!
+        val json = example.removePrefix("${LocalTools.DECIDE} ")
+        assertNull(ToolArgs.validate(spec(LocalTools.DECIDE), json))
+    }
+
+    @Test fun decide_accepts_valid_question_only() {
+        assertNull(
+            ToolArgs.validate(
+                spec(LocalTools.DECIDE),
+                """{"situation":"It is raining.","question":"The user needs an umbrella."}""",
+            ),
+        )
+    }
+
+    @Test fun runner_readonly_tools_accept_valid_examples() {
+        for (name in listOf(LocalTools.RUNNER_STATUS, LocalTools.BOARD_SUMMARY, LocalTools.GRAPH_INSPECT)) {
+            val s = spec(name)
+            val json = s.example!!.removePrefix("$name ")
+            assertNull("Expected valid example for $name", ToolArgs.validate(s, json))
+        }
+    }
 }

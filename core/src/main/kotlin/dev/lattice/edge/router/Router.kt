@@ -298,8 +298,13 @@ class Router(
         val nanoAllowed = !screenText || preferredLocal == EngineId.NANO
         val local = localChain(gemmaForTools, tokens + memoryTokens, preferredLocal, nanoFits(req.history), nanoAllowed)
         fun localOnly(reason: String) = RouteDecision(local, reason, needsTools)
+        val nanoToolsNote = if (preferredLocal == EngineId.NANO && needsTools) {
+            " (Nano binds no tools; NANO_BINDABLE is empty, decide/tools unavailable on Nano)"
+        } else ""
         val toolsReason = when {
             gemmaForTools -> "tools needed: LiteRT-LM"
+            needsTools && preferredLocal == EngineId.NANO ->
+                "tools needed, unavailable on Nano (NANO_BINDABLE is empty)"
             needsTools -> "tools needed, but the active LiteRT-LM model takes none: on-device"
             else -> null
         }
@@ -310,13 +315,17 @@ class Router(
             req.private -> localOnly("private: on-device only")
             screenLocalOnly -> localOnly("screen context: on-device only")
             localOverride -> localOnly(
-                if (needsTools && gemmaForTools) {
-                    "tools needed: LiteRT-LM" +
-                        if (preferredLocal != null && preferredLocal != EngineId.GEMMA) {
-                            " (picked ${preferredLocal.label} cannot use tools)"
-                        } else ""
-                } else {
-                    "user override: Local"
+                when {
+                    needsTools && gemmaForTools ->
+                        "tools needed: LiteRT-LM" +
+                            if (preferredLocal != null && preferredLocal != EngineId.GEMMA) {
+                                " (picked ${preferredLocal.label} cannot use tools" +
+                                    (if (preferredLocal == EngineId.NANO) "; NANO_BINDABLE is empty" else "") +
+                                    ")"
+                            } else ""
+                    needsTools && preferredLocal == EngineId.NANO ->
+                        "user override: Local$nanoToolsNote"
+                    else -> "user override: Local"
                 },
             )
             else -> localOnly(toolsReason ?: "short plain chat: on-device")

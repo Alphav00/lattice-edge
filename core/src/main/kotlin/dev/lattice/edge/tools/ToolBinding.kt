@@ -238,6 +238,16 @@ object ToolArgs {
             args[p.name] = text
         }
         for ((key, value) in obj) if (key !in args) args[key] = flatten(value)
+        if (spec.name == LocalTools.DECIDE) {
+            val hasOptions = !args["options"].isNullOrBlank()
+            val hasQuestion = !args["question"].isNullOrBlank()
+            if (hasOptions && hasQuestion) {
+                return Parsed.Bad("Invalid arguments for decide: give options or question, not both.")
+            }
+            if (!hasOptions && !hasQuestion) {
+                return Parsed.Bad("Invalid arguments for decide: give options or question.")
+            }
+        }
         return Parsed.Ok(args)
     }
 

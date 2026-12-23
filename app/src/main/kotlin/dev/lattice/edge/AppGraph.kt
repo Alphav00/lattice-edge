@@ -151,9 +151,73 @@ class AppGraph(val app: Application) {
         privateMode = { settings.snapshot().privateMode },
         decide = decisions::run,
         frame = decisions::frameTool,
+        runnerStatus = { threadId -> inspectRunnerStatus(threadId) },
+        boardSummary = { threadId -> inspectBoardSummary(threadId) },
+        graphInspect = { graphJson -> inspectRunnerGraph(graphJson) },
         fetchUrl = { url -> webFetch.fetchUrl(url) },
         webSearch = { query -> searchOnSearxng(query) },
     )
+
+    private suspend fun inspectRunnerStatus(threadId: String): String = withContext(Dispatchers.IO) {
+        val dir = File(app.filesDir, "runner")
+        if (!dir.isDirectory) return@withContext "runner_status: thread=$threadId status=EMPTY records=0 (no runner directory yet)"
+        val store = dev.lattice.edge.runner.FileCheckpointStore(dir)
+        val records = try {
+            store.read(threadId)
+        } catch (e: Exception) {
+            return@withContext "runner_status: thread=$threadId status=CORRUPT error=${e.message ?: e.javaClass.simpleName}"
+        }
+        if (records.isEmpty()) return@withContext "runner_status: thread=$threadId status=EMPTY records=0"
+        val verifyError = dev.lattice.edge.runner.LogVerifier.verify(records)
+        val last = records.last()
+        val head12 = last.hash.take(12)
+        if (verifyError != null) {
+            "runner_status: thread=$threadId status=INVALID records=${records.size} head=$head12 error=$verifyError"
+        } else {
+            "runner_status: thread=$threadId status=OK records=${records.size} lastNode=${last.nodeId} lastState=${last.state.name} head=$head12"
+        }
+    }
+
+    private suspend fun inspectBoardSummary(threadId: String): String = withContext(Dispatchers.IO) {
+        val dir = File(app.filesDir, "runner")
+        if (!dir.isDirectory) return@withContext "board_summary: thread=$threadId status=EMPTY (no runner directory yet)"
+        val store = dev.lattice.edge.runner.FileCheckpointStore(dir)
+        val records = try {
+            store.read(threadId)
+        } catch (e: Exception) {
+            return@withContext "board_summary: thread=$threadId status=CORRUPT error=${e.message ?: e.javaClass.simpleName}"
+        }
+        if (records.isEmpty()) return@withContext "board_summary: thread=$threadId status=EMPTY records=0"
+        val verifyError = dev.lattice.edge.runner.LogVerifier.verify(records)
+        val counts = records.groupingBy { it.state.name }.eachCount().entries
+            .sortedBy { it.key }
+            .joinToString(",") { "${it.key}=${it.value}" }
+        val nodes = records.map { it.nodeId }.distinct().size
+        val last = records.last()
+        if (verifyError != null) {
+            "board_summary: thread=$threadId status=INVALID records=${records.size} distinctNodes=$nodes states=[$counts] error=$verifyError"
+        } else {
+            "board_summary: thread=$threadId status=OK records=${records.size} distinctNodes=$nodes states=[$counts] head=${last.hash.take(12)}"
+        }
+    }
+
+    private fun inspectRunnerGraph(graphJson: String): String {
+        val raw = graphJson.trim()
+        if (raw.isEmpty() || raw == "{}") {
+            return "graph_inspect: REFUSED code=EMPTY_GRAPH message=Provide a lattice-runner/graph@1 JSON document."
+        }
+        val loaded = dev.lattice.edge.runner.GraphLoader.load(raw)
+        val graph = loaded.graph ?: return "graph_inspect: REFUSED problems=" +
+            loaded.problems.joinToString("; ") { "${it.code.name}: ${it.message}" }
+        val problems = dev.lattice.edge.runner.GraphValidator.validate(graph, dev.lattice.edge.runner.HostProfile.PIXEL)
+        val status = if (problems.isEmpty()) "VALID" else "INVALID"
+        val detail = if (problems.isEmpty()) "" else " problems=" +
+            problems.joinToString("; ") { "${it.code.name}: ${it.message}" }
+        return "graph_inspect: status=$status id=${graph.id} title=${graph.title} " +
+            "nodes=${graph.nodes.size} edges=${graph.edges.size} " +
+            "maxTokens=${graph.limits.maxTokens} maxNodeRuns=${graph.limits.maxNodeRuns} " +
+            "sha256_12=${graph.canonicalSha256.take(12)}$detail"
+    }
 
     /** S2: fetch_url and web_search, run on the phone (no server in between). */
     private val webFetch = WebFetch()
