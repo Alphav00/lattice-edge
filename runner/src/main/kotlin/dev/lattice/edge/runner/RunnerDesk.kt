@@ -48,8 +48,10 @@ data class DeskState(
     val quests: List<MyQuest>,
     val deck: List<DeckCard>,
     val problem: String? = null,
-    /** What a finished run ended with. */
+    /** First finished sink result (kept for single-sink callers). */
     val result: RunResult? = null,
+    /** Every finished sink result in graph order (#425). */
+    val results: List<RunResult> = emptyList(),
     /** Read-only advocate advisory for [pending]. Never mutates board state. */
     val advisory: BoardAdvisory? = null,
     /** Verifiable lineage receipts reconstructed from `BOARD_ACTION` records in the active run log. */
@@ -85,6 +87,7 @@ class RunnerDesk(private val dir: File, private val clock: () -> Long = System::
             BoardAdvocate.inspect(nextPending, simulateCached(open.graph))
         } else null
         val receipts = open?.records?.mapNotNull { BoardAdvocate.parseReceipt(it) }.orEmpty()
+        val doneResults = if (open != null && state?.sigma == SpecState.Status.Done) results(open.graph, state) else emptyList()
         return DeskState(
             view = view,
             pending = nextPending,
@@ -92,7 +95,8 @@ class RunnerDesk(private val dir: File, private val clock: () -> Long = System::
             quests = orNote(emptyList()) { readQuests() },
             deck = cards.map { c -> edits[c.index]?.let { c.copy(name = it.name, role = it.role, strong = it.strong, weak = it.weak, edited = true) } ?: c },
             problem = note,
-            result = if (open != null && state?.sigma == SpecState.Status.Done) result(open.graph, state) else null,
+            result = doneResults.firstOrNull(),
+            results = doneResults,
             advisory = advisory,
             receipts = receipts,
         )
@@ -275,9 +279,9 @@ class RunnerDesk(private val dir: File, private val clock: () -> Long = System::
         try { change() } catch (e: CorruptLogException) { "The run log failed its check: ${e.message}" } catch (e: IOException) { e.message ?: "The phone could not save that." },
     )
 
-    private fun result(graph: RunnerGraph, s: SpecState): RunResult? = graph.nodes
-        .firstOrNull { it.kind == NodeKind.SINK && s.d[it.id] == SpecState.Resolution.DONE }
-        ?.let { sink -> s.m[sink.id]?.let { RunResult(it, sink.id in s.priv) } }
+    private fun results(graph: RunnerGraph, s: SpecState): List<RunResult> = graph.nodes
+        .filter { it.kind == NodeKind.SINK && s.d[it.id] == SpecState.Resolution.DONE }
+        .mapNotNull { sink -> s.m[sink.id]?.let { RunResult(it, sink.id in s.priv) } }
 
     private fun pending(open: OpenRun, s: SpecState, view: RunnerView.Ready): PendingStep? {
         val parked = s.sigma as? SpecState.Status.Parked ?: return null

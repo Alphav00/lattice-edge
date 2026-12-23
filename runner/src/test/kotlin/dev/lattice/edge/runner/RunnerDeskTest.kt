@@ -165,4 +165,41 @@ class RunnerDeskTest {
         assertNotNull(d.editAgent("005", " ", "", "", "").problem); assertNotNull(d.editAgent("999", "x", "", "", "").problem)
         assertEquals("BUNNY", d.resetAgent("005").deck.single { it.index == "005" }.name)
     }
+
+    @Test fun finished_run_reports_every_completed_sink_in_results() {
+        val twoSinkGraph = """
+            {
+              "format": "lattice-runner/graph@1",
+              "id": "two-sink",
+              "version": 1,
+              "title": "Two sinks",
+              "owner_goal": "Verify every completed sink appears in DeskState.results.",
+              "limits": {
+                "max_retries": 0,
+                "max_depth": 1,
+                "max_fan_out": 2,
+                "max_tokens": 1000,
+                "max_cost_usd": 0.0,
+                "total_wall_seconds": 60,
+                "max_node_runs": 6
+              },
+              "nodes": [
+                { "id": "start", "kind": "input", "params": { "field": "text" } },
+                { "id": "sink_a", "kind": "sink", "params": { "reason": "first" } },
+                { "id": "sink_b", "kind": "sink", "params": { "reason": "second" } }
+              ],
+              "edges": [
+                { "from": "start", "to": "sink_a" },
+                { "from": "start", "to": "sink_b" }
+              ]
+            }
+        """.trimIndent()
+        val s = d.start(twoSinkGraph, "dual output")
+        assertNull(s.problem)
+        assertFalse(s.active)
+        assertEquals("Finished", s.status())
+        assertEquals(2, s.results.size)
+        assertEquals(listOf("dual output", "dual output"), s.results.map { it.text })
+        assertEquals(s.results.firstOrNull(), s.result)
+    }
 }
