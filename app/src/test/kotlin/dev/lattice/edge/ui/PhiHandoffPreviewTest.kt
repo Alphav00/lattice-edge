@@ -12,7 +12,7 @@ class PhiHandoffPreviewTest {
     @Test
     fun payloadIsExactlyWhatTheDraftTurnSends() {
         val preview = phiHandoffPreview("C2", "Audit", "wait", "WAIT", "a <b> note", null)
-        assertEquals(PhiTileDraftPrompt.user("C2", "Audit", "wait", "WAIT", "a <b> note"), preview.payload)
+        assertEquals("SYSTEM:\n${PhiTileDraftPrompt.SYSTEM}\n\nUSER:\n${PhiTileDraftPrompt.user("C2", "Audit", "wait", "WAIT", "a <b> note")}", preview.payload)
     }
 
     @Test
