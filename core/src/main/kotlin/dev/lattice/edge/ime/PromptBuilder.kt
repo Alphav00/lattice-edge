@@ -9,10 +9,12 @@ object PromptBuilder {
     const val POLISH_LENGTH = "Keep about the same length."
     /** Only where the reply replaces the user's text and nothing asks for analysis. */
     const val REWRITE_ONLY = "Return only the rewritten text. Do not wrap it in quotes. No commentary, no leading blank lines."
-    const val STRUCTURED_JSON_INSTRUCTION =
+    /** Every [Tone] value, in enum order and lowercase, so the JSON instruction cannot drift from [Tone]. */
+    val TONE_VALUES: String = Tone.entries.joinToString("|") { "\"${it.name.lowercase()}\"" }
+    val STRUCTURED_JSON_INSTRUCTION =
         "Return ONLY a single valid JSON object matching schema_version \"$TONE_ADJUSTMENT_SCHEMA_VERSION\". " +
             "Output raw JSON only: no markdown fences, no prose preamble, and no trailing commentary. " +
-            "Required keys: \"tone\", \"target_register\" (\"casual\"|\"neutral\"|\"formal\"|\"warm\"|\"direct\"), " +
+            "Required keys: \"tone\" and \"target_register\" ($TONE_VALUES), " +
             "\"rewritten_text\", \"schema_version\" (\"$TONE_ADJUSTMENT_SCHEMA_VERSION\"), and \"constraints\" (string array)."
     const val PLACEHOLDER = "{{text}}"
 
