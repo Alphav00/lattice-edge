@@ -51,7 +51,7 @@ class PhiHandoffPreviewTest {
             score = score(ShadowStatus.ERROR, detail = "token 987654"),
         )
         assertFalse(preview.payload.contains("4111"))
-        assertTrue(preview.payload.contains("123-45-6789") == false)
+        assertFalse(preview.payload.contains("123-45-6789"))
         assertFalse(preview.payload.contains("123456"))
         assertTrue(preview.payload.contains("[number]"))
         assertTrue(preview.payload.contains("[id]"))
