@@ -1,5 +1,6 @@
 package dev.lattice.edge.ui
 
+import dev.lattice.edge.graph
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -297,7 +298,7 @@ fun RunnerScreen(gemma: ChatEngine, onClose: () -> Unit, onResetModel: suspend (
     val scope = rememberCoroutineScope()
     val desk = remember { RunnerDesk(File(ctx.filesDir, RUNNER_DIR)) }
     // Hoisted above the tabs: a Phi draft survives PHI -> BOARD -> PHI and lands on the tile it was asked for.
-    val phiDraft = remember { PhiBoardDraftController(gemma, PhiBoardLog(FileCheckpointStore(File(ctx.filesDir, RUNNER_DIR))), scope) }
+    val phiDraft = remember { PhiBoardDraftController(gemma, PhiBoardLog(FileCheckpointStore(File(ctx.filesDir, RUNNER_DIR))), scope, ShadowScorer(MemoryShadowEmbedder(ctx.graph.memoryEmbedder))) }
     var state by remember { mutableStateOf<DeskState?>(null) }
     var busy by remember { mutableStateOf(true) }
     var tab by rememberSaveable { mutableStateOf(RunnerTab.BOARD) }
