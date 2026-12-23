@@ -1,7 +1,6 @@
 name: Macro Gate & ZP-01..06 CI
 on:
   pull_request:
-    branches: [main]
   push:
     branches: [main]
   workflow_dispatch:

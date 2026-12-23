@@ -23,6 +23,7 @@ on:
       - 'scripts/build_ontology.py'
       - 'scripts/verify_assistant_route.py'
       - '.github/workflows/ontology.yml'
+  workflow_dispatch:
 
 jobs:
   check:
