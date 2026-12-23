@@ -111,7 +111,7 @@ class Fold(private val graph: RunnerGraph) {
             "SKIPPED", "MUTED" -> e.resolveSkipped(v)
             "PARKED" -> {
                 val node = graph.nodeById[v]
-                val gate = node?.kind == NodeKind.GATE || node?.kind == NodeKind.HUMAN || body.startsWith(LOOP_SPENT)
+                val gate = node?.kind == NodeKind.GATE || node?.kind == NodeKind.HUMAN || node?.kind == NodeKind.BRANCH || body.startsWith(LOOP_SPENT)
                 e.sigma = SpecState.Status.Parked(v, if (gate) SpecState.ParkReason.GATE else SpecState.ParkReason.ASK)
                 e.clk0[v] = clk
             }
@@ -149,7 +149,9 @@ class Fold(private val graph: RunnerGraph) {
             "RESET" -> e.reset(v)
             "LOOP" -> {
                 val to = body.substringAfter("->", "")
+                e.unpark(v, clk)
                 e.reset(v)
+                e.sigma = SpecState.Status.Running
                 if (to.isNotEmpty() && e.d[to] == SpecState.Resolution.PENDING) e.q += to
             }
             else -> Unit // READY and other informational records change nothing

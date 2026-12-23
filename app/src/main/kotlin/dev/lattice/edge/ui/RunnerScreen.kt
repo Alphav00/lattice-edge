@@ -375,6 +375,8 @@ internal fun RunnerContent(
                                         view = v,
                                         advisory = if (state.pending?.nodeId == sheetQuest.tile.nodeId) (if (advocate.key == stepKey(state, state.pending)) advocate.advisory ?: state.advisory else state.advisory) else null,
                                         receipts = state.receipts.filter { it.nodeId == sheetQuest.tile.nodeId },
+                                        retryable = state.retryable,
+                                        onRetry = { sheetNodeId = null; actions.change { it.retry() } },
                                         onOpenQuest = { sheetNodeId = null; onTile(sheetQuest.tile.nodeId) },
                                         onDismiss = { sheetNodeId = null },
                                     )
@@ -383,7 +385,11 @@ internal fun RunnerContent(
                             is RunnerView.Refused -> if (v.reason != RunnerTabSource.NO_RUN) Refused(v.reason)
                         }
                     }
-                    RunnerTab.QUESTS -> Quests(state.quests, ready?.quests.orEmpty(), selected, actions, onBackFromQuest)
+                    RunnerTab.QUESTS -> Quests(
+                        state.quests, ready?.quests.orEmpty(), selected, actions, onBackFromQuest,
+                        retryable = state.retryable,
+                        onRetry = { actions.change { it.retry() } },
+                    )
                     RunnerTab.CFO -> if (ready != null) Cfo(ready.cfo) else Quiet("Spend shows here once a run is open.")
                     RunnerTab.DECK -> Deck(state.deck, actions, editing)
                     RunnerTab.PHI -> PhiBoard(phiDraft, onResetModel)
@@ -852,6 +858,8 @@ private fun BoardTileSheet(
     view: RunnerView.Ready,
     advisory: BoardAdvisory?,
     receipts: List<BoardReceipt>,
+    retryable: Boolean,
+    onRetry: () -> Unit,
     onOpenQuest: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -932,6 +940,10 @@ private fun BoardTileSheet(
                 }
             }
 
+            if (retryable) {
+                PillButton("Retry run", onRetry, Modifier.fillMaxWidth(), filled = true)
+                Quiet("This run stopped. Retry starts a new run with the same graph and input.")
+            }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(InstrumentSpacing.sm)) {
                 PillButton("Open in Quests", onOpenQuest, Modifier.weight(1f), filled = true)
                 PillButton("Close", onDismiss, style = ControlStyle.OUTLINED)
@@ -944,11 +956,25 @@ private fun BoardTileSheet(
 // ---- Quests -----------------------------------------------------------------------------------
 
 @Composable
-private fun Quests(mine: List<MyQuest>, steps: List<QuestView>, selected: String?, actions: RunnerActions, onBack: () -> Unit) {
+private fun Quests(
+    mine: List<MyQuest>,
+    steps: List<QuestView>,
+    selected: String?,
+    actions: RunnerActions,
+    onBack: () -> Unit,
+    retryable: Boolean,
+    onRetry: () -> Unit,
+) {
     val one = steps.firstOrNull { it.tile.nodeId == selected }
     if (one != null) {
         TextButton(onBack) { Text("← My quests") }
         Quest(one)
+        if (retryable) {
+            Spacer(Modifier.height(InstrumentSpacing.md))
+            PillButton("Retry run", onRetry, Modifier.fillMaxWidth(), filled = true)
+            Spacer(Modifier.height(InstrumentSpacing.xs))
+            Quiet("This run stopped. Retry starts a new run with the same graph and input.")
+        }
         return
     }
     MyQuests(mine, actions)

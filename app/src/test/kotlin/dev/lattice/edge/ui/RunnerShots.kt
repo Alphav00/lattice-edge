@@ -59,7 +59,7 @@ class RunnerShots {
     @Test fun drafting() { val s = opened(); shot("runner_drafting", RunnerTab.BOARD, s, entry = writing(s, true), modes = cold) }
     @Test fun drafted() { val s = opened(); shot("runner_drafted", RunnerTab.BOARD, s, entry = writing(s, false)) }
     @Test fun finished() {
-        val pick = mapOf("audit" to "AUDIT_PASS", "local_gates" to "green", "review" to "clean")
+        val pick = mapOf("verdict" to "AUDIT_PASS", "gates_verdict" to "green", "round_verdict" to "clean")
         var s = opened()
         while (s.active) s = desk.answer(s.pending!!, true, pick[s.pending!!.nodeId] ?: "Shipped: keyboard fixes, one build, signed off.", tokens = 0, costUsd = 0.0)
         shot("runner_finished", RunnerTab.BOARD, s)

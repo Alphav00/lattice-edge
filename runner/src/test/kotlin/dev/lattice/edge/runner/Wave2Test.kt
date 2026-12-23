@@ -84,7 +84,9 @@ class Wave2Test {
     @Test fun t02_t32_dead_branch_is_skipped_and_the_join_runs_on_the_live_input() {
         val store = MemoryCheckpointStore()
         val r = GraphRunner(branchGraph, emptyMap(), store)
-        assertEquals(RunOutcome.Finished(listOf("out")), r.start("t", "yes"))
+        val parked = r.start("t", "yes")
+        assertTrue(parked.toString(), parked is RunOutcome.Parked && parked.nodeId == "b")
+        assertEquals(RunOutcome.Finished(listOf("out")), r.resume("t", Answer("b", output = "yes")))
         val evs = store.read("t").map { it.nodeId + ":" + LogMeta.event(it.note) }
         assertTrue(evs.toString(), "y:SKIPPED" in evs && "j:RESULT" in evs && evs.last() == "@run:DONE")
         assertEquals(SpecState.Resolution.SKIPPED, r.replay("t").d["y"])
@@ -95,7 +97,9 @@ class Wave2Test {
     @Test fun t08_no_sink_done_appends_stopped_exhausted() {
         val store = MemoryCheckpointStore()
         val r = GraphRunner(branchGraph, emptyMap(), store)
-        val out = r.start("t", "maybe") // matches no condition: every path dead
+        val parked = r.start("t", "maybe")
+        assertTrue(parked.toString(), parked is RunOutcome.Parked && parked.nodeId == "b")
+        val out = r.resume("t", Answer("b", output = "maybe")) // matches no condition: every path dead
         assertTrue(out.toString(), out is RunOutcome.Stopped && out.reason.contains("no end step"))
         val last = store.read("t").last()
         assertEquals("@run", last.nodeId); assertEquals("STOPPED", LogMeta.event(last.note))

@@ -54,6 +54,8 @@ data class DeskState(
     val advisory: BoardAdvisory? = null,
     /** Verifiable lineage receipts reconstructed from `BOARD_ACTION` records in the active run log. */
     val receipts: List<BoardReceipt> = emptyList(),
+    /** True when the open run stopped before finishing, so a fresh run can retry it. */
+    val retryable: Boolean = false,
 )
 
 data class SinkResult(val nodeId: String, val name: String, val text: String, val private: Boolean)
@@ -102,6 +104,7 @@ class RunnerDesk(private val dir: File, private val clock: () -> Long = System::
             result = if (open != null && state?.sigma == SpecState.Status.Done) result(open.graph, state) else null,
             advisory = advisory,
             receipts = receipts,
+            retryable = state?.sigma is SpecState.Status.Stopped,
         )
     }
 
@@ -212,6 +215,23 @@ class RunnerDesk(private val dir: File, private val clock: () -> Long = System::
         null
     }
 
+    /** Starts a fresh run with the same graph and input after a stopped run. */
+    @Synchronized fun retry(): DeskState {
+        val open = RunnerTabSource.open(dir) ?: return load(RunnerTabSource.NO_RUN)
+        return try {
+            val state = Fold(open.graph).fold(open.records)
+            if (state.sigma !is SpecState.Status.Stopped) return load("Only a stopped run can be retried.")
+            val input = open.records.firstOrNull { it.nodeId == Fold.RUN_ID }?.output.orEmpty()
+            if (input.isBlank()) return load("This run has no saved start input to retry.")
+            val graphJson = RunnerTabSource.graphFile(dir, open.thread).readText()
+            start(graphJson, input)
+        } catch (e: CorruptLogException) {
+            load("The run log failed its check: ${e.message}")
+        } catch (e: IOException) {
+            load(e.message ?: "The phone could not read that run.")
+        }
+    }
+
     /** Carries on a run that was cut off between two steps, such as by the app closing. */
     @Synchronized fun carryOn(): DeskState = guarded {
         val open = RunnerTabSource.open(dir) ?: return@guarded RunnerTabSource.NO_RUN
@@ -317,17 +337,21 @@ class RunnerDesk(private val dir: File, private val clock: () -> Long = System::
         val parked = s.sigma as? SpecState.Status.Parked ?: return null
         val graph = open.graph
         val node = graph.nodeById.getValue(parked.v)
-        val ownPaths = graph.forwardEdges.filter { it.from == node.id }.mapNotNull { it.condition }.distinct()
-        val nextBranch = graph.forwardEdges.filter { it.from == node.id }.map { graph.nodeById.getValue(it.to) }.firstOrNull { it.kind == NodeKind.BRANCH }
-        val nextPaths = nextBranch?.let { b -> graph.edges.filter { it.from == b.id }.mapNotNull { it.condition }.distinct() }.orEmpty()
         val isBranch = node.kind == NodeKind.BRANCH
+        fun loopUsed(edge: RunnerEdge) = open.records.count {
+            it.nodeId == edge.from && LogMeta.body(it.note) == "loop ${edge.from}->${edge.to}"
+        }
+        // A branch offers its live paths, including a loop path until that loop has spent its budget.
+        // A work step before a branch is still work: it takes its result, not the branch's path word.
         val choices = when {
             parked.reason == SpecState.ParkReason.ASK -> emptyList()
-            isBranch -> ownPaths
-            else -> nextPaths
+            isBranch -> graph.edges.filter { it.from == node.id }.filter { e ->
+                e.condition != null && (!e.isLoop || loopUsed(e) < (e.budget?.maxIterations ?: 0))
+            }.mapNotNull { it.condition }.distinct()
+            else -> emptyList()
         }
         val mode = when {
-            isBranch || choices.isNotEmpty() -> StepMode.CHOOSE
+            isBranch -> StepMode.CHOOSE
             parked.reason == SpecState.ParkReason.HOLD || parked.reason == SpecState.ParkReason.INFLIGHT -> StepMode.PASTE
             else -> StepMode.APPROVE
         }

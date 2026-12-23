@@ -140,6 +140,9 @@ class GraphRunner(
                 !a.approve -> t.write(v, NodeState.ERROR, null, REJECTED)
                 node.kind == NodeKind.BRANCH -> {
                     val pick = a.output ?: return RunOutcome.NoChange("Pick a condition for $v; nothing was changed.")
+                    // A loop edge uses the loop reset path; a forward path records the chosen edge directly.
+                    val loop = graph.edges.firstOrNull { it.from == v && it.isLoop && it.condition == pick }
+                    if (loop != null) return branch(t, node, pick)
                     t.write(v, NodeState.DONE, pick, PICKED)
                 }
                 a.output != null -> t.write(v, NodeState.DONE, a.output, EDITED + if (a.private) Fold.PRIV_FLAG else "")
@@ -236,13 +239,13 @@ class GraphRunner(
                 if (!t.write(v, NodeState.ERROR, null, "refused: " + reasons.joinToString(" "))) return storeFailed(v)
                 continue
             }
-            if ((node.kind == NodeKind.GATE || node.kind == NodeKind.HUMAN) && v !in s.p) {
-                if (!t.write(v, NodeState.AWAITING_APPROVAL, null, node.params["ask"] ?: "gate")) return storeFailed(v)
+            if ((node.kind == NodeKind.GATE || node.kind == NodeKind.HUMAN || node.kind == NodeKind.BRANCH) && v !in s.p) {
+                if (!t.write(v, NodeState.AWAITING_APPROVAL, null, node.params["ask"] ?: if (node.kind == NodeKind.BRANCH) "pick a path" else "gate")) return storeFailed(v)
                 continue
             }
             // C6: bypass and mute come only after refuse and the gate check, and never apply to a gate,
             // so neither can skip a refusal, a gate, or (checked above) an in-flight send.
-            if (node.kind != NodeKind.GATE && node.kind != NodeKind.HUMAN) when (node.bypass) {
+            if (node.kind != NodeKind.GATE && node.kind != NodeKind.HUMAN && node.kind != NodeKind.BRANCH) when (node.bypass) {
                 Bypass.MUTED -> { if (!t.write(v, NodeState.MUTED, null, "muted")) return storeFailed(v); continue }
                 Bypass.BYPASS -> { if (!t.write(v, NodeState.BYPASSED, input, "bypassed")) return storeFailed(v); continue }
                 Bypass.NONE -> Unit
