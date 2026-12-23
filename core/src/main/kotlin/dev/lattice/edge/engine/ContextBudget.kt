@@ -156,6 +156,25 @@ object ContextBudget {
             }
         }
 
+        // Summary context blocks (CC.3, #385) are trimmed before cutting the system prompt header.
+        for (i in out.indices) {
+            if (pinnedCost <= budget) break
+            if (!pinned[i] || out[i].role != Role.SYSTEM || !out[i].summary) continue
+            val m = out[i]
+            val cost = est(m.content)
+            val over = pinnedCost - budget
+            val head = headWithin(m.content, (cost - over).coerceAtLeast(0), tokenCounter)
+            if (head.isEmpty()) {
+                pinned[i] = false
+                pinnedCost -= estMsg(m)
+            } else if (head.length < m.content.length) {
+                cut += i
+                trimmedChars += m.content.length - head.length
+                out[i] = m.copy(content = head)
+                pinnedCost += est(head) - cost
+            }
+        }
+
         // Cuts the first plain SYSTEM message from its end until the pinned cost is within budget + [allowance].
         fun cutSystem(allowance: Int) {
             if (sysIdx == null) return

@@ -201,6 +201,9 @@ dependencies {
     ksp(libs.androidx.appfunctions.compiler)
 
     testImplementation(libs.junit)
+    testImplementation(platform(libs.compose.bom))
+    testImplementation(libs.compose.ui.test.junit4)
+    debugImplementation(libs.compose.ui.test.manifest)
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.mockwebserver3)
     // Robolectric migration tests (src/sharedTest, issue #131).

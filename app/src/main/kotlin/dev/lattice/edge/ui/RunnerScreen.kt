@@ -43,6 +43,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -76,6 +77,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import dev.lattice.edge.engine.ChatEngine
+import dev.lattice.edge.engine.ContextBudget
 import dev.lattice.edge.engine.TurnContext
 import dev.lattice.edge.model.ChatEvent
 import dev.lattice.edge.model.ChatMsg
@@ -156,15 +158,36 @@ internal class StepEntry {
     var drafting by mutableStateOf(false)
     var drafted by mutableStateOf(false)
     var note by mutableStateOf<String?>(null)
+    /** Manual spend fields. Blank means unknown and is never saved as zero. */
+    var tokensText by mutableStateOf("")
+    var costText by mutableStateOf("")
+    var answerPrivate by mutableStateOf(false)
+    /** Measured output tokens and backend from the on-phone draft, for attribution. */
+    var draftTokens by mutableLongStateOf(0L)
+    var draftBackend by mutableStateOf<String?>(null)
     var job: Job? = null
 
-    fun open(step: Int) { if (seen != step) { stop(); seen = step; text = ""; drafted = false; note = null } }
+    fun open(step: Int, defaultPrivate: Boolean = false) {
+        if (seen != step) {
+            stop(); seen = step; text = ""; drafted = false; note = null
+            tokensText = ""; costText = ""; answerPrivate = defaultPrivate; draftTokens = 0L; draftBackend = null
+        }
+    }
     fun stop() { job?.cancel(); job = null; drafting = false }
 
     companion object {
         val Saver = listSaver<StepEntry, Any>(
-            save = { listOf(it.seen, it.text, it.drafted) },
-            restore = { v -> StepEntry().apply { seen = v[0] as Int; text = v[1] as String; drafted = v[2] as Boolean } },
+            save = { listOf(it.seen, it.text, it.drafted, it.tokensText, it.costText, it.answerPrivate, it.draftTokens, it.draftBackend ?: "") },
+            restore = { v ->
+                StepEntry().apply {
+                    seen = v[0] as Int; text = v[1] as String; drafted = v[2] as Boolean
+                    tokensText = v.getOrElse(3) { "" } as String
+                    costText = v.getOrElse(4) { "" } as String
+                    answerPrivate = v.getOrElse(5) { false } as Boolean
+                    draftTokens = v.getOrElse(6) { 0L } as Long
+                    draftBackend = (v.getOrElse(7) { "" } as String).ifEmpty { null }
+                }
+            },
         )
     }
 }
@@ -173,6 +196,7 @@ internal class StepEntry {
 private suspend fun draft(engine: ChatEngine, step: PendingStep, entry: StepEntry) {
     val mine = { entry.seen == step.seen }
     if (!engine.available()) { if (mine()) entry.note = "There is no Gemma model on this phone yet. Add one in Settings."; return }
+    entry.draftBackend = engine.backendLabel
     var failed = false
     val done = withTimeoutOrNull(DRAFT_LIMIT_MS) {
         engine.stream(
@@ -190,6 +214,13 @@ private suspend fun draft(engine: ChatEngine, step: PendingStep, entry: StepEntr
     if (!mine()) return
     if (done == null) entry.note = "Gemma took too long, so the draft was stopped."
     else if (!failed && entry.text.isBlank()) entry.note = "Gemma returned nothing. Try again or write it yourself."
+    if (done != null && !failed && entry.text.isNotBlank()) {
+        val measured = engine.countTokens(entry.text) ?: ContextBudget.estimate(entry.text)
+        entry.draftTokens = measured.toLong()
+        entry.draftBackend = engine.backendLabel
+        if (entry.tokensText.isBlank()) entry.tokensText = measured.toString()
+        if (entry.costText.isBlank()) entry.costText = "0.00"
+    }
 }
 
 private const val DRAFT_LIMIT_MS = 180_000L
@@ -280,6 +311,7 @@ fun RunnerScreen(gemma: ChatEngine, onClose: () -> Unit, onResetModel: suspend (
             copy = { clipboard.setText(AnnotatedString(it)) },
             draft = { step ->
                 entry.stop(); entry.text = ""; entry.note = null; entry.drafted = false; entry.drafting = true
+                entry.tokensText = ""; entry.costText = ""; entry.answerPrivate = step.private; entry.draftTokens = 0L; entry.draftBackend = null
                 val job = scope.launch(start = CoroutineStart.LAZY) { draft(gemma, step, entry) }
                 entry.job = job
                 job.invokeOnCompletion { scope.launch { if (entry.job === job) { entry.job = null; entry.drafting = false } } }
@@ -383,15 +415,31 @@ private fun StartPanel(actions: RunnerActions) = Panel {
     PillButton("Start", { actions.change { it.start(template.json(), input) } }, Modifier.fillMaxWidth(), filled = true, enabled = input.isNotBlank())
 }
 
-/** What the finished run ended with. */
+/** What the finished run ended with: every done sink, grouped by sink name when there is more than one. */
 @Composable
 private fun ResultPanel(result: RunResult, actions: RunnerActions) = Panel {
     Eyebrow("Run finished")
     Spacer(Modifier.height(InstrumentSpacing.xs))
-    Text(result.text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
-    if (!result.private) {
-        Spacer(Modifier.height(InstrumentSpacing.sm))
-        PillButton("Copy result", { actions.copy(result.text) })
+    val copyable = result.results.filterNot { it.private }
+    if (result.results.size <= 1) {
+        val only = result.results.firstOrNull()
+        Text(only?.text?.ifBlank { "No result text for this sink." } ?: "No result text for this sink.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+        if (only != null && !only.private) {
+            Spacer(Modifier.height(InstrumentSpacing.sm))
+            PillButton("Copy result", { actions.copy(only.text) })
+        }
+    } else {
+        result.results.forEachIndexed { index, sink ->
+            if (index > 0) Spacer(Modifier.height(InstrumentSpacing.sm))
+            Text(sink.name, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = runnerAccent())
+            Spacer(Modifier.height(InstrumentSpacing.xs))
+            Text(sink.text.ifBlank { "No result text for this sink." }, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+            if (sink.private) Quiet("Private: not copied or exported.")
+        }
+        if (copyable.isNotEmpty()) {
+            Spacer(Modifier.height(InstrumentSpacing.sm))
+            PillButton("Copy results", { actions.copy(copyable.joinToString("\n\n") { "${it.name}: ${it.text}" }) })
+        }
     }
 }
 
@@ -402,6 +450,13 @@ private fun StepPanel(state: DeskState, actions: RunnerActions, entry: StepEntry
     val cs = MaterialTheme.colorScheme
     val step = state.pending
     val aero = isAero()
+    val text = if (step != null && entry.seen == step.seen) entry.text else ""
+    val tokensText = if (step != null && entry.seen == step.seen) entry.tokensText else ""
+    val costText = if (step != null && entry.seen == step.seen) entry.costText else ""
+    val answerPrivate = if (step != null && entry.seen == step.seen) entry.answerPrivate else step?.private ?: false
+    val tokensValue = tokensText.trim().toLongOrNull()
+    val costValue = costText.trim().toDoubleOrNull()
+    val accountingReady = tokensValue != null && tokensValue >= 0 && costValue != null && costValue.isFinite() && costValue >= 0.0
     // Every destructive or override action asks first; Chi explicitly owns every transition.
     val key = stepKey(state, step)
     var asking by rememberSaveable(key) { mutableStateOf(false) }
@@ -433,7 +488,7 @@ private fun StepPanel(state: DeskState, actions: RunnerActions, entry: StepEntry
             StepMode.PASTE -> overrideOutput.ifBlank { null }
             StepMode.APPROVE -> overrideOutput.ifBlank { null }
         }
-        val ready = overrideReason.isNotBlank() && (step.mode != StepMode.PASTE || overrideOutput.isNotBlank()) && (step.mode != StepMode.CHOOSE || chosen != null)
+        val ready = overrideReason.isNotBlank() && (step.mode != StepMode.PASTE || (overrideOutput.isNotBlank() && accountingReady)) && (step.mode != StepMode.CHOOSE || chosen != null)
         AlertDialog(
             onDismissRequest = { overriding = false },
             title = { Text("Override ${step.coord}?") },
@@ -459,7 +514,8 @@ private fun StepPanel(state: DeskState, actions: RunnerActions, entry: StepEntry
                     onClick = {
                         val r = overrideReason.trim()
                         overriding = false
-                        actions.change { it.decide(step, BoardAction.OVERRIDE, output = chosen, reason = r) }
+                        val attribution = if (step.mode == StepMode.PASTE && entry.drafted) "Gemma/${entry.draftBackend ?: "on-device"}" else null
+                        actions.change { it.decide(step, BoardAction.OVERRIDE, output = chosen, reason = r, tokens = tokensValue, costUsd = costValue, private = answerPrivate, attribution = attribution) }
                     },
                 ) { Text("Override") }
             },
@@ -480,8 +536,7 @@ private fun StepPanel(state: DeskState, actions: RunnerActions, entry: StepEntry
         return@Panel
     }
     // Keyed by run head, node id, and log length so text and advisories never leak across steps or runs.
-    LaunchedEffect(key) { entry.open(step.seen); advocate.open(key, step.seen) }
-    val text = if (entry.seen == step.seen) entry.text else ""
+    LaunchedEffect(key) { entry.open(step.seen, step.private); advocate.open(key, step.seen) }
     Text(BoardAdvocate.shortTileLabel(step.name), style = MaterialTheme.typography.titleMedium, color = cs.onSurface)
     if (step.name != BoardAdvocate.shortTileLabel(step.name)) Quiet(step.name)
     Spacer(Modifier.height(InstrumentSpacing.xs))
@@ -501,6 +556,23 @@ private fun StepPanel(state: DeskState, actions: RunnerActions, entry: StepEntry
         Spacer(Modifier.height(InstrumentSpacing.sm))
         Field(if (step.mode == StepMode.PASTE) "Result" else "Your answer (optional)", text, { if (!entry.drafting) { entry.text = it; if (it.isEmpty()) entry.drafted = false } }, lines = 2)
     }
+    if (step.mode == StepMode.PASTE) {
+        Spacer(Modifier.height(InstrumentSpacing.sm))
+        Field("Tokens used (required)", tokensText, { if (!entry.drafting) entry.tokensText = it })
+        Spacer(Modifier.height(InstrumentSpacing.xs))
+        Field("Cost USD (required)", costText, { if (!entry.drafting) entry.costText = it })
+    }
+    if (step.mode == StepMode.PASTE || step.canEdit) {
+        Spacer(Modifier.height(InstrumentSpacing.xs))
+        Row(
+            Modifier.fillMaxWidth().toggleable(value = answerPrivate, role = Role.Checkbox) { entry.answerPrivate = it },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(InstrumentSpacing.xs),
+        ) {
+            Checkbox(checked = answerPrivate, onCheckedChange = null)
+            Text("Private answer: keep it on the phone", style = MaterialTheme.typography.bodyMedium, color = cs.onSurface)
+        }
+    }
     if (step.canDraft) DraftRow(step, text, entry, actions)
     Spacer(Modifier.height(InstrumentSpacing.md))
     FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(InstrumentSpacing.sm), verticalArrangement = Arrangement.spacedBy(InstrumentSpacing.xs)) {
@@ -508,8 +580,11 @@ private fun StepPanel(state: DeskState, actions: RunnerActions, entry: StepEntry
             StepMode.CHOOSE -> step.choices.forEach { c ->
                 PillButton("Advance · ${pathLabel(c)}", { actions.change { it.decide(step, BoardAction.ADVANCE, output = c) } }, filled = true)
             }
-            StepMode.PASTE -> PillButton("Accept result", { actions.change { it.decide(step, BoardAction.ACCEPT, output = text) } }, filled = true, enabled = text.isNotBlank() && !entry.drafting)
-            StepMode.APPROVE -> PillButton("Accept", { actions.change { it.decide(step, BoardAction.ACCEPT, output = text.ifBlank { null }) } }, filled = true)
+            StepMode.PASTE -> PillButton("Accept result", {
+                val attribution = if (entry.drafted) "Gemma/${entry.draftBackend ?: "on-device"}" else null
+                actions.change { it.decide(step, BoardAction.ACCEPT, output = text, tokens = tokensValue, costUsd = costValue, private = answerPrivate, attribution = attribution) }
+            }, filled = true, enabled = text.isNotBlank() && !entry.drafting && accountingReady)
+            StepMode.APPROVE -> PillButton("Accept", { actions.change { it.decide(step, BoardAction.ACCEPT, output = text.ifBlank { null }, private = answerPrivate) } }, filled = true)
         }
         PillButton("Reject", { failing = true; asking = true }, style = ControlStyle.OUTLINED)
         PillButton("Override", { overrideReason = ""; overrideOutput = text; overriding = true }, style = ControlStyle.OUTLINED)
@@ -587,7 +662,7 @@ private fun DraftRow(step: PendingStep, text: String, entry: StepEntry, actions:
             PillButton("Stop draft", { entry.stop() }, style = ControlStyle.OUTLINED)
         }
         text.isBlank() -> PillButton("Draft with Gemma", { actions.draft(step) })
-        entry.drafted -> Quiet("Gemma's draft, written on this phone. Check it before you save." + if (StepDraft.isCut(step)) " It read only the first part of the material." else "", runnerAccent())
+        entry.drafted -> Quiet("Gemma's draft, written on this phone. Check it before you save." + (entry.draftBackend?.let { " Backend: $it." } ?: "") + if (StepDraft.isCut(step)) " It read only the first part of the material." else "", runnerAccent())
     }
     entry.note?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = SignalKind.FAULT.ink()) }
 }
