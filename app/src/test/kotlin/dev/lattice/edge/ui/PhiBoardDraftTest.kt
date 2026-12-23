@@ -12,6 +12,7 @@ import dev.lattice.edge.runner.LogRecord
 import dev.lattice.edge.runner.LogVerifier
 import dev.lattice.edge.runner.MemoryCheckpointStore
 import dev.lattice.edge.runner.NodeState
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.Flow
@@ -114,7 +115,7 @@ class PhiBoardDraftTest {
 
     // ---- the single-flight state ----------------------------------------------------------------
 
-    private class FakeEngine(private val tokens: String? = null, private val hang: Boolean = false) : ChatEngine {
+    private class FakeEngine(private val tokens: String? = null, private val hang: Boolean = false, private val failure: String? = null) : ChatEngine {
         override val id: EngineId = EngineId.GEMMA
         var lastTurn: TurnContext? = null
             private set
@@ -123,6 +124,7 @@ class PhiBoardDraftTest {
         override suspend fun available(): Boolean = true
         override fun stream(history: List<ChatMsg>, tools: List<ToolSpec>): Flow<ChatEvent> = flow {
             if (hang) awaitCancellation()
+            failure?.let { throw IllegalStateException(it) }
             tokens?.let { emit(ChatEvent.Token(it)) }
             emit(ChatEvent.Done)
         }
@@ -228,7 +230,9 @@ class PhiBoardDraftTest {
     @Test fun a_log_write_failure_is_contained_without_crashing_or_double_logging() = runTest {
         val base = MemoryCheckpointStore()
         val failing = object : dev.lattice.edge.runner.CheckpointStore by base {
+            var attempts = 0
             override fun append(record: LogRecord) {
+                attempts++
                 throw IllegalStateException("disk full")
             }
         }
@@ -238,6 +242,55 @@ class PhiBoardDraftTest {
         assertNull(controller.inFlightTileId)
         assertEquals(setOf("A2"), controller.pending.keys.toSet())
         assertTrue(controller.message?.startsWith("Log write failed:") == true)
+        assertEquals(1, failing.attempts)
+    }
+
+    @Test fun a_failing_draft_path_logs_one_error_record_and_keeps_the_message() = runTest {
+        val store = MemoryCheckpointStore()
+        val controller = PhiBoardDraftController(FakeEngine(failure = "model crashed"), log(store, this), this)
+        controller.draft("A2", "Spec", "v1.3.1", "DONE", "")
+        advanceUntilIdle()
+        assertEquals("Gemma stopped: model crashed", controller.message)
+        val records = store.read(PhiBoardLog.THREAD_ID)
+        assertEquals(2, records.size)
+        assertEquals(1, records.count { it.nodeId == "draft:A2" && it.state == NodeState.ERROR })
+        assertNull(LogVerifier.verify(records))
+    }
+
+    @Test fun a_log_failure_on_a_failed_draft_is_still_visible() = runTest {
+        val base = MemoryCheckpointStore()
+        val failing = object : dev.lattice.edge.runner.CheckpointStore by base {
+            var attempts = 0
+            override fun append(record: LogRecord) {
+                attempts++
+                throw IllegalStateException("disk full")
+            }
+        }
+        val controller = PhiBoardDraftController(FakeEngine(failure = "model crashed"), log(failing, this), this)
+        controller.draft("A2", "Spec", "v1.3.1", "DONE", "")
+        advanceUntilIdle()
+        val message = controller.message.orEmpty()
+        assertTrue(message.contains("Gemma stopped: model crashed"))
+        assertTrue(message.contains("Log write failed: disk full"))
+        assertEquals(1, failing.attempts)
+    }
+
+    @Test fun a_log_cancellation_is_not_swallowed_as_a_write_failure() = runTest {
+        val base = MemoryCheckpointStore()
+        val cancelling = object : dev.lattice.edge.runner.CheckpointStore by base {
+            var attempts = 0
+            override fun append(record: LogRecord) {
+                attempts++
+                throw CancellationException("cancelled")
+            }
+        }
+        val controller = PhiBoardDraftController(FakeEngine("{\"note\": \"Ship it\"}"), log(cancelling, this), this)
+        controller.draft("A2", "Spec", "v1.3.1", "DONE", "")
+        advanceUntilIdle()
+        assertNull(controller.message)
+        assertNull(controller.inFlightTileId)
+        assertEquals(1, cancelling.attempts)
+        assertTrue(controller.pending.containsKey("A2"))
     }
 
     @Test fun clear_shadow_drops_only_that_tiles_score() = runTest {

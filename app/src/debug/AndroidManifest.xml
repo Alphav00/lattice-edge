@@ -8,6 +8,11 @@
             android:exported="true"
             android:excludeFromRecents="true"
             android:label="TTFT bench" />
+        <activity
+            android:name=".selftest.DebugSelfTestActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:label="Debug Self-Tester" />
         <!-- #267: adb model import without the file picker. DUMP is held by adb's shell, not by apps. -->
         <receiver
             android:name=".download.DebugImportReceiver"

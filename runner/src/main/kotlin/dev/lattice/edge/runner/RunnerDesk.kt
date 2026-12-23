@@ -56,7 +56,14 @@ data class DeskState(
     val receipts: List<BoardReceipt> = emptyList(),
 )
 
-data class RunResult(val text: String, val private: Boolean)
+data class SinkResult(val nodeId: String, val name: String, val text: String, val private: Boolean)
+
+/** What a finished run ended with: every done sink, in graph order. */
+data class RunResult(val results: List<SinkResult>) {
+    /** The first sink's text, kept for single-sink callers. */
+    val text: String get() = results.firstOrNull()?.text.orEmpty()
+    val private: Boolean get() = results.isNotEmpty() && results.all { it.private }
+}
 
 /**
  * The Runner tab's one writer. A run moves only when [start], [answer] or [stop] is called, which the
@@ -120,12 +127,27 @@ class RunnerDesk(private val dir: File, private val clock: () -> Long = System::
         problemOf(out)
     }
 
-    @Synchronized fun answer(step: PendingStep, approve: Boolean, output: String? = null): DeskState = guarded {
+    @Synchronized fun answer(
+        step: PendingStep, approve: Boolean, output: String? = null,
+        tokens: Long? = null, costUsd: Double? = null, private: Boolean = false, attribution: String? = null,
+    ): DeskState = guarded {
         val open = RunnerTabSource.open(dir) ?: return@guarded RunnerTabSource.NO_RUN
         if (open.records.size != step.seen) return@guarded "That step already moved on. Nothing was changed."
         if (approve && step.mode == StepMode.PASTE && output.isNullOrBlank()) return@guarded "Paste the result first."
         if (approve && step.choices.isNotEmpty() && output !in step.choices) return@guarded "Pick one of the paths."
-        problemOf(runner(open).resume(open.thread, Answer(step.nodeId, approve, output?.trim()?.ifEmpty { null })))
+        if (approve && step.mode == StepMode.PASTE) spendProblem(tokens, costUsd)?.let { return@guarded it }
+        problemOf(runner(open).resume(open.thread, Answer(
+            step.nodeId, approve, output?.trim()?.ifEmpty { null },
+            tokens = tokens ?: 0L, costUsd = costUsd ?: 0.0, private = private, attribution = attribution,
+        )))
+    }
+
+    /** Unknown manual spend is refused instead of being recorded as zero. Zero is allowed when typed. */
+    private fun spendProblem(tokens: Long?, costUsd: Double?): String? = when {
+        tokens == null || costUsd == null -> "Enter the token count and cost (0 if none) before saving."
+        tokens < 0 -> "The token count must be 0 or more."
+        !costUsd.isFinite() || costUsd < 0.0 -> "The cost must be a finite USD amount, 0 or more."
+        else -> null
     }
 
     /**
@@ -139,6 +161,10 @@ class RunnerDesk(private val dir: File, private val clock: () -> Long = System::
         output: String? = null,
         reason: String? = null,
         authority: String = BoardAdvocate.DEFAULT_AUTHORITY,
+        tokens: Long? = null,
+        costUsd: Double? = null,
+        private: Boolean = false,
+        attribution: String? = null,
     ): DeskState = guarded {
         val open = RunnerTabSource.open(dir) ?: return@guarded RunnerTabSource.NO_RUN
         if (open.records.size != step.seen) return@guarded "That step already moved on. Nothing was changed."
@@ -151,6 +177,7 @@ class RunnerDesk(private val dir: File, private val clock: () -> Long = System::
         if (action == BoardAction.OVERRIDE && reason.isNullOrBlank()) return@guarded "Write a short reason before overriding."
         if (approve && step.mode == StepMode.PASTE && output.isNullOrBlank()) return@guarded "Paste the result first."
         if (approve && step.choices.isNotEmpty() && output !in step.choices) return@guarded "Pick one of the paths."
+        if (approve && step.mode == StepMode.PASTE) spendProblem(tokens, costUsd)?.let { return@guarded it }
         val cleanOutput = output?.trim()?.ifEmpty { null }
         val ts = clock()
         val staged = PendingReceipt(
@@ -165,7 +192,10 @@ class RunnerDesk(private val dir: File, private val clock: () -> Long = System::
         )
         writePendingReceipt(staged)
         val prob = try {
-            problemOf(runner(open).resume(open.thread, Answer(step.nodeId, approve, cleanOutput)))
+            problemOf(runner(open).resume(open.thread, Answer(
+                step.nodeId, approve, cleanOutput,
+                tokens = tokens ?: 0L, costUsd = costUsd ?: 0.0, private = private, attribution = attribution,
+            )))
         } catch (e: RuntimeException) {
             pendingReceiptFile.delete()
             throw e
@@ -275,9 +305,13 @@ class RunnerDesk(private val dir: File, private val clock: () -> Long = System::
         try { change() } catch (e: CorruptLogException) { "The run log failed its check: ${e.message}" } catch (e: IOException) { e.message ?: "The phone could not save that." },
     )
 
-    private fun result(graph: RunnerGraph, s: SpecState): RunResult? = graph.nodes
-        .firstOrNull { it.kind == NodeKind.SINK && s.d[it.id] == SpecState.Resolution.DONE }
-        ?.let { sink -> s.m[sink.id]?.let { RunResult(it, sink.id in s.priv) } }
+    private fun result(graph: RunnerGraph, s: SpecState): RunResult? {
+        val sinks = graph.nodes.filter { it.kind == NodeKind.SINK && s.d[it.id] == SpecState.Resolution.DONE }
+        if (sinks.isEmpty()) return null
+        return RunResult(sinks.map { sink ->
+            SinkResult(sink.id, sink.name.ifBlank { sink.id }, s.m[sink.id].orEmpty(), sink.id in s.priv)
+        })
+    }
 
     private fun pending(open: OpenRun, s: SpecState, view: RunnerView.Ready): PendingStep? {
         val parked = s.sigma as? SpecState.Status.Parked ?: return null
