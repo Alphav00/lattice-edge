@@ -21,7 +21,7 @@
     9  Log scan           FATAL / ANR / native crash lines for dev.lattice.edge
     10 Manual cases       model smoke M1-M3, keyboard K1-K24, companion overlay V1-V7,
                           chat context C1-C2, memory MS1-MS4, reactions R1-R5 and RX1-RX2, scratch pad SP1-SP3,
-                          wiki WK1-WK3, screens U1-U8,
+                          wiki WK1-WK3, screens U1-U9,
                           voice T1, T3, T6, NPU N1, decision model D1-D9; asked with -Interactive
   Writes report.md, results.json, logcat, screenshots and the backup to one run folder, then
   copies the screenshots, report.md and ttft.md to "Desktop\Lattice Edge E2E <run>" (-NoDesktopCopy to skip).
@@ -789,7 +789,8 @@ $ManualCases = @(
   @('V6', 'Screen context stays on the phone (#197)', 'Turn on Use the screen in answers and the Lattice screen guard in Accessibility. Open Chrome on a page with a distinctive sentence. Turn on web search with a SearXNG address. Ask Val what is on the screen. Pass: the panel says Using this screen (Chrome). On-device.; the answer uses the page; no web or MCP tool is offered that turn; Debug log shows screen source=a11y nodes=N chars=M with no page text or app name. Private mode on gives the same result.'),
   @('V7', 'Screen context refused where it must be (#197)', 'Setting still on. Ask Val with a password field focused, then from a password manager or Google Wallet, then with the screen guard turned off. Pass: the panel says Screen context is off while a sensitive field is open, then Screen context is off for this app, then Screen context unavailable. Turn on the screen guard in Accessibility.; each ask still gets an answer, without screen text.'),
   @('U7', 'Hub telemetry (#198)', 'Aero theme, send a chat turn, read a reply aloud, open the Hub tab. Pass: the Telemetry panel has Route, Voice and Memory channel buttons; Route shows FIRST TOKEN and REPLY TIME in ms or s for that turn, and the trimmed count when C1 trimmed it; Memory STORED ENTRIES matches the Memory screen; edge sheen, globe and scope move without visible stutter (adb shell dumpsys gfxinfo dev.lattice.edge shows the janky frame share).'),
-  @('U8', 'Hub reduced motion and TalkBack (#198)', 'Turn Remove animations on in Accessibility (or Animator duration scale off), reopen the app, open the Hub. Pass: sheen, globe and scope stand still and LIVE or IDLE still shows. With TalkBack: each channel button reads Route channel, Voice channel or Memory channel; each well reads its name and value (none yet before a reply); the scope is skipped.')
+  @('U8', 'Hub reduced motion and TalkBack (#198)', 'Turn Remove animations on in Accessibility (or Animator duration scale off), reopen the app, open the Hub. Pass: sheen, globe and scope stand still and LIVE or IDLE still shows. With TalkBack: each channel button reads Route channel, Voice channel or Memory channel; each well reads its name and value (none yet before a reply); the scope is skipped.'),
+  @('U9', 'Hub UI kit insets and Close (#242)', 'Settings > System > Developer: tap Open the UI kit gallery. On the phone with gesture navigation, pass: Hub UI and Close sit fully below the status bar and clear any display cutout, Close returns to Settings, and the system Back gesture closes the kit instead of leaving the app. Scroll to the end: the last item sits above the navigation bar. Rotate to landscape and repeat, then swipe between tabs.')
 )
 
 function Stage10-Manual {
