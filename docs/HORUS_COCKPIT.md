@@ -1,6 +1,6 @@
 # Horus cockpit
 
-The Candy Cockpit userscript (v3.4.0) does its Horus work from a browser tab. This screen does the same jobs natively in Lattice Edge. Open it from the **Horus** tab in the dock.
+The Candy Cockpit userscript (v3.4.0) does its Horus work from a browser tab. This screen does the same jobs natively in Lattice Edge. Open it from the **Horus** tab in the dock (debug builds only: release builds gate that tab and route behind `BuildConfig.DEBUG`; the cockpit code still compiles into the release APK).
 
 | Tab | What it does | Talks to |
 |---|---|---|

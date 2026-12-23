@@ -1,6 +1,5 @@
 package dev.lattice.edge.ui
 
-import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.AlertDialog
@@ -11,25 +10,30 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.RectangleShape
 import dev.lattice.edge.ui.theme.InstrumentSpacing
 
-/** Shows the first-run model setup walkthrough only when no local model is installed and not dismissed. */
-internal fun shouldShowModelSetupDialog(hasModel: Boolean, dismissed: Boolean): Boolean =
-    !hasModel && !dismissed
+/**
+ * Shows the first-run model setup walkthrough until a local chat model exists (#458 F3).
+ * [snoozedThisSession] is the "Later" snooze held in saveable UI state only; it is never written to
+ * SharedPreferences, so a fresh launch re-prompts. [onSettingsTab] hides the dialog while the Open
+ * Settings path is active; leaving Settings without installing a model brings the walkthrough back.
+ */
+internal fun shouldShowModelSetupDialog(
+    hasModel: Boolean,
+    snoozedThisSession: Boolean,
+    onSettingsTab: Boolean,
+): Boolean = !hasModel && !snoozedThisSession && !onSettingsTab
 
-/** Simple local preference storing whether the user dismissed the first-run model setup dialog. */
-internal class ModelSetupPrefs(context: Context) {
-    private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-
-    fun isDismissed(): Boolean = prefs.getBoolean(KEY_DISMISSED, false)
-
-    fun markDismissed() {
-        prefs.edit().putBoolean(KEY_DISMISSED, true).apply()
-    }
-
-    companion object {
-        private const val PREFS_NAME = "model_setup_dialog"
-        private const val KEY_DISMISSED = "dismissed"
-    }
-}
+/**
+ * True only when a local chat model file is present on disk (#458 F2).
+ * A decision-model install ([decisionModelInstalledMb], from DecisionUi.installedMb) never counts:
+ * a stale record, or a decision model with no LiteRT/GGUF chat file, must not suppress the
+ * first-run walkthrough. The parameter is accepted so the contract is testable.
+ */
+@Suppress("UNUSED_PARAMETER")
+internal fun hasLocalChatModel(
+    litertFilePresent: Boolean,
+    ggufFilePresent: Boolean,
+    decisionModelInstalledMb: Long?,
+): Boolean = litertFilePresent || ggufFilePresent
 
 /** Minimal first-run walkthrough directing users to Settings -> Models without hardcoding external URLs. */
 @Composable

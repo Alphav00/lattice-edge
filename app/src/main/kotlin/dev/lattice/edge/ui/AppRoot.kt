@@ -94,7 +94,11 @@ import dev.lattice.edge.ui.theme.pressFeedback
 import dev.lattice.edge.ui.theme.InstrumentSpacing
 import dev.lattice.edge.ui.theme.InstrumentSize
 
-/** Dock order. Hub is home (tab 0, the Y2K scene hub); the rest keep their old relative order. Horus is debug-only. */
+/**
+ * Dock order. Hub is home (tab 0, the Y2K scene hub); the rest keep their old relative order.
+ * Horus is debug-gated, not stripped (#458 F1): its CockpitScreen code still compiles into the
+ * release APK; only its dock tab and route are hidden behind BuildConfig.DEBUG.
+ */
 internal fun visibleDockTabs(isDebug: Boolean): List<String> =
     if (isDebug) listOf("Hub", "Chat", "Prompts", "Settings", "Status", "Horus")
     else listOf("Hub", "Chat", "Prompts", "Settings", "Status")
@@ -173,15 +177,17 @@ fun AppRoot(
     val decisionState by graph.decisions.state.collectAsStateWithLifecycle()
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val appSettings by graph.settings.flow.collectAsStateWithLifecycle(initialValue = null)
-    val modelSetupPrefs = remember(ctx) { ModelSetupPrefs(ctx.applicationContext) }
-    var modelSetupDismissed by remember { mutableStateOf(modelSetupPrefs.isDismissed()) }
+    // #458 F3: "Later" snoozes the walkthrough in saveable UI state only (never written to
+    // SharedPreferences); a fresh launch re-evaluates it and re-prompts until a chat model exists.
+    var modelSetupSnoozed by rememberSaveable { mutableStateOf(false) }
     var hasLocalModel by remember { mutableStateOf<Boolean?>(null) }
     LaunchedEffect(appSettings?.litertlmModelPath, appSettings?.ggufModelPath, decisionState.installedMb) {
         if (appSettings == null) return@LaunchedEffect
         val litertOk = withContext(Dispatchers.IO) { runCatching { graph.activeLitertlmFile().isFile }.getOrDefault(false) }
         val ggufPath = appSettings?.ggufModelPath.orEmpty()
         val ggufOk = withContext(Dispatchers.IO) { ggufPath.isNotBlank() && File(ggufPath).isFile }
-        hasLocalModel = litertOk || ggufOk || (decisionState.installedMb != null)
+        // #458 F2: chat-model presence is file presence only; decision-model installs do not count.
+        hasLocalModel = hasLocalChatModel(litertOk, ggufOk, decisionState.installedMb)
     }
     // A Propose memory tap in Chat: Memory opens on the prefilled editor, then this is cleared.
     var proposal by remember { mutableStateOf<MemoryProposal?>(null) }
@@ -310,23 +316,30 @@ fun AppRoot(
                     onConsumeEditRequest = onConsumeEditRequest,
                 )
                 TAB_SETTINGS -> SettingsScreen(graph, onOpenMemory = { memoryOpen = true }, onOpenDecide = openDecide, onOpenConnections = { connectionsOpen = true }, onOpenKit = { kitOpen = true }, onOpenHexLab = { hexLabOpen = true }, onOpenKeyboard = { keyboardRoute = KeyboardRoute.Root })
+                // Release builds are gated, not stripped: CockpitScreen still compiles into the release APK (#458 F1).
                 TAB_HORUS -> if (BuildConfig.DEBUG) CockpitScreen() else StatusScreen(graph, onOpenSettings = { tab = TAB_SETTINGS })
                 else -> StatusScreen(graph, onOpenSettings = { tab = TAB_SETTINGS })
             }
         }
     }
 
-    // First-run walkthrough when no local model is installed and user has not dismissed it.
-    if (pending == null && hasLocalModel != null && shouldShowModelSetupDialog(hasLocalModel == true, modelSetupDismissed)) {
+    // First-run walkthrough: shown until a local chat model exists (#458 F2/F3).
+    if (pending == null && hasLocalModel != null &&
+        shouldShowModelSetupDialog(
+            hasModel = hasLocalModel == true,
+            snoozedThisSession = modelSetupSnoozed,
+            onSettingsTab = tab == TAB_SETTINGS,
+        )
+    ) {
         ModelSetupDialog(
             onOpenSettings = {
-                modelSetupPrefs.markDismissed()
-                modelSetupDismissed = true
+                // Navigation, not dismissal: no persisted flag. The walkthrough returns if the
+                // user leaves Settings without installing a model.
                 tab = TAB_SETTINGS
             },
             onDismiss = {
-                modelSetupPrefs.markDismissed()
-                modelSetupDismissed = true
+                // "Later" snoozes this session only; the next launch re-prompts while no model exists.
+                modelSetupSnoozed = true
             },
         )
     }
