@@ -95,6 +95,22 @@ class PhiShadowScoreTest {
             stream(history, tools)
     }
 
+    /** A draft turn that waits at [gate], so an edit can land while the turn is in flight. */
+    private class GatedEngine(
+        private val gate: CompletableDeferred<Unit>,
+        private val tokens: String = "{\"note\": \"Ship it\"}",
+    ) : ChatEngine {
+        override val id: EngineId = EngineId.GEMMA
+        override suspend fun available(): Boolean = true
+        override fun stream(history: List<ChatMsg>, tools: List<ToolSpec>): Flow<ChatEvent> = flow {
+            gate.await()
+            emit(ChatEvent.Token(tokens))
+            emit(ChatEvent.Done)
+        }
+        override fun stream(history: List<ChatMsg>, tools: List<ToolSpec>, turn: TurnContext): Flow<ChatEvent> =
+            stream(history, tools)
+    }
+
     private fun log(store: MemoryCheckpointStore, scope: TestScope) =
         PhiBoardLog(store, StandardTestDispatcher(scope.testScheduler))
 
@@ -190,6 +206,63 @@ class PhiShadowScoreTest {
         controller.draft("A2", "Spec", "v1.3.1", "WAIT", "a new note")
         assertNull(controller.shadowScores["A2"])
         advanceUntilIdle()
+    }
+
+    @Test fun an_edit_during_an_in_flight_draft_drops_the_stale_score() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        val embedder = FakeEmbedder()
+        val controller = PhiBoardDraftController(
+            GatedEngine(gate),
+            log(MemoryCheckpointStore(), this),
+            this,
+            scorer(embedder, this),
+        )
+        controller.draft("A2", "Spec", "v1.3.1", "WAIT", "old note")
+        runCurrent()
+        assertNotNull(controller.inFlightTileId)
+        controller.clearShadow("A2")
+        gate.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(setOf("A2"), controller.pending.keys.toSet())
+        assertTrue(controller.shadowScores.isEmpty())
+        assertTrue(embedder.seen.isEmpty())
+    }
+
+    @Test fun an_edit_while_a_shadow_pass_is_in_flight_drops_its_late_score() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        val controller = PhiBoardDraftController(
+            FakeEngine("{\"note\": \"Ship it\"}"),
+            log(MemoryCheckpointStore(), this),
+            this,
+            scorer(GatedEmbedder(gate), this),
+        )
+        controller.draft("A2", "Spec", "v1.3.1", "WAIT", "")
+        runCurrent()
+        assertTrue("A2" in controller.pending)
+        controller.clearShadow("A2")
+        gate.complete(Unit)
+        advanceUntilIdle()
+        assertTrue(controller.shadowScores.isEmpty())
+        assertTrue("A2" in controller.pending)
+    }
+
+    @Test fun a_redraft_of_another_tile_does_not_drop_an_in_flight_score() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        val controller = PhiBoardDraftController(
+            FakeEngine("{\"note\": \"Ship it\"}"),
+            log(MemoryCheckpointStore(), this),
+            this,
+            scorer(GatedEmbedder(gate), this),
+        )
+        controller.draft("A2", "Spec", "v1.3.1", "WAIT", "")
+        runCurrent()
+        controller.draft("B2", "Core", "tests ok", "WAIT", "")
+        runCurrent()
+        assertEquals(setOf("A2", "B2"), controller.pending.keys.toSet())
+        gate.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(ShadowStatus.OK, controller.shadowScores["A2"]?.status)
+        assertNotNull(controller.shadowScores["B2"])
     }
 
     @Test fun a_score_never_reaches_the_tile_or_an_accept() = runTest {
