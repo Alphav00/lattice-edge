@@ -1,5 +1,6 @@
 package dev.lattice.edge.ui
 
+import dev.lattice.edge.data.memory.MemoryEmbedder
 import kotlin.math.abs
 import kotlin.math.sqrt
 import kotlinx.coroutines.CancellationException
@@ -70,6 +71,34 @@ internal interface ShadowEmbedder {
 internal object UnavailableShadowEmbedder : ShadowEmbedder {
     override suspend fun signature(): String? = null
     override suspend fun embed(text: String): FloatArray? = null
+}
+
+/**
+ * Adapts the app's existing AICore-backed [MemoryEmbedder] (`AppGraph.memoryEmbedder`, EmbeddingGemma 2 via
+ * ML Kit GenAI Embeddings) to [ShadowEmbedder]. Never triggers a download, pairs the active dimension with
+ * the model signature, and L2-normalizes MRL-truncated [PhiShadowContract.DIM] vectors. Returns null on any
+ * unavailability or malformed vector so callers cleanly fall back to [ShadowStatus.UNAVAILABLE].
+ */
+internal class MemoryShadowEmbedder(
+    private val delegate: MemoryEmbedder,
+    private val dim: Int = PhiShadowContract.DIM,
+) : ShadowEmbedder {
+    override suspend fun signature(): String? =
+        delegate.signature()?.takeIf { it.isNotBlank() }?.let { "$it@$dim" }
+
+    override suspend fun embed(text: String): FloatArray? {
+        val raw = delegate.embed(text, title = null) ?: return null
+        if (raw.size < dim) return null
+        val slice = if (raw.size == dim) raw else raw.copyOf(dim)
+        var sumSq = 0.0
+        for (v in slice) {
+            if (!v.isFinite()) return null
+            sumSq += v.toDouble() * v.toDouble()
+        }
+        if (sumSq == 0.0) return null
+        val norm = sqrt(sumSq).toFloat()
+        return FloatArray(dim) { i -> slice[i] / norm }
+    }
 }
 
 /** The contract's pure parts: what is sent to the embedder, and how two vectors become one score. */
