@@ -107,7 +107,7 @@ object DebugSelfTestBaseline {
             DebugSelfTestOutcome(
                 status = DebugSelfTestStatus.PASS,
                 evidence = "valid_nodes=${validGraph.nodes.size}, host=pixel, valid_problems=0, " +
-                    "invalid_rejected=${invalidLoad.problems.first().code.name}, sha256_12=${validGraph.sha256.take(12)}",
+                    "invalid_rejected=${invalidLoad.problems.first().code.name}, sha256_12=${validGraph.canonicalSha256.take(12)}",
             )
         },
     )
