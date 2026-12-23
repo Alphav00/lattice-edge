@@ -5,6 +5,7 @@ import dev.lattice.edge.engine.TurnContext
 import dev.lattice.edge.model.ChatEvent
 import dev.lattice.edge.model.ChatMsg
 import dev.lattice.edge.model.EngineId
+import dev.lattice.edge.data.memory.MemoryEmbedder
 import dev.lattice.edge.model.ToolSpec
 import dev.lattice.edge.runner.LogVerifier
 import dev.lattice.edge.runner.MemoryCheckpointStore
@@ -440,5 +441,50 @@ class PhiShadowScoreTest {
         advanceUntilIdle()
         assertEquals("Ship it", controller.pending["A2"]?.parsed?.note)
         assertTrue(controller.shadowScores.isEmpty())
+    }
+
+    // ---- MemoryShadowEmbedder (#454) --------------------------------------------------------------
+
+    @Test fun memory_shadow_embedder_tracks_dim_in_signature_and_normalizes_mrl_slice() = runTest {
+        val fake = object : MemoryEmbedder {
+            override suspend fun signature(): String? = "embedding_gemma_v2"
+            override suspend fun embed(text: String, title: String?): FloatArray? =
+                FloatArray(768) { if (it < PhiShadowContract.DIM) 1f else 5f }
+        }
+        val adapter = MemoryShadowEmbedder(fake)
+        assertEquals("embedding_gemma_v2@${PhiShadowContract.DIM}", adapter.signature())
+        val scorer = ShadowScorer(adapter, StandardTestDispatcher(testScheduler))
+        val score = scorer.score("A2", "Spec", "Spec", 1L) { 1L }
+        assertNotNull(score)
+        assertEquals(ShadowStatus.OK, score?.status)
+        assertEquals(1.0f, score!!.cosine!!, 0.001f)
+    }
+
+    @Test fun memory_shadow_embedder_returns_unavailable_when_missing_or_too_short() = runTest {
+        val missing = MemoryShadowEmbedder(object : MemoryEmbedder {
+            override suspend fun signature(): String? = null
+            override suspend fun embed(text: String, title: String?): FloatArray? = null
+        })
+        assertNull(missing.signature())
+        assertEquals(
+            ShadowStatus.UNAVAILABLE,
+            ShadowScorer(missing, StandardTestDispatcher(testScheduler)).score("A2", "a", "b", 1L) { 1L }?.status,
+        )
+
+        val shortVec = MemoryShadowEmbedder(object : MemoryEmbedder {
+            override suspend fun signature(): String? = "embedding_gemma_v2"
+            override suspend fun embed(text: String, title: String?): FloatArray? = FloatArray(16) { 1f }
+        })
+        assertEquals(
+            ShadowStatus.UNAVAILABLE,
+            ShadowScorer(shortVec, StandardTestDispatcher(testScheduler)).score("A2", "a", "b", 1L) { 1L }?.status,
+        )
+    }
+
+    @Test fun unavailable_shadow_embedder_fallback_stays_unavailable() = runTest {
+        val score = ShadowScorer(UnavailableShadowEmbedder, StandardTestDispatcher(testScheduler))
+            .score("A2", "tile", "draft", 1L) { 1L }
+        assertEquals(ShadowStatus.UNAVAILABLE, score?.status)
+        assertNull(score?.cosine)
     }
 }
