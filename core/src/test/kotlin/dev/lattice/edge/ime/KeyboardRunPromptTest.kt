@@ -163,6 +163,137 @@ class KeyboardRunPromptTest {
         assertEquals(ModelChoice.Auto, s.request(run(tighten()), text).choice)
     }
 
+    // ---- PromptSettings & applyResultsRightAway ----
+
+    @Test fun prompt_runs_only_match_plain_saved_prompts() {
+        assertFalse(KeyboardPrompt.isPromptRun(tighten()))
+        assertFalse(KeyboardPrompt.isPromptRun(polish()))
+        assertFalse(KeyboardPrompt.isPromptRun(deconstruct()))
+        assertFalse(KeyboardPrompt.isPromptRun(macro(Macro.DECONSTRUCT)))
+        assertFalse(KeyboardPrompt.isPromptRun(PromptBuilder.Spec(translateTo = "Spanish")))
+        assertFalse(KeyboardPrompt.isPromptRun(macro(Macro.AUDIT)))
+        assertFalse(KeyboardPrompt.isPromptRun(PromptBuilder.Spec(tone = Tone.FORMAL)))
+        assertFalse(KeyboardPrompt.isPromptRun(PromptBuilder.Spec(length = Length.SHORTER)))
+        assertFalse(KeyboardPrompt.isPromptRun(PromptBuilder.Spec(custom = listOf(CustomMacro("c1", "Custom", "Do x.", 0)))))
+        assertFalse(KeyboardPrompt.isPromptRun(PromptBuilder.Spec(savedBody = "Summarize. {{text}}", macros = setOf(Macro.AUDIT))))
+        assertTrue(KeyboardPrompt.isPromptRun(saved("Summarize this. {{text}}")))
+    }
+
+    @Test fun prompt_context_toggles_apply_to_prompt_runs_only() {
+        val k = KeyboardSettings(prompt = PromptSettings(pageContext = true, chatContext = true))
+        assertTrue(KeyboardPrompt.readsPage(saved("Explain. {{text}}"), k))
+        assertTrue(KeyboardPrompt.readsChat(saved("Explain. {{text}}"), k))
+        // Non-saved runs (chips, macros, tone, translate) ignore PromptSettings context toggles.
+        assertFalse(KeyboardPrompt.readsPage(macro(Macro.AUDIT), k))
+        assertFalse(KeyboardPrompt.readsChat(macro(Macro.AUDIT), k))
+        assertFalse(KeyboardPrompt.readsPage(tighten(), k))
+        assertFalse(KeyboardPrompt.readsChat(tighten(), k))
+        assertFalse(KeyboardPrompt.readsPage(PromptBuilder.Spec(translateTo = "Spanish"), k))
+        assertFalse(KeyboardPrompt.readsChat(PromptBuilder.Spec(translateTo = "Spanish"), k))
+    }
+
+    @Test fun prompt_include_field_false_omits_field_lens_and_placeholder_without_empty_user() {
+        val k = KeyboardSettings(prompt = PromptSettings(includeField = false))
+        val savedReq = session().request(run(saved("Explain this. {{text}}"), k), text)
+        assertEquals("INSTRUCTION:\nExplain this.", userOf(savedReq))
+        assertFalse(userOf(savedReq).contains(text))
+        assertFalse(userOf(savedReq).contains(PromptBuilder.TEXT_MARK))
+        assertFalse(systemOf(savedReq).contains(PromptBuilder.LENS))
+        assertFalse(systemOf(savedReq).contains(PromptBuilder.NO_NEW_FACTS))
+
+        // Non-saved specs never produce an empty USER message even if includeField=false is passed directly.
+        assertEquals("<text>\n$text\n</text>", KeyboardPrompt.user(macro(Macro.AUDIT), text, includeField = false))
+        assertEquals(text, PromptBuilder.user(macro(Macro.AUDIT), text, includeField = false))
+        val macroReq = session().request(run(macro(Macro.AUDIT), k), text)
+        assertEquals("<text>\n$text\n</text>", userOf(macroReq))
+        val chipReq = session().request(run(tighten(), k), text)
+        assertEquals("<text>\n$text\n</text>", userOf(chipReq))
+    }
+
+    @Test fun prompt_system_uses_default_or_custom_prompt_system_for_prompt_runs() {
+        val defaultSaved = session().request(run(saved("Explain. {{text}}")), text)
+        assertTrue(systemOf(defaultSaved).startsWith(DEFAULT_PROMPT_SYSTEM))
+        assertTrue(systemOf(defaultSaved).contains(PromptBuilder.LENS))
+        val customSystem = "Answer in one short bullet."
+        val k = KeyboardSettings(prompt = PromptSettings(systemPrompt = customSystem))
+        val customSaved = session().request(run(saved("Explain. {{text}}"), k), text)
+        assertTrue(systemOf(customSaved).startsWith(customSystem))
+        // Chip, tone, and macro runs keep PromptBuilder.HEADER.
+        assertTrue(systemOf(session().request(run(tighten(), k), text)).startsWith(PromptBuilder.HEADER))
+        assertTrue(systemOf(session().request(run(macro(Macro.AUDIT), k), text)).startsWith(PromptBuilder.HEADER))
+        assertTrue(systemOf(session().request(run(PromptBuilder.Spec(tone = Tone.FORMAL), k), text)).startsWith(PromptBuilder.HEADER))
+    }
+
+    @Test fun prompt_sampling_and_thinking_respect_use_keyboard_defaults() {
+        val own = KeyboardSampling(temperature = 0.85, topK = 50, topP = 0.92, maxOutputMultiplier = 1.0, maxOutputFloor = 384)
+        val kOwn = KeyboardSettings(
+            sampling = KeyboardSampling(temperature = 0.2, topK = 40, topP = 0.9, maxOutputMultiplier = 1.5, maxOutputFloor = 128),
+            thinking = false,
+            prompt = PromptSettings(useKeyboardDefaults = false, sampling = own, thinking = true),
+        )
+        val ownReq = session().request(run(saved("Explain. {{text}}"), kOwn), text)
+        val ownOpts = requireNotNull(ownReq.options)
+        assertEquals(0.85, requireNotNull(ownOpts.temperature), 0.0001)
+        assertEquals(50, ownOpts.topK)
+        assertEquals(0.92, requireNotNull(ownOpts.topP), 0.0001)
+        assertEquals(true, ownReq.thinking)
+        assertEquals(own.toOptions(), KeyboardPrompt.options(saved("Explain. {{text}}"), kOwn))
+
+        val kShared = kOwn.copy(prompt = kOwn.prompt.copy(useKeyboardDefaults = true))
+        val sharedReq = session().request(run(saved("Explain. {{text}}"), kShared), text)
+        val sharedOpts = requireNotNull(sharedReq.options)
+        assertEquals(0.2, requireNotNull(sharedOpts.temperature), 0.0001)
+        assertEquals(40, sharedOpts.topK)
+        assertEquals(0.9, requireNotNull(sharedOpts.topP), 0.0001)
+        assertEquals(false, sharedReq.thinking)
+        assertEquals(kShared.options(null), KeyboardPrompt.options(saved("Explain. {{text}}"), kShared))
+    }
+
+    @Test fun auto_apply_follows_prompt_result_mode_for_prompt_runs_and_global_toggle_otherwise() {
+        val kPreview = KeyboardSettings(applyResultsRightAway = true, prompt = PromptSettings(result = PromptResultMode.PREVIEW))
+        assertFalse(KeyboardPrompt.shouldAutoApply(saved("Explain. {{text}}"), kPreview))
+        assertEquals(PromptResultMode.PREVIEW, KeyboardPrompt.resultMode(saved("Explain. {{text}}"), kPreview))
+        assertTrue(KeyboardPrompt.shouldAutoApply(tighten(), kPreview))
+        assertTrue(KeyboardPrompt.shouldAutoApply(macro(Macro.AUDIT), kPreview))
+        assertNull(KeyboardPrompt.resultMode(tighten(), kPreview))
+
+        val kInsert = KeyboardSettings(applyResultsRightAway = false, prompt = PromptSettings(result = PromptResultMode.INSERT))
+        assertTrue(KeyboardPrompt.shouldAutoApply(saved("Explain. {{text}}"), kInsert))
+        assertEquals(PromptResultMode.INSERT, KeyboardPrompt.resultMode(saved("Explain. {{text}}"), kInsert))
+        assertFalse(KeyboardPrompt.shouldAutoApply(tighten(), kInsert))
+
+        val kReplace = KeyboardSettings(applyResultsRightAway = false, prompt = PromptSettings(result = PromptResultMode.REPLACE))
+        assertTrue(KeyboardPrompt.shouldAutoApply(saved("Explain. {{text}}"), kReplace))
+        assertEquals(PromptResultMode.REPLACE, KeyboardPrompt.resultMode(saved("Explain. {{text}}"), kReplace))
+        assertFalse(KeyboardPrompt.shouldAutoApply(macro(Macro.AUDIT), kReplace))
+        assertFalse(KeyboardPrompt.shouldAutoApply(PromptBuilder.Spec(translateTo = "Spanish"), kReplace))
+    }
+
+    @Test fun prompt_include_field_false_handles_placeholder_only_and_blank_lines() {
+        assertEquals(text, PromptBuilder.user(saved("{{text}}"), text, includeField = false))
+        assertEquals(text, PromptBuilder.user(saved("   {{text}}   "), text, includeField = false))
+        assertEquals(
+            "INSTRUCTION:\nFirst line.\n\nSecond line.",
+            PromptBuilder.user(saved("First line.\n\n\n{{text}}\n\n\nSecond line."), text, includeField = false),
+        )
+    }
+
+    @Test fun prompt_include_field_false_sizes_rewrite_cap_against_sent_payload() {
+        val longField = "word ".repeat(400).trim()
+        val k = KeyboardSettings(
+            sampling = KeyboardSampling(maxOutputMultiplier = 1.5, maxOutputFloor = 64),
+            prompt = PromptSettings(includeField = false, useKeyboardDefaults = true),
+        )
+        val spec = saved("Reply ok. {{text}}")
+        val sentPayload = KeyboardPrompt.user(spec, longField, includeField = false)
+        val expectedCap = RewriteCap.forRun(spec, sentPayload, multiplier = 1.5, floor = 64)
+        val fieldCap = RewriteCap.forRun(spec, longField, multiplier = 1.5, floor = 64)
+        val req = RefineSession(RefineBufferPort(longField), Router(mapOf(EngineId.GEMMA to NoEngine), { true }, emptyList()))
+            .request(run(spec, k), longField)
+        assertEquals(expectedCap, req.maxTokens)
+        assertTrue(req.maxTokens < fieldCap)
+    }
+
     private object NoEngine : ChatEngine {
         override val id = EngineId.GEMMA
         override suspend fun available() = true
