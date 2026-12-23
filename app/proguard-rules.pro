@@ -1,8 +1,7 @@
 # R8 rules for the release and qa builds (#136). First hardening pass: shrink and optimise the
 # libraries, keep the app's own classes whole. Most libraries here (LiteRT-LM, MediaPipe, ML Kit,
-# Tink) reach Java from native code or load classes by name, and the app sets a LiteRT-LM flag by
-# reflection (GemmaSpeculativeFlag), so those packages are kept whole too. Tighten later only with
-# a phone run of the qa build after each step.
+# Tink) reach Java from native code or load classes by name, so those packages are kept whole too.
+# Tighten later only with a phone run of the qa build after each step.
 
 -keepattributes Signature,InnerClasses,EnclosingMethod,*Annotation*,SourceFile,LineNumberTable,Exceptions
 # Readable stack traces in the activity log and crash reports; names stay in a mapping file anyway.

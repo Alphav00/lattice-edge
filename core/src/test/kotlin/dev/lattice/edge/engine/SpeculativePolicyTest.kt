@@ -13,16 +13,31 @@ class SpeculativePolicyTest {
         assertEquals(SpeculativeMode.OFF, SpeculativeMode.fromStored(null))
         assertEquals(SpeculativeMode.OFF, SpeculativeMode.fromStored("garbage"))
         assertEquals(SpeculativeMode.ON, SpeculativeMode.fromStored("ON"))
+        assertEquals(SpeculativeMode.ADAPTIVE, SpeculativeMode.fromStored("ADAPTIVE"))
+        assertEquals(SpeculativeMode.OFF, SpeculativeMode.fromStored("OFF"))
     }
 
     @Test fun offSettingNeverEnables() {
         assertFalse(SpeculativePolicy.effective(SpeculativeMode.OFF, GemmaBackend.GPU).enabled)
     }
 
-    @Test fun onEnablesOnGpuOnly() {
-        assertTrue(SpeculativePolicy.effective(SpeculativeMode.ON, GemmaBackend.GPU).enabled)
+    @Test fun onUsesOnOnGpuAndAdaptiveOnCpuFallback() {
+        val gpu = SpeculativePolicy.effective(SpeculativeMode.ON, GemmaBackend.GPU)
+        assertTrue(gpu.enabled)
+        assertEquals(SpeculativeMode.ON, gpu.mode)
+        val cpu = SpeculativePolicy.effective(SpeculativeMode.ON, null)
+        assertTrue(cpu.enabled)
+        assertEquals(SpeculativeMode.ADAPTIVE, cpu.mode)
+    }
+
+    @Test fun adaptiveStaysAdaptiveOnGpu() {
+        val gpu = SpeculativePolicy.effective(SpeculativeMode.ADAPTIVE, GemmaBackend.GPU)
+        assertTrue(gpu.enabled)
+        assertEquals(SpeculativeMode.ADAPTIVE, gpu.mode)
+    }
+
+    @Test fun onDoesNotEnableOnNpu() {
         assertFalse(SpeculativePolicy.effective(SpeculativeMode.ON, GemmaBackend.NPU).enabled)
-        assertFalse(SpeculativePolicy.effective(SpeculativeMode.ON, null).enabled)
     }
 
     @Test fun reloadOnModeChange() {
@@ -31,9 +46,9 @@ class SpeculativePolicyTest {
         assertFalse(SpeculativePolicy.needsReload(SpeculativeMode.ON, SpeculativeMode.ON))
     }
 
-    @Test fun retryOnlyWhenFlagWasOn() {
-        assertTrue(SpeculativePolicy.retryWithoutFlag(true))
-        assertFalse(SpeculativePolicy.retryWithoutFlag(false))
+    @Test fun retryOnlyWhenSpeculationWasOn() {
+        assertTrue(SpeculativePolicy.retryWithoutSpeculation(true))
+        assertFalse(SpeculativePolicy.retryWithoutSpeculation(false))
     }
 
     @Test fun tokensPerSecond() {
