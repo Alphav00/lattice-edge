@@ -1,6 +1,7 @@
 package dev.lattice.edge.ime.data
 
 import android.content.Context
+import android.util.Log
 import dev.lattice.edge.hash.sha256
 
 /** In-app display name for the built-in pack of action-ready prompts. */
@@ -71,7 +72,7 @@ val STARTER_PROMPT_PACK: List<StarterPrompt> = listOf(
     StarterPrompt(
         id = "starter-09-open-url",
         title = "Open a URL Safely",
-        body = "Check the URL I paste below, state the destination domain clearly, and open it with open_url.",
+        body = "Inspect the URL I paste below, display the full destination domain and path clearly, and ask for my explicit confirmation before calling open_url. Do not open any URL until I confirm.",
         tags = "starter,action",
     ),
     StarterPrompt(
@@ -82,21 +83,56 @@ val STARTER_PROMPT_PACK: List<StarterPrompt> = listOf(
     ),
 )
 
-/** One-time seeder that inserts [STARTER_PROMPT_PACK] into the existing [ImeDao] `saved_prompts` table. */
+/** Minimal persistence flag seam so [StarterPromptPackSeeder] is directly unit-testable on the JVM. */
+interface StarterPackFlagStore {
+    fun isSeeded(): Boolean
+    fun markSeeded()
+}
+
+private class PrefsStarterPackFlagStore(context: Context) : StarterPackFlagStore {
+    private val prefs = context.getSharedPreferences(
+        StarterPromptPackSeeder.PREFS,
+        Context.MODE_PRIVATE,
+    )
+
+    override fun isSeeded(): Boolean = prefs.getBoolean(StarterPromptPackSeeder.KEY_SEEDED, false)
+
+    override fun markSeeded() {
+        prefs.edit().putBoolean(StarterPromptPackSeeder.KEY_SEEDED, true).apply()
+    }
+}
+
+/** One-time, fail-soft seeder that inserts [STARTER_PROMPT_PACK] into the existing [ImeDao] `saved_prompts` table. */
 object StarterPromptPackSeeder {
+    private const val TAG = "StarterPromptPack"
     const val PREFS = "lattice_ime_db_upgrades"
     const val KEY_SEEDED = "starter_prompt_pack_v1_seeded"
 
+    /** Returns `true` when already seeded or newly seeded; returns `false` on any storage error without throwing. */
     suspend fun seedIfNeeded(
         dao: ImeDao,
         context: Context,
         nowMs: Long = System.currentTimeMillis(),
-    ) {
-        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        if (prefs.getBoolean(KEY_SEEDED, false)) return
+    ): Boolean = seedIfNeeded(
+        findById = { dao.promptById(it) },
+        upsert = { dao.upsertPrompt(it) },
+        flags = PrefsStarterPackFlagStore(context),
+        nowMs = nowMs,
+        onError = { err -> Log.w(TAG, "starter prompt pack seed skipped: ${err.javaClass.simpleName}") },
+    )
+
+    /** Pure-JVM overload used by unit tests (and internally by [seedIfNeeded]). */
+    suspend fun seedIfNeeded(
+        findById: suspend (String) -> SavedPromptEntity?,
+        upsert: suspend (SavedPromptEntity) -> Unit,
+        flags: StarterPackFlagStore,
+        nowMs: Long = System.currentTimeMillis(),
+        onError: (Throwable) -> Unit = {},
+    ): Boolean = runCatching {
+        if (flags.isSeeded()) return@runCatching true
         for (prompt in STARTER_PROMPT_PACK) {
-            if (dao.promptById(prompt.id) != null) continue
-            dao.upsertPrompt(
+            if (findById(prompt.id) != null) continue
+            upsert(
                 SavedPromptEntity(
                     id = prompt.id,
                     title = prompt.title,
@@ -108,6 +144,10 @@ object StarterPromptPackSeeder {
                 ),
             )
         }
-        prefs.edit().putBoolean(KEY_SEEDED, true).apply()
+        flags.markSeeded()
+        true
+    }.getOrElse { err ->
+        onError(err)
+        false
     }
 }
