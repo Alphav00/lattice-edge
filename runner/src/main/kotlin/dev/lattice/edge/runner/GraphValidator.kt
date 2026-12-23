@@ -19,7 +19,7 @@ data class HostProfile(val name: String, val capabilities: Set<String>) {
 
         /** Proposed host profiles (design addendum, section 4). */
         val PIXEL = HostProfile("pixel", setOf(MODEL_ON_DEVICE, MODEL_NANO, TOOLS, DECIDE, SCREEN, HUMAN))
-        val PC = HostProfile("pc", setOf(MODEL_CLOUD, TOOLS, MCP, FILES, HUMAN))
+        val PC = HostProfile("pc", setOf(MODEL_CLOUD, TOOLS, MCP, FILES, DECIDE, HUMAN))
         val GOLDEN = HostProfile("golden", setOf(MODEL_CLOUD, MCP, DISCORD_HANDOFF))
 
         fun named(name: String): HostProfile? = listOf(PIXEL, PC, GOLDEN).firstOrNull { it.name == name }
