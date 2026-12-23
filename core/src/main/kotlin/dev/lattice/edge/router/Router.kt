@@ -6,6 +6,7 @@ import dev.lattice.edge.engine.ChatEngine
 import dev.lattice.edge.engine.ContextBudget
 import dev.lattice.edge.engine.ContextCompressor
 import dev.lattice.edge.engine.ContextPrune
+import dev.lattice.edge.engine.GenerationOptions
 import dev.lattice.edge.engine.NanoPolicy
 import dev.lattice.edge.engine.PromptParts
 import dev.lattice.edge.engine.PromptSized
@@ -139,6 +140,8 @@ data class RouteRequest(
      * output cap is short, and a thinking model spent it all on thinking, leaving no text (Chi 2026-12-19, Tone).
      */
     val thinking: Boolean? = null,
+    /** Per-request sampling options (e.g., keyboard's own sampling); null keeps the engine's provider. */
+    val options: GenerationOptions? = null,
     /**
      * The context window the user set for this chat: null = the engine's own window. A smaller
      * value than the engine loaded is honoured when the history is fitted; a larger one is not,
@@ -478,7 +481,7 @@ class Router(
                 val refit = AtomicInteger(0)
                 var refitShown = 0
                 val turn = TurnContext(req.conversationId, fit.trimmed, req.maxTokens, turnToolBudget,
-                    onRefit = { n -> if (n > 0) refit.addAndGet(n) }, thinking = req.thinking)
+                    onRefit = { n -> if (n > 0) refit.addAndGet(n) }, thinking = req.thinking, options = req.options)
                 var failure: String? = null
                 var timedOut = false
                 // Not coroutineScope: that would wait for the engine to finish, and an engine's shutdown

@@ -86,10 +86,17 @@ class ImeController(
         }
     }
 
-    /** The keyboard shows the app's Private setting, kept current while it is open. */
+    /** The keyboard shows the app's Private setting and visible tones, kept current while it is open. */
     init {
         scope.launch {
             graph.settings.flow.map { it.privateMode }.distinctUntilChanged().collect { refreshPrivateMode() }
+        }
+        scope.launch {
+            graph.settings.flow.map { it.keyboardSettings.visibleTones() }.distinctUntilChanged().collect { list ->
+                val shown = list.ifEmpty { Tone.entries }
+                state.visibleTones = shown
+                if (state.tone !in shown) state.tone = shown.first()
+            }
         }
     }
 

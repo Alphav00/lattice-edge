@@ -112,4 +112,13 @@ class RewriteCapTest {
 
         assertEquals(192, seenTurn?.maxTokens)
     }
+
+    @Test
+    fun forRun_honors_custom_multiplier_and_floor() {
+        val short = "Fix this."
+        assertEquals(256, RewriteCap.forRun(PromptBuilder.Spec(refine = RefineAction.TIGHTEN), short, multiplier = 1.0, floor = 256))
+        val longText = "word ".repeat(200)
+        val expected = ceil(ContextBudget.estimate(longText) * 2.0).toInt()
+        assertEquals(expected, RewriteCap.forRun(PromptBuilder.Spec(refine = RefineAction.POLISH), longText, multiplier = 2.0, floor = 64))
+    }
 }

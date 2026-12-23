@@ -385,7 +385,7 @@ private fun ScopePills(state: ImeState) = Row {
 private fun ToneView(state: ImeState, a: DrawerActions) = Column(Modifier.padding(4.dp)) {
     ScopePills(state)
     Text("Tone", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    Row(Modifier.horizontalScroll(rememberScrollState())) { Tone.entries.forEach { t -> Pill(t.name.lowercase().replaceFirstChar { it.uppercase() }, state.tone == t) { state.tone = t } } }
+    Row(Modifier.horizontalScroll(rememberScrollState())) { state.visibleTones.ifEmpty { Tone.entries }.forEach { t -> Pill(t.name.lowercase().replaceFirstChar { it.uppercase() }, state.tone == t) { state.tone = t } } }
     Text("Length", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Row { Length.entries.forEach { l -> Pill(l.name.lowercase().replaceFirstChar { it.uppercase() }, state.length == l) { state.length = l } } }
     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -412,7 +412,7 @@ private fun TranslateView(state: ImeState, a: DrawerActions) = Column(Modifier.p
         Pill(state.langFrom, false) { state.langFrom = LANGS[(LANGS.indexOf(state.langFrom) + 1) % LANGS.size] }
         Pill("⇄", false) { val f = state.langFrom; state.langFrom = state.langTo; state.langTo = f }
         Pill(state.langTo, false) { state.langTo = LANGS[(LANGS.indexOf(state.langTo) + 1) % LANGS.size] }
-        Pill(state.tone.name.lowercase(), false) { state.tone = Tone.entries[(state.tone.ordinal + 1) % Tone.entries.size] }
+        Pill(state.tone.name.lowercase(), false) { val entries = state.visibleTones.ifEmpty { Tone.entries }; state.tone = entries[(entries.indexOf(state.tone) + 1) % entries.size] }
     }
     ScopePills(state)
     Text(state.source?.text ?: "Source: current sentence or selection", fontSize = 12.sp, color = cs.onSurfaceVariant, maxLines = 2, modifier = Modifier.padding(4.dp))

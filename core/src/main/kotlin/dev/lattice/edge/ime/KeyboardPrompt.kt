@@ -107,7 +107,7 @@ object KeyboardPrompt {
      */
     fun system(spec: PromptBuilder.Spec, keyboard: KeyboardSettings, context: String?): String {
         val place = placement(spec, keyboard)
-        return system(PromptBuilder.system(spec), context(context, place), place)
+        return system(PromptBuilder.system(spec, keyboard.toneLine(spec.tone)), context(context, place), place)
     }
 
     /** Breaks only the fence tags, leaving every other '<' alone. */

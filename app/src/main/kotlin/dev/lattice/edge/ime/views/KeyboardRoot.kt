@@ -201,8 +201,8 @@ private fun RefineHud(state: ImeState, actions: KeyboardActions) {
         Pill("Deconstruct", false) { actions.onRefine(RefineAction.DECONSTRUCT) }
         val toneLabel = "Tone: ${state.tone.name.lowercase().replaceFirstChar { it.uppercase() }}"
         Pill(toneLabel, state.tone != Tone.NEUTRAL) {
-            val entries = Tone.entries
-            state.tone = entries[(state.tone.ordinal + 1) % entries.size]
+            val entries = state.visibleTones.ifEmpty { Tone.entries }
+            state.tone = entries[(entries.indexOf(state.tone) + 1) % entries.size]
             actions.drawer().runSpec(
                 PromptBuilder.Spec(
                     tone = state.tone,

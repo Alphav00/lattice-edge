@@ -435,7 +435,7 @@ class GemmaEngine(
         foregroundLock {
             turnLoadMs = null
             val (eng, loadedOn, modelPath) = lock.withLock { Triple(ensureEngine(), engineBackend, loadedPath) }
-            val options = optionsProvider().cappedAt(turn.maxTokens).withThinking(turn.thinking).clamped()
+            val options = (turn.options ?: optionsProvider()).cappedAt(turn.maxTokens).withThinking(turn.thinking).clamped()
             // The window this engine actually loaded, not the full ladder value: after a 4096 fallback,
             // the reuse check and the output cap must fit 4096.
             val window = GemmaWindow.turnWindow(loadedWindow, options.maxTokens)
