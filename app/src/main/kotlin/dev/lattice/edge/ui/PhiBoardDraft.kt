@@ -12,6 +12,7 @@ import dev.lattice.edge.model.Role
 import dev.lattice.edge.runner.CheckpointStore
 import dev.lattice.edge.runner.LogRecord
 import dev.lattice.edge.runner.NodeState
+import dev.lattice.edge.screen.ScreenRedactor
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -99,15 +100,21 @@ internal object PhiTileDraftPrompt {
      * this function has just written.
      */
     fun user(tileId: String, title: String, sub: String, state: String, note: String): String {
+        fun redactLines(s: String) = s.lines().joinToString("\n") { line ->
+            ScreenRedactor.redactLine(line, maxChars = maxOf(line.length, ScreenRedactor.NODE_MAX_CHARS))
+        }
         fun safe(s: String) = s.replace("&", "&amp;").replace("\"", "&quot;").replace("<", "&lt;").replace(">", "&gt;")
         // An attribute value is escaped harder than body text: the quote ends the attribute, and the
         // apostrophe is escaped too, so the values stay safe if the quoting ever changes.
         fun attr(s: String) = s.replace("&", "&amp;").replace("\"", "&quot;").replace("'", "&apos;").replace("<", "&lt;").replace(">", "&gt;")
+        val cleanTitle = redactLines(title)
+        val cleanSub = redactLines(sub)
+        val cleanNote = redactLines(note)
         return buildString {
-            append("<tile id=\"").append(attr(tileId)).append("\" title=\"").append(attr(title))
+            append("<tile id=\"").append(attr(tileId)).append("\" title=\"").append(attr(cleanTitle))
             append("\" state=\"").append(attr(state)).append("\">")
-            if (sub.isNotBlank()) append("\nsub: ").append(safe(sub))
-            append("\nnote: ").append(if (note.isBlank()) "(empty)" else safe(note))
+            if (cleanSub.isNotBlank()) append("\nsub: ").append(safe(cleanSub))
+            append("\nnote: ").append(if (cleanNote.isBlank()) "(empty)" else safe(cleanNote))
             append("\n</tile>")
         }
     }
