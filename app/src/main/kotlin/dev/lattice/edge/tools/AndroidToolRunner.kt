@@ -36,6 +36,12 @@ class AndroidToolRunner(
     private val decide: (suspend (Map<String, String?>) -> String)? = null,
     /** Runs one frame call (open, close, cloud or get); null when the app has no decision store. */
     private val frame: (suspend (Map<String, String?>) -> String)? = null,
+    /** Read-only Runner checkpoint log status inspection; null when not wired. */
+    private val runnerStatus: (suspend (String) -> String)? = null,
+    /** Read-only Runner board summary inspection; null when not wired. */
+    private val boardSummary: (suspend (String) -> String)? = null,
+    /** Read-only Runner graph JSON validation and inspection; null when not wired. */
+    private val graphInspect: (suspend (String) -> String)? = null,
     /** S2: reads one page (WebFetch.fetchUrl); null when the app has no network tools. */
     private val fetchUrl: (suspend (String) -> String)? = null,
     /** S2: one search on the user's SearXNG (WebFetch.search); null when not set up. */
@@ -144,6 +150,12 @@ class AndroidToolRunner(
                     frame != null -> frame.invoke(args)
                     else -> "The decision frame is not available in this build."
                 }
+                LocalTools.RUNNER_STATUS -> runnerStatus?.invoke(args["thread_id"]?.trim()?.ifEmpty { null } ?: "default")
+                    ?: "Runner status inspection is not available in this build."
+                LocalTools.BOARD_SUMMARY -> boardSummary?.invoke(args["thread_id"]?.trim()?.ifEmpty { null } ?: "default")
+                    ?: "Runner board summary is not available in this build."
+                LocalTools.GRAPH_INSPECT -> graphInspect?.invoke(args["graph_json"].orEmpty())
+                    ?: "Runner graph inspection is not available in this build."
                 LocalTools.FETCH_URL -> fetchUrl?.invoke(args["url"].orEmpty())?.let { fenceWeb("the web page", it) }
                     ?: "Reading web pages is not available in this build."
                 LocalTools.WEB_SEARCH -> webSearch?.invoke(args["query"].orEmpty())?.let { fenceWeb("web search", it) }
