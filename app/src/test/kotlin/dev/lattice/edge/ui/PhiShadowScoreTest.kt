@@ -105,7 +105,7 @@ class PhiShadowScoreTest {
 
         override suspend fun embed(text: String): FloatArray? {
             calls.incrementAndGet()
-            if (text.endsWith("A")) {
+            if (text.endsWith("A") || text.contains("note-A")) {
                 // This is a blocking native call. Coroutine cancellation does not wake it.
                 release.await(10, TimeUnit.SECONDS)
                 if (text.endsWith("note-A")) firstPassReturned.countDown()
@@ -237,7 +237,7 @@ class PhiShadowScoreTest {
             ShadowScorer(embedder, pool, timeoutMs = 50L),
         )
         try {
-            controller.draft("A2", "Spec", "v1.3.1", "WAIT", "")
+            controller.draft("A2", "Spec", "v1.3.1", "WAIT", "note-A")
             withTimeout(5_000L) {
                 while (controller.shadowScores["A2"]?.status != ShadowStatus.TIMEOUT) delay(10)
             }
