@@ -60,9 +60,15 @@ object PromptBuilder {
     )
 
     /** System prompt only (no field text). */
-    fun system(spec: Spec, toneLine: String? = spec.tone.fragment): String {
-        val parts = mutableListOf(HEADER)
-        if (spec.savedBody != null) { parts += LENS; parts += NO_NEW_FACTS }
+    fun system(
+        spec: Spec,
+        toneLine: String? = spec.tone.fragment,
+        promptSystem: String? = null,
+        includeField: Boolean = true,
+    ): String {
+        val header = promptSystem?.takeIf { it.isNotBlank() } ?: HEADER
+        val parts = mutableListOf(header)
+        if (spec.savedBody != null && includeField) { parts += LENS; parts += NO_NEW_FACTS }
         spec.refine?.let { parts += it.fragment }
         val rewrite = spec.refine == RefineAction.TIGHTEN || spec.refine == RefineAction.POLISH
         if (rewrite && spec.translateTo == null) parts += SAME_LANGUAGE
@@ -94,10 +100,20 @@ object PromptBuilder {
      * {{text}} becomes [TEXT_MARK]) and the text once, in its own fenced TEXT section, so the model can always
      * tell the lens from what it looks at ([LENS]).
      */
-    fun user(spec: Spec, text: String): String {
+    fun user(spec: Spec, text: String, includeField: Boolean = true): String {
         val body = spec.savedBody ?: return text
-        val instruction = body.replace(PLACEHOLDER, TEXT_MARK).trim()
-        return "INSTRUCTION:\n$instruction\n\nTEXT:\n<<<\n$text\n>>>"
+        val instruction = if (includeField) {
+            body.replace(PLACEHOLDER, TEXT_MARK).trim()
+        } else {
+            body.replace(PLACEHOLDER, "").replace(Regex("\n{3,}"), "\n\n").trim()
+        }
+        return if (includeField) {
+            "INSTRUCTION:\n$instruction\n\nTEXT:\n<<<\n$text\n>>>"
+        } else if (instruction.isBlank()) {
+            ""
+        } else {
+            "INSTRUCTION:\n$instruction"
+        }
     }
 
     /** Preview string shown in the macro grid, with its hash for the footer. */

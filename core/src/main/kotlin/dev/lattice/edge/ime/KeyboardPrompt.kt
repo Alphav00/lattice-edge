@@ -1,5 +1,7 @@
 package dev.lattice.edge.ime
 
+import dev.lattice.edge.engine.GenerationOptions
+
 /**
  * The keyboard's prompt shape (mockup artboard 2).
  *
@@ -81,11 +83,69 @@ object KeyboardPrompt {
     fun chip(spec: PromptBuilder.Spec, keyboard: KeyboardSettings): ChipSettings =
         chipName(spec)?.let { keyboard.chip(it) } ?: ChipSettings()
 
-    /** True when the run may read the page behind the keyboard. A run with no chip reads nothing. */
-    fun readsPage(spec: PromptBuilder.Spec, keyboard: KeyboardSettings): Boolean = chip(spec, keyboard).pageContext
+    /**
+     * True when the run uses [PromptSettings]: a saved prompt run with no refine chip, no macros,
+     * no tone/length override, and not a Translate run.
+     * Tone, Length, Macro, CustomMacro, chip, and Translate runs stay on [PromptBuilder.HEADER]
+     * and [KeyboardSettings.applyResultsRightAway].
+     */
+    fun isPromptRun(spec: PromptBuilder.Spec): Boolean =
+        chipName(spec) == null &&
+            spec.translateTo == null &&
+            spec.macros.isEmpty() &&
+            spec.custom.isEmpty() &&
+            spec.tone == Tone.NEUTRAL &&
+            spec.length == Length.SAME &&
+            spec.savedBody != null
 
-    /** True when the run may read the open chat. A run with no chip reads nothing. */
-    fun readsChat(spec: PromptBuilder.Spec, keyboard: KeyboardSettings): Boolean = chip(spec, keyboard).chatContext
+    /** True when the run includes the host field's text in the prompt payload. */
+    fun includesField(spec: PromptBuilder.Spec, keyboard: KeyboardSettings): Boolean =
+        if (isPromptRun(spec)) keyboard.prompt.includeField else true
+
+    /** True when the run may read the page behind the keyboard. */
+    fun readsPage(spec: PromptBuilder.Spec, keyboard: KeyboardSettings): Boolean = when {
+        chipName(spec) != null -> chip(spec, keyboard).pageContext
+        isPromptRun(spec) -> keyboard.prompt.pageContext
+        else -> false
+    }
+
+    /** True when the run may read the open chat. */
+    fun readsChat(spec: PromptBuilder.Spec, keyboard: KeyboardSettings): Boolean = when {
+        chipName(spec) != null -> chip(spec, keyboard).chatContext
+        isPromptRun(spec) -> keyboard.prompt.chatContext
+        else -> false
+    }
+
+    /** Sampling for a run: prompt's own when [isPromptRun] and not using keyboard defaults. */
+    fun sampling(spec: PromptBuilder.Spec, keyboard: KeyboardSettings): KeyboardSampling =
+        if (isPromptRun(spec) && !keyboard.prompt.useKeyboardDefaults) keyboard.prompt.sampling else keyboard.sampling
+
+    /** Thinking flag for a run: prompt's own when [isPromptRun] and not using keyboard defaults. */
+    fun thinking(spec: PromptBuilder.Spec, keyboard: KeyboardSettings): Boolean =
+        if (isPromptRun(spec) && !keyboard.prompt.useKeyboardDefaults) keyboard.prompt.thinking else keyboard.thinking
+
+    /** Sampling options for a run: prompt's own when [isPromptRun] and not using keyboard defaults. */
+    fun options(spec: PromptBuilder.Spec, keyboard: KeyboardSettings): GenerationOptions? =
+        if (isPromptRun(spec) && !keyboard.prompt.useKeyboardDefaults) {
+            keyboard.prompt.sampling.toOptions()
+        } else {
+            keyboard.options(null)
+        }
+
+    /** Result mode for a prompt run, or null for chip and Translate runs. */
+    fun resultMode(spec: PromptBuilder.Spec, keyboard: KeyboardSettings): PromptResultMode? =
+        if (isPromptRun(spec)) keyboard.prompt.result else null
+
+    /**
+     * True when a finished result should apply directly without waiting in the Diff view.
+     * Prompt runs follow [PromptSettings.result]; chip and Translate runs follow [KeyboardSettings.applyResultsRightAway].
+     */
+    fun shouldAutoApply(spec: PromptBuilder.Spec, keyboard: KeyboardSettings): Boolean =
+        if (isPromptRun(spec)) {
+            keyboard.prompt.result != PromptResultMode.PREVIEW
+        } else {
+            keyboard.applyResultsRightAway
+        }
 
     /** Where the run's context block goes, relative to the instruction. */
     fun placement(spec: PromptBuilder.Spec, keyboard: KeyboardSettings): ContextPlacement =
@@ -98,16 +158,38 @@ object KeyboardPrompt {
      * INSTRUCTION / TEXT shape ([PromptBuilder.user]): it already carries the text in its own section.
      */
     fun user(spec: PromptBuilder.Spec, text: String): String =
-        if (spec.savedBody != null) PromptBuilder.user(spec, text) else user(text)
+        user(spec, text, includeField = true)
+
+    /**
+     * The user message for a run, optionally omitting the host field's text when [includeField] is false.
+     */
+    fun user(spec: PromptBuilder.Spec, text: String, includeField: Boolean): String =
+        if (spec.savedBody != null) {
+            PromptBuilder.user(spec, text, includeField = includeField)
+        } else {
+            user(text)
+        }
 
     /**
      * The system prompt for a run: the instruction, with [context] where the run's chip says it goes.
      *
+     * Prompt runs use [PromptSettings.systemPrompt] (defaulting to [DEFAULT_PROMPT_SYSTEM]).
      * [context] is null or blank for a run that reads nothing, and then the prompt is the instruction alone.
      */
     fun system(spec: PromptBuilder.Spec, keyboard: KeyboardSettings, context: String?): String {
         val place = placement(spec, keyboard)
-        return system(PromptBuilder.system(spec, keyboard.toneLine(spec.tone)), context(context, place), place)
+        val promptSystem = if (isPromptRun(spec)) keyboard.prompt.systemPrompt else null
+        val includeField = includesField(spec, keyboard)
+        return system(
+            PromptBuilder.system(
+                spec,
+                keyboard.toneLine(spec.tone),
+                promptSystem = promptSystem,
+                includeField = includeField,
+            ),
+            context(context, place),
+            place,
+        )
     }
 
     /** Breaks only the fence tags, leaving every other '<' alone. */
