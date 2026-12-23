@@ -35,6 +35,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import dev.lattice.edge.avatar.physics.TesseractAttractor
+import dev.lattice.edge.avatar.physics.FramePacer
+import dev.lattice.edge.avatar.physics.TesseractAttractor
 import dev.lattice.edge.avatar.physics.TesseractAvatarState
 import dev.lattice.edge.avatar.physics.TesseractFlight
 import dev.lattice.edge.ui.components.rememberReducedMotion
@@ -115,26 +117,39 @@ fun InfernalTesseractOverlay(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    // H4: Battery Saver holds Hex on its current frame (no restart, so it does not jump) until it is off again.
+    // H4: Battery Saver and SEVERE+ thermal states hold Hex on its current frame without jumping.
+    // Ambient background rendering is gated down from 120Hz to 20-24Hz via FramePacer.
     val powerSave = rememberPowerSaveMode()
-    LaunchedEffect(reduced, resumed, powerSave, state) {
+    val thermal = rememberThermalPolicy()
+    val pacer = remember { FramePacer() }
+    val ambientTargetHz = TesseractAttractor.targetHzFor(
+        isActiveBurst = false,
+        ambientThermalHz = thermal.ambientTargetHz,
+        activeThermalHz = thermal.activeTargetHz,
+    )
+    val thermallyPaused = thermal.pauseAmbientAnimations || ambientTargetHz <= 0
+    LaunchedEffect(reduced, resumed, powerSave, thermallyPaused, ambientTargetHz, state) {
         state.reducedMotion = reduced
-        state.paused = !resumed || powerSave
+        state.paused = !resumed || powerSave || thermallyPaused
+        pacer.reset()
         if (reduced) {
             // Freeze one valid static frame (the arrays start empty; restart fills them).
             state.restart()
             return@LaunchedEffect
         }
-        if (!resumed || powerSave) return@LaunchedEffect
+        if (!resumed || powerSave || thermallyPaused) return@LaunchedEffect
         var last = withFrameNanos { it }
         while (isActive) {
             withFrameNanos { now ->
-                val dt = ((now - last) / 1_000_000_000.0).coerceIn(0.001, 0.05)
+                val rawDt = ((now - last) / 1_000_000_000.0).coerceIn(0.001, 0.05)
                 last = now
-                state.advance(dt * pace.spin)
-                flight.advance(dt * pace.driftPace)
-                launch[0] += dt
-                tick++
+                val dt = pacer.shouldStep(rawDt, ambientTargetHz)
+                if (dt > 0.0) {
+                    state.advance(dt * pace.spin)
+                    flight.advance(dt * pace.driftPace)
+                    launch[0] += dt
+                    tick++
+                }
             }
         }
     }
