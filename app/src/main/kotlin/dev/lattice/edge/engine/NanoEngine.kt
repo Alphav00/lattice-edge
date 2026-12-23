@@ -128,17 +128,29 @@ class NanoEngine(
      * fails. One request, no history, no tools. Used to describe a screenshot (HexCore sees and acts); the
      * caller owns [image] and its timeout.
      */
-    suspend fun describeImage(image: Bitmap, prompt: String, maxTokens: Int): String? {
-        if (!available()) return null
+    suspend fun describeImage(
+        image: Bitmap,
+        prompt: String,
+        maxTokens: Int,
+        onError: ((String) -> Unit)? = null,
+    ): String? {
+        if (!available()) {
+            onError?.invoke("nano_unavailable")
+            return null
+        }
         return try {
             val request = generateContentRequest(ImagePart(image), TextPart(prompt)) {
                 maxOutputTokens = maxTokens
                 temperature = 0.2f
             }
-            model.generateContent(request).candidates.firstOrNull()?.text?.trim()?.takeIf { it.isNotEmpty() }
+            val text = model.generateContent(request).candidates.firstOrNull()?.text?.trim()?.takeIf { it.isNotEmpty() }
+            if (text == null) onError?.invoke("empty_response")
+            text
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            val msg = e.message?.replace(Regex("\\s+"), " ")?.trim()?.take(120).orEmpty()
+            onError?.invoke(if (msg.isNotEmpty()) "${e.javaClass.simpleName}: $msg" else e.javaClass.simpleName)
             null
         }
     }

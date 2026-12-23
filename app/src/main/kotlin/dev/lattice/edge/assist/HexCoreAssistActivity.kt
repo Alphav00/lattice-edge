@@ -170,14 +170,32 @@ class HexCoreAssistActivity : ComponentActivity() {
         }
         val picture = bitmap
         var end: PictureLease.End? = null
+        var nanoError: String? = null
         val text = PictureLease.describe(
             ScreenPicture.DESCRIBE_TIMEOUT_MS,
             release = { picture.recycle() },
             onEnd = { end = it },
-        ) { graph.nano.describeImage(picture, ScreenPicture.PROMPT, ScreenPicture.MAX_TOKENS) }
+        ) {
+            graph.nano.describeImage(
+                picture,
+                ScreenPicture.PROMPT,
+                ScreenPicture.MAX_TOKENS,
+                onError = { nanoError = it },
+            )
+        }
         val clean = ScreenPicture.clean(text)
-        showStatus(if (clean != null) "Text and picture of the screen. On-device only." else "Text only: Gemini Nano could not read the picture.")
-        graph.debugLog.add("assist", detail = "picture ${if (clean != null) "chars=${clean.length}" else "none"} (${end?.name?.lowercase()})")
+        val reason = nanoError ?: end?.name?.lowercase()
+        showStatus(
+            when {
+                clean != null -> "Text and picture of the screen. On-device only."
+                reason != null -> "Text only: Gemini Nano could not read the picture ($reason)."
+                else -> "Text only: Gemini Nano could not read the picture."
+            },
+        )
+        graph.debugLog.add(
+            "assist",
+            detail = "picture ${if (clean != null) "chars=${clean.length}" else "none"} (${end?.name?.lowercase()})${nanoError?.let { " reason=$it" }.orEmpty()}",
+        )
         return clean
     }
 
