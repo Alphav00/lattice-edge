@@ -18,7 +18,13 @@ enum class TargetRegister {
     @SerialName("neutral") NEUTRAL,
     @SerialName("formal") FORMAL,
     @SerialName("warm") WARM,
-    @SerialName("direct") DIRECT;
+    @SerialName("direct") DIRECT,
+    // Keep one register per Tone, in the same order, so structured JSON never contradicts the selected tone.
+    @SerialName("professional") PROFESSIONAL,
+    @SerialName("confident") CONFIDENT,
+    @SerialName("empathetic") EMPATHETIC,
+    @SerialName("playful") PLAYFUL,
+    @SerialName("persuasive") PERSUASIVE;
 
     companion object {
         fun fromTone(tone: Tone): TargetRegister = when (tone) {
@@ -27,11 +33,11 @@ enum class TargetRegister {
             Tone.FORMAL -> FORMAL
             Tone.WARM -> WARM
             Tone.DIRECT -> DIRECT
-            // The schema keeps five registers; newer tones report the nearest one.
-            Tone.PROFESSIONAL -> FORMAL
-            Tone.CONFIDENT, Tone.PERSUASIVE -> DIRECT
-            Tone.EMPATHETIC -> WARM
-            Tone.PLAYFUL -> CASUAL
+            Tone.PROFESSIONAL -> PROFESSIONAL
+            Tone.CONFIDENT -> CONFIDENT
+            Tone.EMPATHETIC -> EMPATHETIC
+            Tone.PLAYFUL -> PLAYFUL
+            Tone.PERSUASIVE -> PERSUASIVE
         }
     }
 }
@@ -85,7 +91,7 @@ object ToneAdjustmentSchema {
         put("properties", buildJsonObject {
             put("tone", buildJsonObject {
                 put("type", "STRING")
-                put("description", "Selected tone label (CASUAL, NEUTRAL, FORMAL, WARM, or DIRECT).")
+                put("description", "Selected tone label (${Tone.entries.joinToString(", ") { it.name }}).")
             })
             put("target_register", buildJsonObject {
                 put("type", "STRING")
