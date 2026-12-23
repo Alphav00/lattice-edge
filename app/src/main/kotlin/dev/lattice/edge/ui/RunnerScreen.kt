@@ -144,7 +144,7 @@ internal class StepEntry {
 
     companion object {
         val Saver = listSaver<StepEntry, Any>(
-            save = { listOf(it.seen, it.text, it.drafted || it.drafting) },
+            save = { listOf(it.seen, it.text, it.drafted) },
             restore = { v -> StepEntry().apply { seen = v[0] as Int; text = v[1] as String; drafted = v[2] as Boolean } },
         )
     }
@@ -204,7 +204,7 @@ fun RunnerScreen(gemma: ChatEngine, onClose: () -> Unit, onResetModel: suspend (
             },
         )
     }
-    RunnerContent(state, tab, { tab = it; tile = null }, tile, { tile = it; tab = RunnerTab.QUESTS }, onClose, actions, entry = entry, phiDraft = phiDraft, onResetModel = onResetModel)
+    RunnerContent(state, tab, { tab = it; tile = null }, tile, { tile = it; tab = RunnerTab.QUESTS }, onClose, actions, entry = entry, phiDraft = phiDraft, onResetModel = onResetModel, onBackFromQuest = { tile = null })
 }
 
 @Composable
@@ -221,6 +221,7 @@ internal fun RunnerContent(
     phiDraft: PhiBoardDraftController? = null,
     onResetModel: suspend () -> Unit = {},
     scroll: ScrollState = rememberScrollState(),
+    onBackFromQuest: () -> Unit = {},
 ) {
     val ready = state?.view as? RunnerView.Ready
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
@@ -245,7 +246,7 @@ internal fun RunnerContent(
                             is RunnerView.Refused -> if (v.reason != RunnerTabSource.NO_RUN) Refused(v.reason)
                         }
                     }
-                    RunnerTab.QUESTS -> Quests(state.quests, ready?.quests.orEmpty(), selected, actions)
+                    RunnerTab.QUESTS -> Quests(state.quests, ready?.quests.orEmpty(), selected, actions, onBackFromQuest)
                     RunnerTab.CFO -> if (ready != null) Cfo(ready.cfo) else Quiet("Spend shows here once a run is open.")
                     RunnerTab.DECK -> Deck(state.deck, actions, editing)
                     RunnerTab.PHI -> PhiBoard(phiDraft, onResetModel)
@@ -520,9 +521,13 @@ private fun Tile(tile: BoardTile, modifier: Modifier, onClick: () -> Unit) {
 // ---- Quests -----------------------------------------------------------------------------------
 
 @Composable
-private fun Quests(mine: List<MyQuest>, steps: List<QuestView>, selected: String?, actions: RunnerActions) {
+private fun Quests(mine: List<MyQuest>, steps: List<QuestView>, selected: String?, actions: RunnerActions, onBack: () -> Unit) {
     val one = steps.firstOrNull { it.tile.nodeId == selected }
-    if (one != null) { Quest(one); return }
+    if (one != null) {
+        TextButton(onBack) { Text("← My quests") }
+        Quest(one)
+        return
+    }
     MyQuests(mine, actions)
     val open = steps.filter { it.tile.mark != TileMark.DONE && it.tile.mark != TileMark.SKIPPED }
     if (open.isNotEmpty()) Eyebrow("Open steps in this run")
