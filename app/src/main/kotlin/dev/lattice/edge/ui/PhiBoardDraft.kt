@@ -172,7 +172,7 @@ internal class PhiBoardDraftController(
     private var generation = 0L
     /** Per-tile shadow epoch so redrafting one tile never clobbers another tile's in-flight shadow pass. */
     private val tileEpochs = ConcurrentHashMap<String, AtomicLong>()
-    private fun tileEpoch(tileId: String): AtomicLong = tileEpochs.getOrPut(tileId) { AtomicLong() }
+    private fun tileEpoch(tileId: String): AtomicLong = tileEpochs.computeIfAbsent(tileId) { AtomicLong() }
     private val _shadow = mutableStateMapOf<String, ShadowScore>()
     /** The last shadow score per tile, for the read-only sheet. Only this controller ever writes it. */
     val shadowScores: Map<String, ShadowScore> get() = _shadow
@@ -192,7 +192,8 @@ internal class PhiBoardDraftController(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            if (message == null) message = "Log write failed: ${e.message ?: e::class.simpleName}"
+            val failure = "Log write failed: ${e.message ?: e::class.simpleName}"
+            message = message?.let { "$it · $failure" } ?: failure
         }
     }
 
@@ -205,7 +206,7 @@ internal class PhiBoardDraftController(
     /** Starts one draft for [tileId]. Does nothing while a turn is in flight. */
     fun draft(tileId: String, title: String, sub: String, state: String, note: String) {
         if (inFlightTileId != null) return
-        tileEpoch(tileId).incrementAndGet()
+        val shadowEpoch = tileEpoch(tileId).incrementAndGet()
         val mine = ++generation
         inFlightTileId = tileId
         // The last score belongs to an earlier draft, so it goes as soon as a redraft starts.
@@ -213,17 +214,19 @@ internal class PhiBoardDraftController(
         startedAt = System.nanoTime()
         message = null
         val job = scope.launch {
-            try { turn(tileId, title, sub, state, note) } finally { clearIfMine(mine) }
+            try { turn(tileId, title, sub, state, note, shadowEpoch) } finally { clearIfMine(mine) }
         }
         activeJob = job
         // A turn cancelled before it ever ran still has to clear the in-flight state.
         job.invokeOnCompletion { scope.launch { clearIfMine(mine) } }
     }
 
-    private suspend fun turn(tileId: String, title: String, sub: String, state: String, note: String) {
+    private suspend fun turn(tileId: String, title: String, sub: String, state: String, note: String, shadowEpoch: Long) {
+        var logged = false
         try {
             if (!engine.available()) {
                 message = PHI_NO_MODEL
+                logged = true
                 safeLog("draft:$tileId", NodeState.ERROR, null, "action=error; kind=exception; latency_ms=${elapsedMs()}")
                 return
             }
@@ -246,21 +249,27 @@ internal class PhiBoardDraftController(
             when {
                 finished == null -> {
                     message = PHI_DRAFT_BUSY
+                    logged = true
                     safeLog("draft:$tileId", NodeState.ERROR, null, "action=error; kind=timeout; latency_ms=$ms")
                 }
-                failed -> safeLog("draft:$tileId", NodeState.ERROR, null, "action=error; kind=exception; latency_ms=$ms")
+                failed -> {
+                    logged = true
+                    safeLog("draft:$tileId", NodeState.ERROR, null, "action=error; kind=exception; latency_ms=$ms")
+                }
                 raw.isBlank() -> {
                     message = PHI_NOTHING
+                    logged = true
                     safeLog("draft:$tileId", NodeState.ERROR, null, "action=error; kind=exception; latency_ms=$ms")
                 }
                 else -> {
                     val text = raw.toString()
                     val parsed = parsePhiTileDraft(text)
                     pending[tileId] = TileDraft(tileId, parsed, ms)
+                    logged = true
                     safeLog("draft:$tileId", NodeState.AWAITING_APPROVAL, text, "action=draft; parse_ok=${parsed.parseOk}; proposed_state=${parsed.proposedState ?: "none"}; latency_ms=$ms")
                     // Only a turn that came back normally is scored: a cancel, a timeout or an error may still
                     // have the chat model busy, so no shadow pass starts for them.
-                    startShadow(tileId, title, sub, note, if (parsed.parseOk) parsed.note else text.trim())
+                    runCatching { startShadow(tileId, title, sub, note, if (parsed.parseOk) parsed.note else text.trim(), shadowEpoch) }
                 }
             }
         } catch (e: CancellationException) {
@@ -268,7 +277,7 @@ internal class PhiBoardDraftController(
             throw e
         } catch (e: Exception) {
             message = "Gemma stopped: ${e.message}"
-            safeLog("draft:$tileId", NodeState.ERROR, null, "action=error; kind=exception; latency_ms=${elapsedMs()}")
+            if (!logged) safeLog("draft:$tileId", NodeState.ERROR, null, "action=error; kind=exception; latency_ms=${elapsedMs()}")
         }
     }
 
@@ -276,15 +285,16 @@ internal class PhiBoardDraftController(
      * Starts one shadow pass for a draft that came back normally. Nothing waits for it, and nothing it
      * produces can reach the draft, the tile or an Accept or a Reject. A pass whose epoch is stale is dropped.
      */
-    private fun startShadow(tileId: String, title: String, sub: String, note: String, draftText: String) {
+    private fun startShadow(tileId: String, title: String, sub: String, note: String, draftText: String, draftEpoch: Long) {
         val scorer = shadow ?: return
         val ep = tileEpoch(tileId)
-        val mine = ep.get()
+        // A note or state edit during the turn moves the tile's epoch on, so these words are stale.
+        if (ep.get() != draftEpoch) return
         val tileWords = PhiShadowMath.tileText(title, sub, note)
         scope.launch {
-            val score = scorer.score(tileId, tileWords, draftText, mine) { ep.get() }
+            val score = scorer.score(tileId, tileWords, draftText, draftEpoch) { ep.get() }
             // A pass that finishes after its draft was accepted, rejected or replaced leaves nothing behind.
-            if (score != null && tileId in pending && ep.get() == mine) _shadow[tileId] = score
+            if (score != null && tileId in pending && ep.get() == draftEpoch) _shadow[tileId] = score
         }
     }
 

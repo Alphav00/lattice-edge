@@ -17,11 +17,12 @@ internal fun phiHandoffPreview(
     state: String,
     note: String,
     score: ShadowScore?,
+    controllerAvailable: Boolean = true,
 ): PhiHandoffPreview {
-    val shadow = if (score == null) {
-        "No shadow score for this tile."
-    } else {
-        listOfNotNull(
+    val shadow = when {
+        !controllerAvailable -> "Draft controller unavailable. No shadow score for this tile."
+        score == null -> "No shadow score for this tile."
+        else -> listOfNotNull(
             "Last shadow score: ${score.status.name}",
             score.cosine?.let { "cosine " + String.format(Locale.US, "%.3f", it) },
             score.detail?.let { redactPreservingLines(it) },
