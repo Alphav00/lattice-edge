@@ -218,7 +218,18 @@ class HexCoreAssistSession(service: VoiceInteractionSessionService) : VoiceInter
      * assistant settings). Kept in memory only, downscaled; never over the lock screen (onShow hides first).
      */
     override fun onHandleScreenshot(screenshot: Bitmap?) {
-        AssistHandoff.putPicture(screenshot?.let { scaledForModel(it) })
+        if (screenshot == null) {
+            AssistHandoff.putPicture(null)
+            context.graph.debugLog.add("assist", detail = "screenshot callback: null bitmap")
+            return
+        }
+        val scaled = scaledForModel(screenshot)
+        AssistHandoff.putPicture(scaled)
+        if (scaled == null) {
+            context.graph.debugLog.add("assist", detail = "screenshot callback: scaled_null (${screenshot.width}x${screenshot.height} ${screenshot.config})")
+        } else {
+            context.graph.debugLog.add("assist", detail = "screenshot callback: ready (${scaled.width}x${scaled.height})")
+        }
     }
 
     /**
