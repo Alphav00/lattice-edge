@@ -1,6 +1,7 @@
 package dev.lattice.edge.selftest
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Outcome status for one programmatic debug self-test check. */
 enum class DebugSelfTestStatus {
@@ -59,8 +60,11 @@ data class DebugSelfTestCase(
  * Deterministic registry and sequential runner for [DebugSelfTestCase] entries.
  * Pure Kotlin (no Android framework references) so it runs identically on JVM tests and on-device.
  */
+const val DEFAULT_CASE_TIMEOUT_MS: Long = 30_000L
+
 class DebugSelfTestRegistry(
     private val clockNanos: () -> Long = { System.nanoTime() },
+    private val perCaseTimeoutMs: Long = DEFAULT_CASE_TIMEOUT_MS,
 ) {
     private val registered = LinkedHashMap<String, DebugSelfTestCase>()
 
@@ -97,25 +101,30 @@ class DebugSelfTestRegistry(
         val startedNanos = clockNanos()
         var snapshot: DebugSelfTestSnapshot? = null
         val outcome = try {
-            val base = testCase.run()
-            var evidence = base.evidence
-            if (testCase.captureSnapshot != null && base.status != DebugSelfTestStatus.SKIP) {
-                try {
-                    snapshot = testCase.captureSnapshot.invoke()
-                } catch (ce: CancellationException) {
-                    throw ce
-                } catch (e: Exception) {
-                    val snapErr = "snapshot_error=${e::class.simpleName ?: "Exception"}: ${e.message ?: "no message"}"
-                    evidence = if (evidence.isBlank()) snapErr else "$evidence; $snapErr"
+            withTimeoutOrNull(perCaseTimeoutMs) {
+                val base = testCase.run()
+                var evidence = base.evidence
+                if (testCase.captureSnapshot != null && base.status != DebugSelfTestStatus.SKIP) {
+                    try {
+                        snapshot = testCase.captureSnapshot.invoke()
+                    } catch (ce: CancellationException) {
+                        throw ce
+                    } catch (e: Exception) {
+                        val snapErr = "snapshot_error=${e::class.simpleName ?: "Exception"}"
+                        evidence = if (evidence.isBlank()) snapErr else "$evidence; $snapErr"
+                    }
                 }
-            }
-            DebugSelfTestOutcome(base.status, evidence)
+                DebugSelfTestOutcome(base.status, evidence)
+            } ?: DebugSelfTestOutcome(
+                status = DebugSelfTestStatus.FAIL,
+                evidence = "timeout after ${perCaseTimeoutMs}ms",
+            )
         } catch (ce: CancellationException) {
             throw ce
         } catch (e: Exception) {
             DebugSelfTestOutcome(
                 status = DebugSelfTestStatus.FAIL,
-                evidence = "Exception: ${e::class.simpleName ?: "Exception"}: ${e.message ?: "no message"}",
+                evidence = "Exception: ${e::class.simpleName ?: "Exception"}",
             )
         }
         val elapsedMs = ((clockNanos() - startedNanos) / 1_000_000L).coerceAtLeast(0L)
