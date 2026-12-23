@@ -133,7 +133,7 @@ class PhiBoardDraftTest {
         }
     }
 
-    private fun log(store: MemoryCheckpointStore, scope: kotlinx.coroutines.test.TestScope) =
+    private fun log(store: dev.lattice.edge.runner.CheckpointStore, scope: kotlinx.coroutines.test.TestScope) =
         PhiBoardLog(store, StandardTestDispatcher(scope.testScheduler))
 
     @Test fun a_draft_lands_on_the_tile_it_was_asked_for() = runTest {
