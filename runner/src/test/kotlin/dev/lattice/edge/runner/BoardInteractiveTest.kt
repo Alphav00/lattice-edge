@@ -56,7 +56,7 @@ class BoardInteractiveTest {
 
     @Test fun advance_moves_branch_step_and_records_advance_receipt() {
         var s = startRelease()
-        while (s.step().nodeId != "audit") {
+        while (s.step().nodeId != "verdict") {
             val p = s.step()
             val action = if (p.mode == StepMode.CHOOSE) BoardAction.ADVANCE else BoardAction.ACCEPT
             val output = when (p.mode) {
@@ -67,19 +67,20 @@ class BoardInteractiveTest {
             s = desk.decide(p, action, output = output)
             assertNull(s.problem)
         }
-        val audit = s.step()
-        assertEquals(StepMode.CHOOSE, audit.mode)
+        val branch = s.step()
+        assertEquals(StepMode.CHOOSE, branch.mode)
+        assertEquals(listOf("AUDIT_PASS", "REJECTED"), branch.choices)
 
         // ACCEPT must be refused on a CHOOSE step.
-        val wrongAccept = desk.decide(audit, BoardAction.ACCEPT, output = "AUDIT_PASS")
+        val wrongAccept = desk.decide(branch, BoardAction.ACCEPT, output = "AUDIT_PASS")
         assertNotNull(wrongAccept.problem)
 
-        val after = desk.decide(audit, BoardAction.ADVANCE, output = "AUDIT_PASS")
+        val after = desk.decide(branch, BoardAction.ADVANCE, output = "AUDIT_PASS")
         assertNull(after.problem)
         val lastReceipt = after.receipts.last()
-        assertEquals("audit", lastReceipt.nodeId)
+        assertEquals("verdict", lastReceipt.nodeId)
         assertEquals(BoardAction.ADVANCE, lastReceipt.action)
-        assertEquals(audit.seen, lastReceipt.epoch)
+        assertEquals(branch.seen, lastReceipt.epoch)
         assertNull(LogVerifier.verify(records()))
     }
 
