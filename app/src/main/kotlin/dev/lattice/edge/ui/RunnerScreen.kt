@@ -17,14 +17,21 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -36,6 +43,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -69,11 +77,16 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import dev.lattice.edge.engine.ChatEngine
+import dev.lattice.edge.engine.ContextBudget
 import dev.lattice.edge.engine.TurnContext
 import dev.lattice.edge.model.ChatEvent
 import dev.lattice.edge.model.ChatMsg
 import dev.lattice.edge.model.Role as ChatRole
+import dev.lattice.edge.runner.BoardAction
+import dev.lattice.edge.runner.BoardAdvocate
+import dev.lattice.edge.runner.BoardAdvisory
 import dev.lattice.edge.runner.BoardColumn
+import dev.lattice.edge.runner.BoardReceipt
 import dev.lattice.edge.runner.BoardTile
 import dev.lattice.edge.runner.BoardView
 import dev.lattice.edge.runner.CfoView
@@ -93,6 +106,7 @@ import dev.lattice.edge.runner.StepDraft
 import dev.lattice.edge.runner.StepMode
 import dev.lattice.edge.runner.TileMark
 import dev.lattice.edge.runner.TraceWord
+import dev.lattice.edge.runner.Verdict
 import dev.lattice.edge.ui.components.ControlIconButton
 import dev.lattice.edge.ui.components.ControlStyle
 import dev.lattice.edge.ui.components.Panel
@@ -102,11 +116,18 @@ import dev.lattice.edge.ui.components.ScreenHeader
 import dev.lattice.edge.ui.components.ink
 import dev.lattice.edge.ui.components.panelColor
 import dev.lattice.edge.ui.components.wellColor
+import dev.lattice.edge.ui.theme.AeroChipShape
+import dev.lattice.edge.ui.theme.AeroPalette
+import dev.lattice.edge.ui.theme.AeroPanelShape
+import dev.lattice.edge.ui.theme.AeroTileShape
 import dev.lattice.edge.ui.theme.ColdOccultPalette
 import dev.lattice.edge.ui.theme.InstrumentSize
 import dev.lattice.edge.ui.theme.InstrumentSpacing
 import dev.lattice.edge.ui.theme.LocalInstrumentColors
 import dev.lattice.edge.ui.theme.SignalKind
+import dev.lattice.edge.ui.theme.aeroChrome
+import dev.lattice.edge.ui.theme.aeroPanel
+import dev.lattice.edge.ui.theme.isAero
 import dev.lattice.edge.ui.theme.isColdOccult
 import java.io.File
 import java.util.Locale
@@ -137,15 +158,36 @@ internal class StepEntry {
     var drafting by mutableStateOf(false)
     var drafted by mutableStateOf(false)
     var note by mutableStateOf<String?>(null)
+    /** Manual spend fields. Blank means unknown and is never saved as zero. */
+    var tokensText by mutableStateOf("")
+    var costText by mutableStateOf("")
+    var answerPrivate by mutableStateOf(false)
+    /** Measured output tokens and backend from the on-phone draft, for attribution. */
+    var draftTokens by mutableLongStateOf(0L)
+    var draftBackend by mutableStateOf<String?>(null)
     var job: Job? = null
 
-    fun open(step: Int) { if (seen != step) { stop(); seen = step; text = ""; drafted = false; note = null } }
+    fun open(step: Int, defaultPrivate: Boolean = false) {
+        if (seen != step) {
+            stop(); seen = step; text = ""; drafted = false; note = null
+            tokensText = ""; costText = ""; answerPrivate = defaultPrivate; draftTokens = 0L; draftBackend = null
+        }
+    }
     fun stop() { job?.cancel(); job = null; drafting = false }
 
     companion object {
         val Saver = listSaver<StepEntry, Any>(
-            save = { listOf(it.seen, it.text, it.drafted) },
-            restore = { v -> StepEntry().apply { seen = v[0] as Int; text = v[1] as String; drafted = v[2] as Boolean } },
+            save = { listOf(it.seen, it.text, it.drafted, it.tokensText, it.costText, it.answerPrivate, it.draftTokens, it.draftBackend ?: "") },
+            restore = { v ->
+                StepEntry().apply {
+                    seen = v[0] as Int; text = v[1] as String; drafted = v[2] as Boolean
+                    tokensText = v.getOrElse(3) { "" } as String
+                    costText = v.getOrElse(4) { "" } as String
+                    answerPrivate = v.getOrElse(5) { false } as Boolean
+                    draftTokens = v.getOrElse(6) { 0L } as Long
+                    draftBackend = (v.getOrElse(7) { "" } as String).ifEmpty { null }
+                }
+            },
         )
     }
 }
@@ -154,6 +196,7 @@ internal class StepEntry {
 private suspend fun draft(engine: ChatEngine, step: PendingStep, entry: StepEntry) {
     val mine = { entry.seen == step.seen }
     if (!engine.available()) { if (mine()) entry.note = "There is no Gemma model on this phone yet. Add one in Settings."; return }
+    entry.draftBackend = engine.backendLabel
     var failed = false
     val done = withTimeoutOrNull(DRAFT_LIMIT_MS) {
         engine.stream(
@@ -171,11 +214,81 @@ private suspend fun draft(engine: ChatEngine, step: PendingStep, entry: StepEntr
     if (!mine()) return
     if (done == null) entry.note = "Gemma took too long, so the draft was stopped."
     else if (!failed && entry.text.isBlank()) entry.note = "Gemma returned nothing. Try again or write it yourself."
+    if (done != null && !failed && entry.text.isNotBlank()) {
+        val measured = engine.countTokens(entry.text) ?: ContextBudget.estimate(entry.text)
+        entry.draftTokens = measured.toLong()
+        entry.draftBackend = engine.backendLabel
+        if (entry.tokensText.isBlank()) entry.tokensText = measured.toString()
+        if (entry.costText.isBlank()) entry.costText = "0.00"
+    }
 }
 
 private const val DRAFT_LIMIT_MS = 180_000L
 
-internal class RunnerActions(val change: ((RunnerDesk) -> DeskState) -> Unit, val copy: (String) -> Unit, val draft: (PendingStep) -> Unit = {})
+internal fun stepKey(state: DeskState?, step: PendingStep?): String =
+    if (step == null) "" else "${(state?.view as? RunnerView.Ready)?.headHash.orEmpty()}:${step.nodeId}:${step.seen}"
+
+/**
+ * Holds optional read-only Gemma advocate output for one waiting step.
+ * Never touches [StepEntry] or [RunnerDesk], so advocate output cannot mutate board state.
+ */
+internal class AdvocateEntry {
+    var key by mutableStateOf("")
+    var seen by mutableIntStateOf(-1)
+    var running by mutableStateOf(false)
+    var advisory by mutableStateOf<BoardAdvisory?>(null)
+    var note by mutableStateOf<String?>(null)
+    var job: Job? = null
+
+    fun open(stepKey: String, stepSeen: Int) {
+        if (key != stepKey) { stop(); key = stepKey; seen = stepSeen; advisory = null; note = null }
+    }
+    fun stop() { job?.cancel(); job = null; running = false }
+}
+
+private suspend fun advise(engine: ChatEngine, step: PendingStep, key: String, baseline: BoardAdvisory, target: AdvocateEntry) {
+    val mine = { target.key == key }
+    if (!engine.available()) {
+        if (mine()) {
+            target.advisory = null
+            target.note = "No local Gemma model loaded; showing deterministic baseline advocate."
+        }
+        return
+    }
+    val raw = StringBuilder()
+    var failed = false
+    val done = withTimeoutOrNull(DRAFT_LIMIT_MS) {
+        engine.stream(
+            listOf(ChatMsg(ChatRole.SYSTEM, BoardAdvocate.SYSTEM_PROMPT), ChatMsg(ChatRole.USER, BoardAdvocate.userPrompt(step, baseline))),
+            emptyList(),
+            TurnContext(maxTokens = BoardAdvocate.MAX_TOKENS, thinking = false),
+        ).collect { e ->
+            if (!mine()) return@collect
+            when (e) {
+                is ChatEvent.Token -> raw.append(e.text)
+                is ChatEvent.Error -> { failed = true; target.note = "Advocate stopped: ${e.message}" }
+                else -> Unit
+            }
+        }
+    }
+    if (!mine()) return
+    when {
+        done == null -> target.note = "Advocate timed out; baseline remains active."
+        failed -> Unit
+        raw.isBlank() -> target.note = "Advocate returned nothing; baseline remains active."
+        else -> {
+            target.advisory = BoardAdvocate.parseAdvisory(step.nodeId, step.seen, raw.toString())
+            target.note = null
+        }
+    }
+}
+
+internal class RunnerActions(
+    val change: ((RunnerDesk) -> DeskState) -> Unit,
+    val copy: (String) -> Unit,
+    val draft: (PendingStep) -> Unit = {},
+    val advise: (PendingStep, String, BoardAdvisory) -> Unit = { _, _, _ -> },
+)
 
 @Composable
 fun RunnerScreen(gemma: ChatEngine, onClose: () -> Unit, onResetModel: suspend () -> Unit = {}) {
@@ -190,6 +303,7 @@ fun RunnerScreen(gemma: ChatEngine, onClose: () -> Unit, onResetModel: suspend (
     var tab by rememberSaveable { mutableStateOf(RunnerTab.BOARD) }
     var tile by rememberSaveable { mutableStateOf<String?>(null) }
     val entry = rememberSaveable(saver = StepEntry.Saver) { StepEntry() }
+    val advocate = remember { AdvocateEntry() }
     LaunchedEffect(Unit) { state = withContext(Dispatchers.IO) { desk.load() }; busy = false }
     val actions = remember {
         RunnerActions(
@@ -197,14 +311,22 @@ fun RunnerScreen(gemma: ChatEngine, onClose: () -> Unit, onResetModel: suspend (
             copy = { clipboard.setText(AnnotatedString(it)) },
             draft = { step ->
                 entry.stop(); entry.text = ""; entry.note = null; entry.drafted = false; entry.drafting = true
+                entry.tokensText = ""; entry.costText = ""; entry.answerPrivate = step.private; entry.draftTokens = 0L; entry.draftBackend = null
                 val job = scope.launch(start = CoroutineStart.LAZY) { draft(gemma, step, entry) }
                 entry.job = job
                 job.invokeOnCompletion { scope.launch { if (entry.job === job) { entry.job = null; entry.drafting = false } } }
                 job.start()
             },
+            advise = { step, key, baseline ->
+                advocate.open(key, step.seen); advocate.running = true; advocate.note = null
+                val job = scope.launch(start = CoroutineStart.LAZY) { advise(gemma, step, key, baseline, advocate) }
+                advocate.job = job
+                job.invokeOnCompletion { scope.launch { if (advocate.job === job) { advocate.job = null; advocate.running = false } } }
+                job.start()
+            },
         )
     }
-    RunnerContent(state, tab, { tab = it; tile = null }, tile, { tile = it; tab = RunnerTab.QUESTS }, onClose, actions, entry = entry, phiDraft = phiDraft, onResetModel = onResetModel, onBackFromQuest = { tile = null })
+    RunnerContent(state, tab, { tab = it; tile = null }, tile, { tile = it; tab = RunnerTab.QUESTS }, onClose, actions, entry = entry, phiDraft = phiDraft, onResetModel = onResetModel, onBackFromQuest = { tile = null }, advocate = advocate)
 }
 
 @Composable
@@ -222,6 +344,7 @@ internal fun RunnerContent(
     onResetModel: suspend () -> Unit = {},
     scroll: ScrollState = rememberScrollState(),
     onBackFromQuest: () -> Unit = {},
+    advocate: AdvocateEntry = remember { AdvocateEntry() },
 ) {
     val ready = state?.view as? RunnerView.Ready
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
@@ -239,10 +362,24 @@ internal fun RunnerContent(
                 state.problem?.let { Panel { Text(it, style = MaterialTheme.typography.bodyMedium, color = SignalKind.FAULT.ink()) } }
                 when (tab) {
                     RunnerTab.BOARD -> {
+                        var sheetNodeId by rememberSaveable { mutableStateOf<String?>(null) }
                         state.result?.let { ResultPanel(it, actions) }
-                        if (state.active) StepPanel(state, actions, entry) else StartPanel(actions)
+                        if (state.active) StepPanel(state, actions, entry, advocate) else StartPanel(actions)
                         when (val v = state.view) {
-                            is RunnerView.Ready -> Board(v, onTile)
+                            is RunnerView.Ready -> {
+                                Board(v, state.receipts) { nodeId -> sheetNodeId = nodeId }
+                                val sheetQuest = v.quests.firstOrNull { it.tile.nodeId == sheetNodeId }
+                                if (sheetQuest != null) {
+                                    BoardTileSheet(
+                                        quest = sheetQuest,
+                                        view = v,
+                                        advisory = if (state.pending?.nodeId == sheetQuest.tile.nodeId) (if (advocate.key == stepKey(state, state.pending)) advocate.advisory ?: state.advisory else state.advisory) else null,
+                                        receipts = state.receipts.filter { it.nodeId == sheetQuest.tile.nodeId },
+                                        onOpenQuest = { sheetNodeId = null; onTile(sheetQuest.tile.nodeId) },
+                                        onDismiss = { sheetNodeId = null },
+                                    )
+                                }
+                            }
                             is RunnerView.Refused -> if (v.reason != RunnerTabSource.NO_RUN) Refused(v.reason)
                         }
                     }
@@ -278,38 +415,118 @@ private fun StartPanel(actions: RunnerActions) = Panel {
     PillButton("Start", { actions.change { it.start(template.json(), input) } }, Modifier.fillMaxWidth(), filled = true, enabled = input.isNotBlank())
 }
 
-/** What the finished run ended with. */
+/** What the finished run ended with: every done sink, grouped by sink name when there is more than one. */
 @Composable
 private fun ResultPanel(result: RunResult, actions: RunnerActions) = Panel {
     Eyebrow("Run finished")
     Spacer(Modifier.height(InstrumentSpacing.xs))
-    Text(result.text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
-    if (!result.private) {
-        Spacer(Modifier.height(InstrumentSpacing.sm))
-        PillButton("Copy result", { actions.copy(result.text) })
+    val copyable = result.results.filterNot { it.private }
+    if (result.results.size <= 1) {
+        val only = result.results.firstOrNull()
+        Text(only?.text?.ifBlank { "No result text for this sink." } ?: "No result text for this sink.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+        if (only != null && !only.private) {
+            Spacer(Modifier.height(InstrumentSpacing.sm))
+            PillButton("Copy result", { actions.copy(only.text) })
+        }
+    } else {
+        result.results.forEachIndexed { index, sink ->
+            if (index > 0) Spacer(Modifier.height(InstrumentSpacing.sm))
+            Text(sink.name, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = runnerAccent())
+            Spacer(Modifier.height(InstrumentSpacing.xs))
+            Text(sink.text.ifBlank { "No result text for this sink." }, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+            if (sink.private) Quiet("Private: not copied or exported.")
+        }
+        if (copyable.isNotEmpty()) {
+            Spacer(Modifier.height(InstrumentSpacing.sm))
+            PillButton("Copy results", { actions.copy(copyable.joinToString("\n\n") { "${it.name}: ${it.text}" }) })
+        }
     }
 }
 
 /** The step that waits on you, with everything needed to answer it. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun StepPanel(state: DeskState, actions: RunnerActions, entry: StepEntry) = Panel {
+private fun StepPanel(state: DeskState, actions: RunnerActions, entry: StepEntry, advocate: AdvocateEntry) = Panel {
     val cs = MaterialTheme.colorScheme
     val step = state.pending
-    // Every way to end a run asks first: an ended run cannot be continued.
-    var asking by rememberSaveable(step?.seen) { mutableStateOf(false) }
-    var failing by rememberSaveable(step?.seen) { mutableStateOf(false) }
+    val aero = isAero()
+    val text = if (step != null && entry.seen == step.seen) entry.text else ""
+    val tokensText = if (step != null && entry.seen == step.seen) entry.tokensText else ""
+    val costText = if (step != null && entry.seen == step.seen) entry.costText else ""
+    val answerPrivate = if (step != null && entry.seen == step.seen) entry.answerPrivate else step?.private ?: false
+    val tokensValue = tokensText.trim().toLongOrNull()
+    val costValue = costText.trim().toDoubleOrNull()
+    val accountingReady = tokensValue != null && tokensValue >= 0 && costValue != null && costValue.isFinite() && costValue >= 0.0
+    // Every destructive or override action asks first; Chi explicitly owns every transition.
+    val key = stepKey(state, step)
+    var asking by rememberSaveable(key) { mutableStateOf(false) }
+    var failing by rememberSaveable(key) { mutableStateOf(false) }
+    var overriding by rememberSaveable(key) { mutableStateOf(false) }
+    var overrideReason by rememberSaveable(key) { mutableStateOf("") }
+    var overrideChoice by rememberSaveable(key) { mutableStateOf<String?>(null) }
+    var overrideOutput by rememberSaveable(key) { mutableStateOf("") }
     if (asking) {
         AlertDialog(
             onDismissRequest = { asking = false },
-            title = { Text(if (failing) "End this run here?" else "Stop this run?") },
-            text = { Text("It ends here and cannot be continued. Its log is kept.") },
-            confirmButton = { TextButton(onClick = { asking = false; actions.change { if (failing && step != null) it.answer(step, false) else it.stop() } }) { Text("End run") } },
+            title = { Text(if (failing) "Reject & end run?" else "Stop this run?") },
+            text = { Text("It ends here and cannot be continued. Its hash-chained log and receipt are kept.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    asking = false
+                    actions.change {
+                        if (failing && step != null) it.decide(step, BoardAction.REJECT, reason = "Rejected by Chi")
+                        else it.stop()
+                    }
+                }) { Text("Confirm") }
+            },
             dismissButton = { TextButton(onClick = { asking = false }) { Text("Keep going") } },
         )
     }
+    if (overriding && step != null) {
+        val chosen = when (step.mode) {
+            StepMode.CHOOSE -> overrideChoice ?: step.choices.firstOrNull()
+            StepMode.PASTE -> overrideOutput.ifBlank { null }
+            StepMode.APPROVE -> overrideOutput.ifBlank { null }
+        }
+        val ready = overrideReason.isNotBlank() && (step.mode != StepMode.PASTE || (overrideOutput.isNotBlank() && accountingReady)) && (step.mode != StepMode.CHOOSE || chosen != null)
+        AlertDialog(
+            onDismissRequest = { overriding = false },
+            title = { Text("Override ${step.coord}?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(InstrumentSpacing.sm)) {
+                    Text("Records an explicit Chi override with your reason in the chained run log.")
+                    Field("Override reason", overrideReason, { overrideReason = it }, lines = 2)
+                    if (step.mode == StepMode.PASTE) {
+                        Field("Override output", overrideOutput, { overrideOutput = it }, lines = 2)
+                    }
+                    if (step.mode == StepMode.CHOOSE && step.choices.isNotEmpty()) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(InstrumentSpacing.xs), verticalArrangement = Arrangement.spacedBy(InstrumentSpacing.xs)) {
+                            step.choices.forEach { c ->
+                                PillButton(pathLabel(c), { overrideChoice = c }, filled = chosen == c, style = if (chosen == c) ControlStyle.FILLED else ControlStyle.OUTLINED)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = ready,
+                    onClick = {
+                        val r = overrideReason.trim()
+                        overriding = false
+                        val attribution = if (step.mode == StepMode.PASTE && entry.drafted) "Gemma/${entry.draftBackend ?: "on-device"}" else null
+                        actions.change { it.decide(step, BoardAction.OVERRIDE, output = chosen, reason = r, tokens = tokensValue, costUsd = costValue, private = answerPrivate, attribution = attribution) }
+                    },
+                ) { Text("Override") }
+            },
+            dismissButton = { TextButton(onClick = { overriding = false }) { Text("Cancel") } },
+        )
+    }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-        Eyebrow(if (step == null) "Run paused" else "Your turn: ${step.coord}")
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(InstrumentSpacing.xs)) {
+            if (step != null) LedDot(if (aero) AeroPalette.aqua else runnerAccent())
+            Eyebrow(if (step == null) "Run paused" else "Chi lead · ${step.coord}")
+        }
         PillButton("Stop", { failing = false; asking = true }, style = ControlStyle.OUTLINED)
     }
     if (step == null) {
@@ -318,13 +535,18 @@ private fun StepPanel(state: DeskState, actions: RunnerActions, entry: StepEntry
         PillButton("Continue", { actions.change { it.carryOn() } }, Modifier.fillMaxWidth(), filled = true)
         return@Panel
     }
-    // Keyed by the log's length, so text written for one step never carries into the next.
-    LaunchedEffect(step.seen) { entry.open(step.seen) }
-    val text = if (entry.seen == step.seen) entry.text else ""
-    Text(step.name, style = MaterialTheme.typography.titleMedium, color = cs.onSurface)
+    // Keyed by run head, node id, and log length so text and advisories never leak across steps or runs.
+    LaunchedEffect(key) { entry.open(step.seen, step.private); advocate.open(key, step.seen) }
+    Text(BoardAdvocate.shortTileLabel(step.name), style = MaterialTheme.typography.titleMedium, color = cs.onSurface)
+    if (step.name != BoardAdvocate.shortTileLabel(step.name)) Quiet(step.name)
     Spacer(Modifier.height(InstrumentSpacing.xs))
     Quiet(if (step.canDraft) step.ask.replace("then paste its result.", "then paste its result, or let Gemma draft it.") else step.ask)
     if (step.private) Quiet("Private: keep this on the phone.", runnerAccent())
+    val activeAdvisory = if (advocate.key == key && advocate.advisory != null) advocate.advisory else state.advisory
+    if (activeAdvisory != null) {
+        Spacer(Modifier.height(InstrumentSpacing.sm))
+        AdvocateCard(step, key, activeAdvisory, advocate, actions)
+    }
     if (step.material.isNotBlank()) {
         Spacer(Modifier.height(InstrumentSpacing.sm))
         Text(step.material, style = MaterialTheme.typography.bodyMedium, color = cs.onSurface, maxLines = 4, overflow = TextOverflow.Ellipsis)
@@ -334,18 +556,100 @@ private fun StepPanel(state: DeskState, actions: RunnerActions, entry: StepEntry
         Spacer(Modifier.height(InstrumentSpacing.sm))
         Field(if (step.mode == StepMode.PASTE) "Result" else "Your answer (optional)", text, { if (!entry.drafting) { entry.text = it; if (it.isEmpty()) entry.drafted = false } }, lines = 2)
     }
+    if (step.mode == StepMode.PASTE) {
+        Spacer(Modifier.height(InstrumentSpacing.sm))
+        Field("Tokens used (required)", tokensText, { if (!entry.drafting) entry.tokensText = it })
+        Spacer(Modifier.height(InstrumentSpacing.xs))
+        Field("Cost USD (required)", costText, { if (!entry.drafting) entry.costText = it })
+    }
+    if (step.mode == StepMode.PASTE || step.canEdit) {
+        Spacer(Modifier.height(InstrumentSpacing.xs))
+        Row(
+            Modifier.fillMaxWidth().toggleable(value = answerPrivate, role = Role.Checkbox) { entry.answerPrivate = it },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(InstrumentSpacing.xs),
+        ) {
+            Checkbox(checked = answerPrivate, onCheckedChange = null)
+            Text("Private answer: keep it on the phone", style = MaterialTheme.typography.bodyMedium, color = cs.onSurface)
+        }
+    }
     if (step.canDraft) DraftRow(step, text, entry, actions)
     Spacer(Modifier.height(InstrumentSpacing.md))
     FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(InstrumentSpacing.sm), verticalArrangement = Arrangement.spacedBy(InstrumentSpacing.xs)) {
         when (step.mode) {
-            StepMode.CHOOSE -> step.choices.forEach { c -> PillButton(pathLabel(c), { actions.change { it.answer(step, true, c) } }, filled = true) }
-            StepMode.PASTE -> PillButton("Save result", { actions.change { it.answer(step, true, text) } }, filled = true, enabled = text.isNotBlank() && !entry.drafting)
-            StepMode.APPROVE -> PillButton("Approve", { actions.change { it.answer(step, true, text.ifBlank { null }) } }, filled = true)
+            StepMode.CHOOSE -> step.choices.forEach { c ->
+                PillButton("Advance · ${pathLabel(c)}", { actions.change { it.decide(step, BoardAction.ADVANCE, output = c) } }, filled = true)
+            }
+            StepMode.PASTE -> PillButton("Accept result", {
+                val attribution = if (entry.drafted) "Gemma/${entry.draftBackend ?: "on-device"}" else null
+                actions.change { it.decide(step, BoardAction.ACCEPT, output = text, tokens = tokensValue, costUsd = costValue, private = answerPrivate, attribution = attribution) }
+            }, filled = true, enabled = text.isNotBlank() && !entry.drafting && accountingReady)
+            StepMode.APPROVE -> PillButton("Accept", { actions.change { it.decide(step, BoardAction.ACCEPT, output = text.ifBlank { null }, private = answerPrivate) } }, filled = true)
         }
-        PillButton(if (step.mode == StepMode.APPROVE) "Reject" else "Failed", { failing = true; asking = true }, style = ControlStyle.OUTLINED)
+        PillButton("Reject", { failing = true; asking = true }, style = ControlStyle.OUTLINED)
+        PillButton("Override", { overrideReason = ""; overrideOutput = text; overriding = true }, style = ControlStyle.OUTLINED)
     }
     Spacer(Modifier.height(InstrumentSpacing.xs))
-    Quiet(if (step.mode == StepMode.APPROVE) "Reject ends the run." else "Failed ends the run.")
+    Quiet("Chi owns every transition · epoch ${step.seen} · chained receipt logged.")
+}
+
+@Composable
+private fun AdvocateCard(step: PendingStep, key: String, advisory: BoardAdvisory, advocate: AdvocateEntry, actions: RunnerActions) {
+    val aero = isAero()
+    val verdictColor = when (advisory.verdict) {
+        Verdict.ALLOW -> if (aero) AeroPalette.emerald else SignalKind.LOCAL.ink()
+        Verdict.ASK -> if (aero) AeroPalette.aqua else runnerAccent()
+        Verdict.REFUSE -> if (aero) AeroPalette.rose else SignalKind.FAULT.ink()
+    }
+    val shape = if (aero) AeroTileShape else MaterialTheme.shapes.small
+    val containerModifier = if (aero) {
+        Modifier.fillMaxWidth().aeroPanel(shape)
+    } else {
+        Modifier.fillMaxWidth().clip(shape).background(wellColor().copy(alpha = 0.72f)).border(InstrumentSize.hairline, verdictColor.copy(alpha = 0.6f), shape)
+    }
+    Column(containerModifier.padding(InstrumentSpacing.sm), verticalArrangement = Arrangement.spacedBy(InstrumentSpacing.xs)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(InstrumentSpacing.xs)) {
+                LedDot(verdictColor)
+                Text("Gemma advocate · read-only", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = verdictColor)
+            }
+            Text(
+                advisory.verdict.name,
+                style = MaterialTheme.typography.labelSmall,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Bold,
+                color = verdictColor,
+                modifier = Modifier.clip(if (aero) AeroChipShape else MaterialTheme.shapes.extraSmall)
+                    .border(InstrumentSize.hairline, verdictColor, if (aero) AeroChipShape else MaterialTheme.shapes.extraSmall)
+                    .padding(horizontal = InstrumentSpacing.xs, vertical = InstrumentSpacing.xxs),
+            )
+        }
+        Text(advisory.rationale, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface)
+        if (advisory.risks.isNotEmpty()) {
+            advisory.risks.take(3).forEach { r ->
+                Text("! $r", style = MaterialTheme.typography.labelSmall, color = if (aero) AeroPalette.rose else SignalKind.FAULT.ink())
+            }
+        }
+        if (advisory.options.isNotEmpty()) {
+            advisory.options.take(3).forEach { opt ->
+                Text("• $opt", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Quiet("Advisory only · zero auto-mutation")
+            if (advocate.running) {
+                PillButton("Stop advocate", { advocate.stop() }, style = ControlStyle.OUTLINED)
+            } else {
+                PillButton("Ask advocate", { actions.advise(step, key, advisory) }, style = ControlStyle.OUTLINED)
+            }
+        }
+        advocate.note?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = runnerAccent()) }
+    }
+}
+
+@Composable
+private fun LedDot(color: Color) {
+    Box(Modifier.size(InstrumentSpacing.sm).clip(CircleShape).background(color))
 }
 
 /** Gemma's draft fills the field above and waits there. It never replaces words already in the field. */
@@ -358,7 +662,7 @@ private fun DraftRow(step: PendingStep, text: String, entry: StepEntry, actions:
             PillButton("Stop draft", { entry.stop() }, style = ControlStyle.OUTLINED)
         }
         text.isBlank() -> PillButton("Draft with Gemma", { actions.draft(step) })
-        entry.drafted -> Quiet("Gemma's draft, written on this phone. Check it before you save." + if (StepDraft.isCut(step)) " It read only the first part of the material." else "", runnerAccent())
+        entry.drafted -> Quiet("Gemma's draft, written on this phone. Check it before you save." + (entry.draftBackend?.let { " Backend: $it." } ?: "") + if (StepDraft.isCut(step)) " It read only the first part of the material." else "", runnerAccent())
     }
     entry.note?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = SignalKind.FAULT.ink()) }
 }
@@ -400,17 +704,21 @@ private fun TileMark.glyph(): String = when (this) {
 }
 
 @Composable
-private fun TileMark.ink(): Color = when (this) {
-    TileMark.DONE -> SignalKind.LOCAL.ink()
-    TileMark.YOU, TileMark.WAIT -> runnerAccent()
-    TileMark.GATE -> SignalKind.REMOTE.ink()
-    TileMark.TRAP -> SignalKind.FAULT.ink()
-    TileMark.FOG, TileMark.SKIPPED -> MaterialTheme.colorScheme.onSurfaceVariant
+private fun TileMark.ink(): Color {
+    val aero = isAero()
+    return when (this) {
+        TileMark.DONE -> if (aero) AeroPalette.emerald else SignalKind.LOCAL.ink()
+        TileMark.YOU -> if (aero) AeroPalette.aqua else runnerAccent()
+        TileMark.WAIT -> if (aero) AeroPalette.aquaLight else runnerAccent()
+        TileMark.GATE -> if (aero) AeroPalette.violet else SignalKind.REMOTE.ink()
+        TileMark.TRAP -> if (aero) AeroPalette.rose else SignalKind.FAULT.ink()
+        TileMark.FOG, TileMark.SKIPPED -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Board(view: RunnerView.Ready, onTile: (String) -> Unit) {
+private fun Board(view: RunnerView.Ready, receipts: List<BoardReceipt>, onTile: (String) -> Unit) {
     val board = view.board
     Text(view.title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
     Quiet("${board.settled} of ${board.tiles.size} steps settled")
@@ -435,7 +743,7 @@ private fun Board(view: RunnerView.Ready, onTile: (String) -> Unit) {
             TileMark.entries.forEach { Text("${it.glyph()} ${it.word}", style = MaterialTheme.typography.labelMedium, color = it.ink()) }
         }
         Spacer(Modifier.height(InstrumentSpacing.md))
-        Quiet("Log: ${view.records} records, chain checked, head ${view.headHash.take(12)}")
+        Quiet("Log: ${view.records} records (${receipts.size} Chi receipts), chain verified, head ${view.headHash.take(12)}")
     }
 }
 
@@ -496,25 +804,140 @@ internal fun tracePath(from: Rect, to: Rect, half: Float): Path = Path().apply {
 
 @Composable
 private fun Tile(tile: BoardTile, modifier: Modifier, onClick: () -> Unit) {
+    val aero = isAero()
     val ink = tile.mark.ink()
-    val shape = MaterialTheme.shapes.small
+    val shape = if (aero) AeroTileShape else MaterialTheme.shapes.small
     val strong = tile.mark == TileMark.YOU || tile.mark == TileMark.TRAP
-    Column(
+    val shortLabel = BoardAdvocate.shortTileLabel(tile.name)
+    val surfaceMod = if (aero) {
+        modifier
+            .heightIn(min = InstrumentSize.listItemMin)
+            .aeroChrome(shape = shape, selected = tile.mark == TileMark.YOU, border = if (strong) ink else AeroPalette.borderMetal)
+    } else {
         modifier
             .heightIn(min = InstrumentSize.listItemMin)
             .clip(shape)
-            .background(panelColor())
+            .background(panelColor().copy(alpha = 0.88f))
             .border(if (strong) InstrumentSize.stroke else InstrumentSize.hairline, ink, shape)
-            .clickable(role = Role.Button, onClickLabel = "Open this quest", onClick = onClick)
+    }
+    Column(
+        surfaceMod
+            .clickable(role = Role.Button, onClickLabel = "Inspect tile details", onClick = onClick)
             .padding(InstrumentSpacing.sm)
             .clearAndSetSemantics { contentDescription = "${tile.coord}, ${tile.name}, ${tile.mark.word}" },
         verticalArrangement = Arrangement.spacedBy(InstrumentSpacing.xs),
     ) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(tile.coord, style = MaterialTheme.typography.labelMedium, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = ink)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(InstrumentSpacing.xxs)) {
+                LedDot(ink)
+                Text(tile.coord, style = MaterialTheme.typography.labelMedium, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = ink)
+            }
             Text(tile.mark.glyph(), style = MaterialTheme.typography.labelMedium, color = ink)
         }
-        Text(tile.name, style = MaterialTheme.typography.labelMedium.copy(hyphens = Hyphens.Auto), color = MaterialTheme.colorScheme.onSurface, maxLines = 3, overflow = TextOverflow.Ellipsis)
+        Text(
+            shortLabel,
+            style = MaterialTheme.typography.labelMedium.copy(hyphens = Hyphens.Auto),
+            fontWeight = if (strong) FontWeight.Bold else FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun BoardTileSheet(
+    quest: QuestView,
+    view: RunnerView.Ready,
+    advisory: BoardAdvisory?,
+    receipts: List<BoardReceipt>,
+    onOpenQuest: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val aero = isAero()
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        shape = if (aero) AeroPanelShape else MaterialTheme.shapes.large,
+        containerColor = if (aero) AeroPalette.deepGunmetal.copy(alpha = 0.96f) else MaterialTheme.colorScheme.surface,
+    ) {
+        Column(
+            Modifier.fillMaxWidth().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = InstrumentSpacing.lg, vertical = InstrumentSpacing.md),
+            verticalArrangement = Arrangement.spacedBy(InstrumentSpacing.md),
+        ) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(InstrumentSpacing.xs)) {
+                    LedDot(quest.tile.mark.ink())
+                    Eyebrow("${quest.tile.coord} · ${quest.kind}")
+                }
+                Text("${quest.tile.mark.glyph()} ${quest.tile.mark.word}", style = MaterialTheme.typography.labelLarge, color = quest.tile.mark.ink())
+            }
+            Text(quest.tile.name, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+            Quiet(listOfNotNull(quest.seat?.let { "Seat: $it" }, if (quest.private) "Private · on-device only" else null).joinToString(" · ").ifEmpty { "No seat assigned" })
+
+            if (advisory != null) {
+                Column(
+                    Modifier.fillMaxWidth().clip(if (aero) AeroTileShape else MaterialTheme.shapes.small)
+                        .background(wellColor().copy(alpha = 0.8f))
+                        .border(InstrumentSize.hairline, quest.tile.mark.ink().copy(alpha = 0.5f), if (aero) AeroTileShape else MaterialTheme.shapes.small)
+                        .padding(InstrumentSpacing.sm),
+                    verticalArrangement = Arrangement.spacedBy(InstrumentSpacing.xs),
+                ) {
+                    Eyebrow("Advocate rationale (${advisory.verdict.name})")
+                    Text(advisory.rationale, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface)
+                    advisory.risks.take(3).forEach { r ->
+                        Text("! $r", style = MaterialTheme.typography.labelSmall, color = if (aero) AeroPalette.rose else SignalKind.FAULT.ink())
+                    }
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(InstrumentSpacing.xs)) {
+                Eyebrow("Edge flow & diff")
+                if (quest.edges.isEmpty()) Quiet("No edges attached.")
+                quest.edges.forEach { e ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(InstrumentSpacing.sm)) {
+                        Text(if (e.incoming) "IN" else "OUT", Modifier.width(InstrumentSpacing.xxxl), style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("${e.coord} ${BoardAdvocate.shortTileLabel(e.name)}", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface)
+                        Text(e.trace.word, style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace, color = if (e.trace == TraceWord.LIVE) TileMark.DONE.ink() else MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(InstrumentSpacing.xs)) {
+                Eyebrow("Lineage & receipts")
+                Quiet("Run head ${view.headHash.take(12)} · ${view.records} chained records")
+                if (receipts.isEmpty()) {
+                    Quiet("No explicit Chi board receipt logged for this node yet.")
+                } else {
+                    receipts.forEach { r ->
+                        Column(
+                            Modifier.fillMaxWidth().clip(if (aero) AeroChipShape else MaterialTheme.shapes.extraSmall)
+                                .background(wellColor().copy(alpha = 0.7f))
+                                .padding(InstrumentSpacing.xs),
+                            verticalArrangement = Arrangement.spacedBy(InstrumentSpacing.xxs),
+                        ) {
+                            Text(
+                                "${r.action.label} by ${r.authority} · seq ${r.seq} · epoch ${r.epoch}",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = FontFamily.Monospace,
+                                color = if (aero) AeroPalette.aquaLight else runnerAccent(),
+                            )
+                            Text("ts=${r.timestampMs} · head=${r.headHash.take(12)}", style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            r.reason?.let { Text("Reason: $it", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurface) }
+                        }
+                    }
+                }
+            }
+
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(InstrumentSpacing.sm)) {
+                PillButton("Open in Quests", onOpenQuest, Modifier.weight(1f), filled = true)
+                PillButton("Close", onDismiss, style = ControlStyle.OUTLINED)
+            }
+            Spacer(Modifier.height(InstrumentSpacing.md))
+        }
     }
 }
 

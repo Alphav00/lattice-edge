@@ -33,7 +33,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import dev.lattice.edge.ui.theme.rememberPowerSaveMode
+import dev.lattice.edge.ui.theme.rememberThermalPolicy
 import dev.lattice.edge.avatar.AvatarPose
+import dev.lattice.edge.avatar.physics.FramePacer
 import dev.lattice.edge.avatar.physics.TesseractAttractor
 import dev.lattice.edge.avatar.physics.TesseractAvatarState
 import dev.lattice.edge.ui.components.rememberReducedMotion
@@ -101,22 +103,32 @@ internal fun TesseractHexCoreAvatar(
     // infinite transition read in composition, which recomposed this avatar every frame and kept running
     // while the avatar was paused. Read only in the draw phase below.
     val wave = remember { floatArrayOf(0f) }
+    val pacer = remember { FramePacer() }
     val powerSave = rememberPowerSaveMode()
-    LaunchedEffect(reduced, resumed, powerSave) {
+    val thermal = rememberThermalPolicy()
+    val isActiveBurst = pose != AvatarPose.IDLE && pose != AvatarPose.STANDBY && pose != AvatarPose.ERROR
+    val targetHz = TesseractAttractor.targetHzFor(isActiveBurst, thermal.ambientTargetHz, thermal.activeTargetHz)
+    val shouldPause = reduced || !resumed || powerSave || (thermal.pauseAmbientAnimations && !isActiveBurst) || targetHz <= 0
+    LaunchedEffect(shouldPause, targetHz, isActiveBurst) {
         state.reducedMotion = reduced
-        state.paused = !resumed || powerSave
-        if (reduced || !resumed || powerSave) return@LaunchedEffect
+        state.paused = shouldPause
+        pacer.reset()
+        if (shouldPause) return@LaunchedEffect
 
         // The first frame only sets the clock. A long pause never replays: the effect restarts
         // with a fresh clock when the avatar comes back.
         var last = withFrameNanos { it }
+        val pace = if (isActiveBurst) 1.0 else TesseractAttractor.IDLE_PACE
         while (isActive) {
             withFrameNanos { now ->
-                val dt = ((now - last) / 1_000_000_000.0).coerceIn(0.001, 0.05)
+                val rawDt = ((now - last) / 1_000_000_000.0).coerceIn(0.001, 0.05)
                 last = now
-                state.advance(dt)
-                wave[0] = ((wave[0] + dt * WAVE_RAD_PER_S) % TWO_PI).toFloat()
-                tick++
+                val dt = pacer.shouldStep(rawDt, targetHz)
+                if (dt > 0.0) {
+                    state.advance(dt, pace)
+                    wave[0] = ((wave[0] + dt * WAVE_RAD_PER_S) % TWO_PI).toFloat()
+                    tick++
+                }
             }
         }
     }

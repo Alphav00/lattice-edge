@@ -1,5 +1,7 @@
 package dev.lattice.edge.ui
 
+import dev.lattice.edge.runner.BoardAction
+import dev.lattice.edge.runner.BoardAdvocate
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -17,5 +19,10 @@ class RunnerAssertionsTest {
 
     @Test fun path_labels_are_words() {
         assertEquals("Out of budget", pathLabel("out_of_budget")); assertEquals("Audit pass", pathLabel("AUDIT_PASS"))
+    }
+
+    @Test fun board_short_labels_and_actions_are_concise() {
+        assertEquals("Review pull request checks", BoardAdvocate.shortTileLabel("review_pull_request_checks_and_merge"))
+        assertEquals(listOf("Accept", "Reject", "Advance", "Override"), BoardAction.entries.map { it.label })
     }
 }

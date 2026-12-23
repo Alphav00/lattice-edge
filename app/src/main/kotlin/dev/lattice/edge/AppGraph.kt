@@ -72,6 +72,7 @@ import dev.lattice.edge.tts.AUDIO_BUSY
 import dev.lattice.edge.tts.PlaybackState
 import dev.lattice.edge.tts.SpeechController
 import dev.lattice.edge.tts.TtsProvider
+import dev.lattice.edge.ui.theme.ThermalMonitor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -172,6 +173,9 @@ class AppGraph(val app: Application) {
         return webFetch.search(s.searxngUrl, query, headers)
     }
 
+    /** App-level OS thermal listener; exposes read-only ThermalPolicy for inference & UI throttling. */
+    val thermalMonitor = ThermalMonitor(app).also { it.start() }
+
     /** The user's MCP servers (Settings > Connections); local tools stay on the phone. */
     val mcpRegistry = McpRegistry(
         settings = settings,
@@ -267,6 +271,10 @@ class AppGraph(val app: Application) {
 
     /** Why the [id] engine's model must not start loading now ([MemoryAdmission], #145), or null to load. */
     private suspend fun heavyAdmission(id: EngineId): String? {
+        thermalMonitor.policy.value.inferenceBlockReason()?.let { reason ->
+            debugLog.add("thermal", id.name, detail = reason)
+            return reason
+        }
         val (file, ctxTokens) = heavyModel(id) ?: return null
         val am = app.getSystemService(ActivityManager::class.java) ?: return null
         val mi = ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
@@ -516,7 +524,8 @@ class AppGraph(val app: Application) {
         appScope.launch {
             guardedLoop("idle unload", report = { debugLog.add("memory", detail = it) }) {
                 kotlinx.coroutines.delay(EngineCoordinator.IDLE_CHECK_MS)
-                coordinator.releaseIdle(EngineCoordinator.IDLE_UNLOAD_MS)
+                val scale = thermalMonitor.policy.value.idleUnloadWindowScale
+                coordinator.releaseIdle((EngineCoordinator.IDLE_UNLOAD_MS * scale).toLong())
             }
         }
         // A binder call and a prefs read: off the main thread (hardening H2). The events keep their own times.
