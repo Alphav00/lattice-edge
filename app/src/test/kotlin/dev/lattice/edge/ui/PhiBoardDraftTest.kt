@@ -133,7 +133,7 @@ class PhiBoardDraftTest {
         }
     }
 
-    private fun log(store: MemoryCheckpointStore, scope: kotlinx.coroutines.test.TestScope) =
+    private fun log(store: dev.lattice.edge.runner.CheckpointStore, scope: kotlinx.coroutines.test.TestScope) =
         PhiBoardLog(store, StandardTestDispatcher(scope.testScheduler))
 
     @Test fun a_draft_lands_on_the_tile_it_was_asked_for() = runTest {
@@ -155,7 +155,9 @@ class PhiBoardDraftTest {
         controller.draft("C2", "Audit", "wait", "WAIT", "a <b> note")
         advanceUntilIdle()
         val preview = phiHandoffPreview("C2", "Audit", "wait", "WAIT", "a <b> note", null)
-        assertEquals(engine.lastHistory.single { it.role == Role.USER }.content, preview.payload)
+        val sys = engine.lastHistory.single { it.role == Role.SYSTEM }.content
+        val usr = engine.lastHistory.single { it.role == Role.USER }.content
+        assertEquals("SYSTEM:\n$sys\n\nUSER:\n$usr", preview.payload)
     }
 
     @Test fun a_timeout_says_so_and_only_the_reset_button_frees_the_model() = runTest {
@@ -222,5 +224,37 @@ class PhiBoardDraftTest {
         assertTrue(u.contains("[id]"))
         assertTrue(u.contains("\nkeep this line"))
     }
-}
 
+    @Test fun a_log_write_failure_is_contained_without_crashing_or_double_logging() = runTest {
+        val base = MemoryCheckpointStore()
+        val failing = object : dev.lattice.edge.runner.CheckpointStore by base {
+            override fun append(record: LogRecord) {
+                throw IllegalStateException("disk full")
+            }
+        }
+        val controller = PhiBoardDraftController(FakeEngine("{\"note\": \"Ship it\"}"), log(failing, this), this)
+        controller.draft("A2", "Spec", "v1.3.1", "DONE", "")
+        advanceUntilIdle()
+        assertNull(controller.inFlightTileId)
+        assertEquals(setOf("A2"), controller.pending.keys.toSet())
+        assertTrue(controller.message?.startsWith("Log write failed:") == true)
+    }
+
+    @Test fun clear_shadow_drops_only_that_tiles_score() = runTest {
+        val engine = FakeEngine("{\"note\": \"Ship it\"}")
+        val embedder = object : ShadowEmbedder {
+            override suspend fun signature(): String? = "fake-embedder"
+            override suspend fun embed(text: String): FloatArray = FloatArray(PhiShadowContract.DIM) { if (it == 0) 1f else 0f }
+        }
+        val scorer = ShadowScorer(embedder, StandardTestDispatcher(testScheduler))
+        val controller = PhiBoardDraftController(engine, log(MemoryCheckpointStore(), this), this, shadow = scorer)
+        controller.draft("A2", "Spec", "sub", "WAIT", "note a")
+        advanceUntilIdle()
+        controller.draft("B2", "Core", "sub", "WAIT", "note b")
+        advanceUntilIdle()
+        assertTrue("A2" in controller.shadowScores && "B2" in controller.shadowScores)
+        controller.clearShadow("A2")
+        assertFalse("A2" in controller.shadowScores)
+        assertTrue("B2" in controller.shadowScores)
+    }
+}

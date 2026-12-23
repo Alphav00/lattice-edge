@@ -192,12 +192,12 @@ internal fun PhiBoard(controller: PhiBoardDraftController? = null, onResetModel:
                         val on = s == curState
                         Box(
                             Modifier.heightIn(min = PhiSize.rowMin).background(if (on) s.line else WellBg, RoundedCornerShape(PhiSize.cornerTile)).border(InstrumentSize.hairline, s.line, RoundedCornerShape(PhiSize.cornerTile))
-                                .clickable { states[sel] = s; store.setState(sel, s) }.padding(horizontal = InstrumentSpacing.md),
+                                .clickable { states[sel] = s; store.setState(sel, s); controller?.clearShadow(sel) }.padding(horizontal = InstrumentSpacing.md),
                             contentAlignment = Alignment.Center,
                         ) { Text(s.label, color = if (on) Void else Cream, fontSize = 12.sp, fontWeight = FontWeight.Bold) }
                     }
                 }
-                OutlinedTextField(note, { note = it; store.setNote(sel, it) }, Modifier.fillMaxWidth(), label = { Text("Note for ${cur.id}") }, minLines = 2)
+                OutlinedTextField(note, { note = it; store.setNote(sel, it); controller?.clearShadow(sel) }, Modifier.fillMaxWidth(), label = { Text("Note for ${cur.id}") }, minLines = 2)
                 if (controller != null) {
                     val busy = controller.inFlightTileId != null
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(PhiSpacing.grid), verticalArrangement = Arrangement.spacedBy(PhiSpacing.grid)) {
@@ -207,8 +207,8 @@ internal fun PhiBoard(controller: PhiBoardDraftController? = null, onResetModel:
                     }
                     if (busy) Text("VAL is drafting tile ${controller.inFlightTileId}; the draft lands on that tile, not on this one.", color = Cyan, fontSize = 11.sp)
                     controller.message?.let { Text(it, color = Gold, fontSize = 11.sp) }
-                    PhiHandoffInspector(phiHandoffPreview(sel, cur.title, cur.sub, curState.name, note, controller.shadowScores[sel]))
                 }
+                PhiHandoffInspector(phiHandoffPreview(sel, cur.title, cur.sub, curState.name, note, controller?.shadowScores?.get(sel)))
                 Text("A tile only counts as Done after your Pixel run.", color = Muted, fontSize = 11.sp)
             }
         }

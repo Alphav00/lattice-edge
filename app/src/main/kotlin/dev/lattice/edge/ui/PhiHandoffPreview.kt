@@ -29,13 +29,14 @@ internal fun phiHandoffPreview(
             "${score.latencyMs} ms",
         ).joinToString(" · ")
     }
-    val payload = PhiTileDraftPrompt.user(
+    val user = PhiTileDraftPrompt.user(
         tileId = tileId,
         title = redactPreservingLines(title),
         sub = redactPreservingLines(sub),
         state = state,
         note = redactPreservingLines(note),
     )
+    val payload = "SYSTEM:\n${PhiTileDraftPrompt.SYSTEM}\n\nUSER:\n$user"
     return PhiHandoffPreview(payload, shadow)
 }
 
