@@ -9,7 +9,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.ui.unit.dp
+import dev.lattice.edge.ui.theme.InstrumentSpacing
 
 /** Shows the first-run model setup walkthrough only when no local model is installed and not dismissed. */
 internal fun shouldShowModelSetupDialog(hasModel: Boolean, dismissed: Boolean): Boolean =
@@ -42,7 +42,7 @@ internal fun ModelSetupDialog(
         onDismissRequest = onDismiss,
         title = { Text("Set up your on-device model") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(InstrumentSpacing.sm)) {
                 Text(
                     "Lattice Edge runs AI models directly on your phone, so you need to download a model file before chatting.",
                     style = MaterialTheme.typography.bodyMedium,
