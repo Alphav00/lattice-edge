@@ -1,5 +1,6 @@
 package dev.lattice.edge.ime
 
+import dev.lattice.edge.engine.GenerationOptions
 import dev.lattice.edge.model.ChatMsg
 import dev.lattice.edge.model.ModelChoice
 import dev.lattice.edge.model.Role
@@ -27,6 +28,10 @@ object ImeRouterPolicy {
         maxTokens: Int? = null,
         /** The engine the keyboard's own settings ask for; Auto keeps the on-device chain. Nano is never offered. */
         choice: ModelChoice = ModelChoice.Auto,
+        /** Off by default: thinking spends the short rewrite cap on reasoning first (Chi 2026-12-19, Tone). */
+        thinking: Boolean = false,
+        /** Keyboard's own sampling options; null keeps the open chat's settings (useOpenChatSettings = true). */
+        options: GenerationOptions? = null,
     ): RouteRequest = RouteRequest(
         history = listOf(ChatMsg(Role.SYSTEM, system), ChatMsg(Role.USER, user)),
         mode = RouteMode.LOCAL,
@@ -35,8 +40,8 @@ object ImeRouterPolicy {
         choice = choice,
         ephemeral = true,
         maxTokens = maxTokens,
-        // The rewrite cap is sized for the answer alone: thinking would use it up first (Chi 2026-12-19, Tone).
-        thinking = false,
+        thinking = thinking,
+        options = options,
     )
 
     /** Words for the Debug panel `ime_run` record. Never text, never an app name. */

@@ -58,7 +58,7 @@ object PromptBuilder {
     )
 
     /** System prompt only (no field text). */
-    fun system(spec: Spec): String {
+    fun system(spec: Spec, toneLine: String? = spec.tone.fragment): String {
         val parts = mutableListOf(HEADER)
         if (spec.savedBody != null) { parts += LENS; parts += NO_NEW_FACTS }
         spec.refine?.let { parts += it.fragment }
@@ -68,7 +68,7 @@ object PromptBuilder {
         Macro.entries.filter { it in spec.macros }.forEach { parts += it.fragment }
         spec.custom.sortedWith(compareBy({ it.gridOrder }, { it.id })).forEach { parts += it.fragment }
         spec.translateTo?.let { parts += "Translate the text into $it." }
-        spec.tone.fragment?.let { parts += it }
+        toneLine?.takeIf { it.isNotBlank() }?.let { parts += it }
         spec.length.fragment?.let { parts += it }
         if (spec.structuredJson) {
             parts += STRUCTURED_JSON_INSTRUCTION

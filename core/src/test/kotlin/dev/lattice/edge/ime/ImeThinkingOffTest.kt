@@ -51,4 +51,27 @@ class ImeThinkingOffTest {
         assertEquals(false, on.withThinking(false).thinking)
         assertEquals(true, on.withThinking(null).thinking)
     }
+
+    @Test fun router_forwards_keyboard_sampling_options_and_thinking_to_engine() = runTest {
+        val gemma = Recording(EngineId.GEMMA)
+        val opts = GenerationOptions(temperature = 0.4, topK = 32, topP = 0.85)
+        val req = ImeRouterPolicy.request("Rewrite.", "some text", maxTokens = 256, thinking = true, options = opts)
+        Router(mapOf(EngineId.GEMMA to gemma), { true }, emptyList()).run(req).toList()
+        assertEquals(true, gemma.turn!!.thinking)
+        assertEquals(opts, gemma.turn!!.options)
+    }
+
+    @Test fun keyboard_prompt_uses_custom_tone_line_when_configured() {
+        val settings = KeyboardSettings(toneLines = mapOf(Tone.FORMAL.name to "Write like a terse legal memo."))
+        val sys = KeyboardPrompt.system(PromptBuilder.Spec(tone = Tone.FORMAL), settings, context = null)
+        assertEquals(true, sys.contains("Write like a terse legal memo."))
+        assertEquals(false, sys.contains(Tone.FORMAL.fragment!!))
+    }
+
+    @Test fun keyboard_settings_options_respects_useOpenChatSettings() {
+        val own = KeyboardSettings(useOpenChatSettings = false, sampling = KeyboardSampling(temperature = 0.3, topK = 24, topP = 0.8))
+        assertEquals(GenerationOptions(temperature = 0.3, topK = 24, topP = 0.8), own.options(null))
+        val borrowed = own.copy(useOpenChatSettings = true)
+        assertNull(borrowed.options(null))
+    }
 }

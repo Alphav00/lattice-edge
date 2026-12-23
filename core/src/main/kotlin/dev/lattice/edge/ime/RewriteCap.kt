@@ -17,13 +17,17 @@ object RewriteCap {
     const val FLOOR = 128
 
     /** Token cap for a rewrite of [sourceText], clamped to [GenerationOptions.RANGES.maxTokens]. */
-    fun maxTokens(sourceText: String): Int {
+    fun maxTokens(sourceText: String, multiplier: Double = MULTIPLIER, floor: Int = FLOOR): Int {
         val est = ContextBudget.estimate(sourceText)
-        val scaled = ceil(est * MULTIPLIER).toInt()
-        return scaled.coerceAtLeast(FLOOR).coerceIn(GenerationOptions.RANGES.maxTokens)
+        val scaled = ceil(est * multiplier).toInt()
+        return scaled.coerceAtLeast(floor).coerceIn(GenerationOptions.RANGES.maxTokens)
     }
 
     /** Returns a rewrite output cap when [spec] is an in-place rewrite, or null otherwise. */
-    fun forRun(spec: PromptBuilder.Spec, sourceText: String): Int? =
-        if (PromptBuilder.isRewrite(spec)) maxTokens(sourceText) else null
+    fun forRun(
+        spec: PromptBuilder.Spec,
+        sourceText: String,
+        multiplier: Double = MULTIPLIER,
+        floor: Int = FLOOR,
+    ): Int? = if (PromptBuilder.isRewrite(spec)) maxTokens(sourceText, multiplier, floor) else null
 }

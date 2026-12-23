@@ -21,6 +21,8 @@ class ImeState {
     var macros by mutableStateOf(emptySet<Macro>())
     var customMacroIds by mutableStateOf(emptySet<String>())
     var tone by mutableStateOf(Tone.NEUTRAL)
+    /** Built-in tones minus any hidden in KeyboardSettings; falls back to all tones if all are hidden. */
+    var visibleTones by mutableStateOf<List<Tone>>(Tone.entries)
     var length by mutableStateOf(Length.SAME)
     var structuredJson by mutableStateOf(false)
     var scope by mutableStateOf(ScopePick.SENTENCE)

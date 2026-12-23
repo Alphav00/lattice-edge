@@ -26,6 +26,8 @@ data class TurnContext(
     val onRefit: (droppedMessages: Int) -> Unit = {},
     /** Thinking for this turn, over the engine's setting; null keeps the setting. */
     val thinking: Boolean? = null,
+    /** Sampling options for this turn, over the engine's provider; null keeps the chat's settings. */
+    val options: GenerationOptions? = null,
 ) {
     /** The budget is per-turn state, not turn identity; keep the pre-budget equality contract. */
     override fun equals(other: Any?): Boolean =
@@ -33,12 +35,15 @@ data class TurnContext(
             conversationId == other.conversationId &&
             trimmed == other.trimmed &&
             maxTokens == other.maxTokens &&
-            thinking == other.thinking)
+            thinking == other.thinking &&
+            options == other.options)
 
     override fun hashCode(): Int {
         var result = conversationId?.hashCode() ?: 0
         result = 31 * result + trimmed.hashCode()
         result = 31 * result + (maxTokens ?: 0)
+        result = 31 * result + (thinking?.hashCode() ?: 0)
+        result = 31 * result + (options?.hashCode() ?: 0)
         return result
     }
 }

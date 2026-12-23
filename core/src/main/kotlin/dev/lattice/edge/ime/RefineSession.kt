@@ -167,12 +167,19 @@ class RefineSession(
      * [RefineRun.copy].
      */
     fun request(run: RefineRun, text: String): RouteRequest {
-        val cap = RewriteCap.forRun(run.spec, text)
+        val cap = RewriteCap.forRun(
+            run.spec,
+            text,
+            multiplier = run.keyboard.sampling.maxOutputMultiplier,
+            floor = run.keyboard.sampling.maxOutputFloor,
+        )
         return ImeRouterPolicy.request(
             KeyboardPrompt.system(run.spec, run.keyboard, run.context),
             KeyboardPrompt.user(run.spec, text),
             maxTokens = cap,
             choice = run.keyboard.modelChoice(),
+            thinking = run.keyboard.thinking,
+            options = run.keyboard.options(null),
         )
     }
 
