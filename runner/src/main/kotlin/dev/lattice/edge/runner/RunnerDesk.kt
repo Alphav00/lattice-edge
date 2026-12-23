@@ -50,6 +50,10 @@ data class DeskState(
     val problem: String? = null,
     /** What a finished run ended with. */
     val result: RunResult? = null,
+    /** Read-only advocate advisory for [pending]. Never mutates board state. */
+    val advisory: BoardAdvisory? = null,
+    /** Verifiable lineage receipts reconstructed from `BOARD_ACTION` records in the active run log. */
+    val receipts: List<BoardReceipt> = emptyList(),
 )
 
 data class RunResult(val text: String, val private: Boolean)
@@ -64,6 +68,9 @@ class RunnerDesk(private val dir: File, private val clock: () -> Long = System::
     private val json = Json { prettyPrint = true }
     private val questFile = File(dir, "quests.json")
     private val deckFile = File(dir, "deck.json")
+    private val pendingReceiptFile = File(dir, "pending-board-receipt.json")
+    private var cachedSimSha: String? = null
+    private var cachedSimReport: SimulationReport? = null
 
     @Synchronized fun load(problem: String? = null): DeskState {
         var note = problem
@@ -73,14 +80,21 @@ class RunnerDesk(private val dir: File, private val clock: () -> Long = System::
         val state = if (open != null && view is RunnerView.Ready) Fold(open.graph).fold(open.records) else null
         val edits = orNote(emptyMap()) { readEdits() }
         val cards = (view as? RunnerView.Ready)?.deck ?: RunnerProjection.restingDeck()
+        val nextPending = if (open != null && state != null) pending(open, state, view as RunnerView.Ready) else null
+        val advisory = if (open != null && nextPending != null) {
+            BoardAdvocate.inspect(nextPending, simulateCached(open.graph))
+        } else null
+        val receipts = open?.records?.mapNotNull { BoardAdvocate.parseReceipt(it) }.orEmpty()
         return DeskState(
             view = view,
-            pending = if (open != null && state != null) pending(open, state, view as RunnerView.Ready) else null,
+            pending = nextPending,
             active = state != null && !state.absorbing,
             quests = orNote(emptyList()) { readQuests() },
             deck = cards.map { c -> edits[c.index]?.let { c.copy(name = it.name, role = it.role, strong = it.strong, weak = it.weak, edited = true) } ?: c },
             problem = note,
             result = if (open != null && state?.sigma == SpecState.Status.Done) result(open.graph, state) else null,
+            advisory = advisory,
+            receipts = receipts,
         )
     }
 
@@ -114,15 +128,138 @@ class RunnerDesk(private val dir: File, private val clock: () -> Long = System::
         problemOf(runner(open).resume(open.thread, Answer(step.nodeId, approve, output?.trim()?.ifEmpty { null })))
     }
 
+    /**
+     * Explicit user-led board transition with epoch/version guard and hash-chained lineage receipt.
+     * Stages a pending receipt sidecar before advancing the log and clears it once the informational
+     * `BOARD_ACTION` record is appended, so [carryOn] recovers any receipt interrupted mid-write.
+     */
+    @Synchronized fun decide(
+        step: PendingStep,
+        action: BoardAction,
+        output: String? = null,
+        reason: String? = null,
+        authority: String = BoardAdvocate.DEFAULT_AUTHORITY,
+    ): DeskState = guarded {
+        val open = RunnerTabSource.open(dir) ?: return@guarded RunnerTabSource.NO_RUN
+        if (open.records.size != step.seen) return@guarded "That step already moved on. Nothing was changed."
+        when (action) {
+            BoardAction.ACCEPT -> if (step.mode == StepMode.CHOOSE) return@guarded "Use Advance to pick a path on a choice step."
+            BoardAction.ADVANCE -> if (step.mode != StepMode.CHOOSE) return@guarded "Advance is only available on a choice step."
+            BoardAction.REJECT, BoardAction.OVERRIDE -> Unit
+        }
+        val approve = action != BoardAction.REJECT
+        if (action == BoardAction.OVERRIDE && reason.isNullOrBlank()) return@guarded "Write a short reason before overriding."
+        if (approve && step.mode == StepMode.PASTE && output.isNullOrBlank()) return@guarded "Paste the result first."
+        if (approve && step.choices.isNotEmpty() && output !in step.choices) return@guarded "Pick one of the paths."
+        val cleanOutput = output?.trim()?.ifEmpty { null }
+        val ts = clock()
+        val staged = PendingReceipt(
+            thread = open.thread,
+            nodeId = step.nodeId,
+            action = action,
+            epoch = step.seen,
+            timestampMs = ts,
+            graphSha256 = open.graph.canonicalSha256,
+            authority = authority,
+            reason = reason,
+        )
+        writePendingReceipt(staged)
+        val prob = try {
+            problemOf(runner(open).resume(open.thread, Answer(step.nodeId, approve, cleanOutput)))
+        } catch (e: RuntimeException) {
+            pendingReceiptFile.delete()
+            throw e
+        } catch (e: IOException) {
+            pendingReceiptFile.delete()
+            throw e
+        }
+        if (prob != null) {
+            pendingReceiptFile.delete()
+            return@guarded prob
+        }
+        appendReceipt(FileCheckpointStore(dir), staged)
+        pendingReceiptFile.delete()
+        null
+    }
+
     /** Carries on a run that was cut off between two steps, such as by the app closing. */
     @Synchronized fun carryOn(): DeskState = guarded {
         val open = RunnerTabSource.open(dir) ?: return@guarded RunnerTabSource.NO_RUN
+        recoverPendingReceipt(open)
         problemOf(runner(open).resume(open.thread))
     }
 
     @Synchronized fun stop(): DeskState = guarded {
         val open = RunnerTabSource.open(dir) ?: return@guarded RunnerTabSource.NO_RUN
         problemOf(runner(open).resume(open.thread, Answer.stop()))
+    }
+
+    private fun simulateCached(graph: RunnerGraph): SimulationReport? {
+        val sha = graph.canonicalSha256
+        if (cachedSimSha == sha) return cachedSimReport
+        val report = runCatching { Advocate.simulate(graph) }.getOrNull()
+        cachedSimSha = sha
+        cachedSimReport = report
+        return report
+    }
+
+    private data class PendingReceipt(
+        val thread: String,
+        val nodeId: String,
+        val action: BoardAction,
+        val epoch: Int,
+        val timestampMs: Long,
+        val graphSha256: String,
+        val authority: String,
+        val reason: String?,
+    )
+
+    private fun writePendingReceipt(r: PendingReceipt) {
+        val fields = buildMap<String, JsonPrimitive> {
+            put("thread", JsonPrimitive(r.thread))
+            put("nodeId", JsonPrimitive(r.nodeId))
+            put("action", JsonPrimitive(r.action.name))
+            put("epoch", JsonPrimitive(r.epoch))
+            put("timestampMs", JsonPrimitive(r.timestampMs))
+            put("graphSha256", JsonPrimitive(r.graphSha256))
+            put("authority", JsonPrimitive(r.authority))
+            if (r.reason != null) put("reason", JsonPrimitive(r.reason))
+        }
+        write(pendingReceiptFile, json.encodeToString(JsonObject.serializer(), JsonObject(fields)))
+    }
+
+    private fun readPendingReceipt(): PendingReceipt? = readJson(pendingReceiptFile, "Pending board receipt") { root ->
+        val obj = root.jsonObject
+        val actionName = obj.text("action")
+        val action = BoardAction.entries.firstOrNull { it.name == actionName } ?: throw IllegalArgumentException(actionName)
+        PendingReceipt(
+            thread = obj.text("thread"),
+            nodeId = obj.text("nodeId"),
+            action = action,
+            epoch = obj.text("epoch").toInt(),
+            timestampMs = obj.text("timestampMs").toLong(),
+            graphSha256 = obj.text("graphSha256"),
+            authority = obj.text("authority"),
+            reason = obj["reason"]?.jsonPrimitive?.contentOrNull,
+        )
+    }
+
+    private fun appendReceipt(store: FileCheckpointStore, r: PendingReceipt) {
+        val head = store.read(r.thread).lastOrNull() ?: return
+        val body = BoardAdvocate.provenanceRef(r.authority, r.action, r.epoch, r.timestampMs, r.graphSha256, r.reason)
+        val note = "${LogMeta.escape(body)}${LogMeta.SEP}${BoardAdvocate.LINEAGE_EVENT} clk=${r.timestampMs}"
+        store.append(LogRecord.make(r.thread, head.seq + 1, r.nodeId, NodeState.READY, null, note, head.hash))
+    }
+
+    private fun recoverPendingReceipt(open: OpenRun) {
+        if (!pendingReceiptFile.isFile) return
+        val staged = readPendingReceipt() ?: return
+        if (staged.thread == open.thread && open.records.size > staged.epoch) {
+            val alreadyLogged = open.records.mapNotNull { BoardAdvocate.parseReceipt(it) }
+                .any { it.nodeId == staged.nodeId && it.action == staged.action && it.epoch == staged.epoch }
+            if (!alreadyLogged) appendReceipt(FileCheckpointStore(dir), staged)
+        }
+        pendingReceiptFile.delete()
     }
 
     private fun runner(open: OpenRun) = GraphRunner(open.graph, emptyMap(), FileCheckpointStore(dir), clock = clock)
