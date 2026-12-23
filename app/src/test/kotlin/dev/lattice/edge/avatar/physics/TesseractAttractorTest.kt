@@ -91,4 +91,66 @@ class TesseractAttractorTest {
             )
         }
     }
+
+    @Test
+    fun framePacerGates120HzTicksDownToIdle24HzWithoutDroppingTime() {
+        val pacer = FramePacer()
+        val tickDt = 1.0 / 120.0
+        var steps = 0
+        var totalDt = 0.0
+        repeat(120) {
+            val dt = pacer.shouldStep(tickDt, TesseractAttractor.IDLE_TARGET_HZ)
+            if (dt > 0.0) {
+                steps++
+                totalDt += dt
+            }
+        }
+        assertEquals(24, steps)
+        assertEquals(1.0, totalDt, 1e-6)
+    }
+
+    @Test
+    fun framePacerGates120HzTicksDownToModerate20Hz() {
+        val pacer = FramePacer()
+        val tickDt = 1.0 / 120.0
+        var steps = 0
+        repeat(120) {
+            if (pacer.shouldStep(tickDt, 20) > 0.0) steps++
+        }
+        assertEquals(20, steps)
+    }
+
+    @Test
+    fun framePacerPassesActive120HzBurstThroughEveryFrame() {
+        val pacer = FramePacer()
+        val tickDt = 1.0 / 120.0
+        var steps = 0
+        repeat(60) {
+            if (pacer.shouldStep(tickDt, 120) > 0.0) steps++
+        }
+        assertEquals(60, steps)
+    }
+
+    @Test
+    fun framePacerSkipsPausedInvalidAndResetAccumulation() {
+        val pacer = FramePacer()
+        assertEquals(0.0, pacer.shouldStep(0.016, 0), 0.0)
+        assertEquals(0.0, pacer.shouldStep(0.016, -30), 0.0)
+        assertEquals(0.0, pacer.shouldStep(0.0, 24), 0.0)
+        assertEquals(0.0, pacer.shouldStep(-0.01, 24), 0.0)
+        assertEquals(0.0, pacer.shouldStep(Double.NaN, 24), 0.0)
+        assertEquals(0.0, pacer.shouldStep(0.02, 24), 0.0)
+        pacer.reset()
+        assertEquals(0.0, pacer.shouldStep(0.025, 24), 0.0)
+    }
+
+    @Test
+    fun targetHzForRespectsActiveBurstAndThermalCaps() {
+        assertEquals(24, TesseractAttractor.targetHzFor(isActiveBurst = false, ambientThermalHz = 24, activeThermalHz = 120))
+        assertEquals(20, TesseractAttractor.targetHzFor(isActiveBurst = false, ambientThermalHz = 20, activeThermalHz = 30))
+        assertEquals(0, TesseractAttractor.targetHzFor(isActiveBurst = false, ambientThermalHz = 0, activeThermalHz = 20))
+        assertEquals(120, TesseractAttractor.targetHzFor(isActiveBurst = true, ambientThermalHz = 24, activeThermalHz = 120))
+        assertEquals(30, TesseractAttractor.targetHzFor(isActiveBurst = true, ambientThermalHz = 20, activeThermalHz = 30))
+        assertEquals(0, TesseractAttractor.targetHzFor(isActiveBurst = true, ambientThermalHz = 0, activeThermalHz = 0))
+    }
 }

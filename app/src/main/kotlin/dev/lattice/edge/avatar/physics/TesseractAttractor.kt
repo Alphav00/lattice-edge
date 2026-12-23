@@ -310,6 +310,23 @@ class TesseractAttractor(
         /** Time scale for IDLE: the emblem keeps drifting, at a gentler pace. */
         const val IDLE_PACE = 0.35
 
+        /** Ambient idle render target (Hz) to avoid spinning the shader at 120Hz on Pixel 10. */
+        const val IDLE_TARGET_HZ = 24
+
+        /** Maximum accumulated dt returned per paced step so long pauses never jump. */
+        const val MAX_PACED_DT_SECONDS = 0.10
+
+        /**
+         * Resolves the effective frame rate target (Hz) for a frame loop given whether the avatar is
+         * in an active speaking/thinking burst and the current thermal policy caps.
+         * Returns `0` when the loop should hold its current frame.
+         */
+        fun targetHzFor(isActiveBurst: Boolean, ambientThermalHz: Int, activeThermalHz: Int): Int {
+            if (isActiveBurst) return activeThermalHz.coerceAtLeast(0)
+            if (ambientThermalHz <= 0) return 0
+            return minOf(IDLE_TARGET_HZ, ambientThermalHz)
+        }
+
         /** Size of the projected hypercube. The outer corners sit at about 1.12 × this. */
         const val BASE_RADIUS = 0.70
 
@@ -398,5 +415,32 @@ class TesseractAttractor(
             }
             return out
         }
+    }
+}
+
+/**
+ * Zero-allocation delta accumulator for gating Compose `withFrameNanos` loops down from 120Hz
+ * to 20-30Hz when idle or thermally throttled, while keeping active bursts responsive.
+ */
+class FramePacer {
+    private var accumulatorSeconds = 0.0
+
+    /**
+     * Records [elapsedSeconds] and returns the accumulated dt (seconds) to advance when the
+     * [targetHz] interval has elapsed, or `0.0` to skip this display frame.
+     */
+    fun shouldStep(elapsedSeconds: Double, targetHz: Int): Double {
+        if (targetHz <= 0 || !elapsedSeconds.isFinite() || elapsedSeconds <= 0.0) return 0.0
+        val interval = 1.0 / targetHz
+        accumulatorSeconds += elapsedSeconds
+        if (accumulatorSeconds + TesseractAttractor.STEP_EPSILON < interval) return 0.0
+        val consumed = accumulatorSeconds
+        accumulatorSeconds = 0.0
+        return consumed.coerceAtMost(TesseractAttractor.MAX_PACED_DT_SECONDS)
+    }
+
+    /** Clears any partial accumulated time (call when resuming from pause or changing cadence). */
+    fun reset() {
+        accumulatorSeconds = 0.0
     }
 }
