@@ -270,15 +270,15 @@ class KeyboardRunPromptTest {
     }
 
     @Test fun prompt_include_field_false_handles_placeholder_only_and_blank_lines() {
-        assertEquals(text, PromptBuilder.user(saved("{{text}}"), text, includeField = false))
-        assertEquals(text, PromptBuilder.user(saved("   {{text}}   "), text, includeField = false))
+        assertEquals("", PromptBuilder.user(saved("{{text}}"), text, includeField = false))
+        assertEquals("", PromptBuilder.user(saved("   {{text}}   "), text, includeField = false))
         assertEquals(
             "INSTRUCTION:\nFirst line.\n\nSecond line.",
             PromptBuilder.user(saved("First line.\n\n\n{{text}}\n\n\nSecond line."), text, includeField = false),
         )
     }
 
-    @Test fun prompt_include_field_false_sizes_rewrite_cap_against_sent_payload() {
+    @Test fun prompt_saved_run_rewrite_cap_is_null_even_when_include_field_false() {
         val longField = "word ".repeat(400).trim()
         val k = KeyboardSettings(
             sampling = KeyboardSampling(maxOutputMultiplier = 1.5, maxOutputFloor = 64),
