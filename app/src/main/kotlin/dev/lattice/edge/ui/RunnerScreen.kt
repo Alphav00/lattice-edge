@@ -5,7 +5,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -18,25 +17,27 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -193,25 +194,34 @@ private suspend fun draft(engine: ChatEngine, step: PendingStep, entry: StepEntr
 
 private const val DRAFT_LIMIT_MS = 180_000L
 
+internal fun stepKey(state: DeskState?, step: PendingStep?): String =
+    if (step == null) "" else "${(state?.view as? RunnerView.Ready)?.headHash.orEmpty()}:${step.nodeId}:${step.seen}"
+
 /**
  * Holds optional read-only Gemma advocate output for one waiting step.
  * Never touches [StepEntry] or [RunnerDesk], so advocate output cannot mutate board state.
  */
 internal class AdvocateEntry {
+    var key by mutableStateOf("")
     var seen by mutableIntStateOf(-1)
     var running by mutableStateOf(false)
     var advisory by mutableStateOf<BoardAdvisory?>(null)
     var note by mutableStateOf<String?>(null)
     var job: Job? = null
 
-    fun open(step: Int) { if (seen != step) { stop(); seen = step; advisory = null; note = null } }
+    fun open(stepKey: String, stepSeen: Int) {
+        if (key != stepKey) { stop(); key = stepKey; seen = stepSeen; advisory = null; note = null }
+    }
     fun stop() { job?.cancel(); job = null; running = false }
 }
 
-private suspend fun advise(engine: ChatEngine, step: PendingStep, baseline: BoardAdvisory, target: AdvocateEntry) {
-    val mine = { target.seen == step.seen }
+private suspend fun advise(engine: ChatEngine, step: PendingStep, key: String, baseline: BoardAdvisory, target: AdvocateEntry) {
+    val mine = { target.key == key }
     if (!engine.available()) {
-        if (mine()) target.note = "No local Gemma model loaded; showing deterministic baseline advocate."
+        if (mine()) {
+            target.advisory = null
+            target.note = "No local Gemma model loaded; showing deterministic baseline advocate."
+        }
         return
     }
     val raw = StringBuilder()
@@ -246,7 +256,7 @@ internal class RunnerActions(
     val change: ((RunnerDesk) -> DeskState) -> Unit,
     val copy: (String) -> Unit,
     val draft: (PendingStep) -> Unit = {},
-    val advise: (PendingStep, BoardAdvisory) -> Unit = { _, _ -> },
+    val advise: (PendingStep, String, BoardAdvisory) -> Unit = { _, _, _ -> },
 )
 
 @Composable
@@ -275,9 +285,9 @@ fun RunnerScreen(gemma: ChatEngine, onClose: () -> Unit, onResetModel: suspend (
                 job.invokeOnCompletion { scope.launch { if (entry.job === job) { entry.job = null; entry.drafting = false } } }
                 job.start()
             },
-            advise = { step, baseline ->
-                advocate.stop(); advocate.open(step.seen); advocate.running = true; advocate.note = null
-                val job = scope.launch(start = CoroutineStart.LAZY) { advise(gemma, step, baseline, advocate) }
+            advise = { step, key, baseline ->
+                advocate.open(key, step.seen); advocate.running = true; advocate.note = null
+                val job = scope.launch(start = CoroutineStart.LAZY) { advise(gemma, step, key, baseline, advocate) }
                 advocate.job = job
                 job.invokeOnCompletion { scope.launch { if (advocate.job === job) { advocate.job = null; advocate.running = false } } }
                 job.start()
@@ -331,7 +341,7 @@ internal fun RunnerContent(
                                     BoardTileSheet(
                                         quest = sheetQuest,
                                         view = v,
-                                        advisory = if (state.pending?.nodeId == sheetQuest.tile.nodeId) (advocate.advisory ?: state.advisory) else null,
+                                        advisory = if (state.pending?.nodeId == sheetQuest.tile.nodeId) (if (advocate.key == stepKey(state, state.pending)) advocate.advisory ?: state.advisory else state.advisory) else null,
                                         receipts = state.receipts.filter { it.nodeId == sheetQuest.tile.nodeId },
                                         onOpenQuest = { sheetNodeId = null; onTile(sheetQuest.tile.nodeId) },
                                         onDismiss = { sheetNodeId = null },
@@ -393,11 +403,13 @@ private fun StepPanel(state: DeskState, actions: RunnerActions, entry: StepEntry
     val step = state.pending
     val aero = isAero()
     // Every destructive or override action asks first; Chi explicitly owns every transition.
-    var asking by rememberSaveable(step?.seen) { mutableStateOf(false) }
-    var failing by rememberSaveable(step?.seen) { mutableStateOf(false) }
-    var overriding by rememberSaveable(step?.seen) { mutableStateOf(false) }
-    var overrideReason by rememberSaveable(step?.seen) { mutableStateOf("") }
-    var overrideChoice by rememberSaveable(step?.seen) { mutableStateOf<String?>(null) }
+    val key = stepKey(state, step)
+    var asking by rememberSaveable(key) { mutableStateOf(false) }
+    var failing by rememberSaveable(key) { mutableStateOf(false) }
+    var overriding by rememberSaveable(key) { mutableStateOf(false) }
+    var overrideReason by rememberSaveable(key) { mutableStateOf("") }
+    var overrideChoice by rememberSaveable(key) { mutableStateOf<String?>(null) }
+    var overrideOutput by rememberSaveable(key) { mutableStateOf("") }
     if (asking) {
         AlertDialog(
             onDismissRequest = { asking = false },
@@ -416,9 +428,12 @@ private fun StepPanel(state: DeskState, actions: RunnerActions, entry: StepEntry
         )
     }
     if (overriding && step != null) {
-        val text = if (entry.seen == step.seen) entry.text else ""
-        val chosen = if (step.mode == StepMode.CHOOSE) overrideChoice ?: step.choices.firstOrNull() else text.ifBlank { null }
-        val ready = overrideReason.isNotBlank() && (step.mode != StepMode.PASTE || text.isNotBlank()) && (step.mode != StepMode.CHOOSE || chosen != null)
+        val chosen = when (step.mode) {
+            StepMode.CHOOSE -> overrideChoice ?: step.choices.firstOrNull()
+            StepMode.PASTE -> overrideOutput.ifBlank { null }
+            StepMode.APPROVE -> overrideOutput.ifBlank { null }
+        }
+        val ready = overrideReason.isNotBlank() && (step.mode != StepMode.PASTE || overrideOutput.isNotBlank()) && (step.mode != StepMode.CHOOSE || chosen != null)
         AlertDialog(
             onDismissRequest = { overriding = false },
             title = { Text("Override ${step.coord}?") },
@@ -426,6 +441,9 @@ private fun StepPanel(state: DeskState, actions: RunnerActions, entry: StepEntry
                 Column(verticalArrangement = Arrangement.spacedBy(InstrumentSpacing.sm)) {
                     Text("Records an explicit Chi override with your reason in the chained run log.")
                     Field("Override reason", overrideReason, { overrideReason = it }, lines = 2)
+                    if (step.mode == StepMode.PASTE) {
+                        Field("Override output", overrideOutput, { overrideOutput = it }, lines = 2)
+                    }
                     if (step.mode == StepMode.CHOOSE && step.choices.isNotEmpty()) {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(InstrumentSpacing.xs), verticalArrangement = Arrangement.spacedBy(InstrumentSpacing.xs)) {
                             step.choices.forEach { c ->
@@ -461,18 +479,18 @@ private fun StepPanel(state: DeskState, actions: RunnerActions, entry: StepEntry
         PillButton("Continue", { actions.change { it.carryOn() } }, Modifier.fillMaxWidth(), filled = true)
         return@Panel
     }
-    // Keyed by the log's length, so text and advisories never leak into the next step.
-    LaunchedEffect(step.seen) { entry.open(step.seen); advocate.open(step.seen) }
+    // Keyed by run head, node id, and log length so text and advisories never leak across steps or runs.
+    LaunchedEffect(key) { entry.open(step.seen); advocate.open(key, step.seen) }
     val text = if (entry.seen == step.seen) entry.text else ""
     Text(BoardAdvocate.shortTileLabel(step.name), style = MaterialTheme.typography.titleMedium, color = cs.onSurface)
     if (step.name != BoardAdvocate.shortTileLabel(step.name)) Quiet(step.name)
     Spacer(Modifier.height(InstrumentSpacing.xs))
     Quiet(if (step.canDraft) step.ask.replace("then paste its result.", "then paste its result, or let Gemma draft it.") else step.ask)
     if (step.private) Quiet("Private: keep this on the phone.", runnerAccent())
-    val activeAdvisory = if (advocate.seen == step.seen && advocate.advisory != null) advocate.advisory else state.advisory
+    val activeAdvisory = if (advocate.key == key && advocate.advisory != null) advocate.advisory else state.advisory
     if (activeAdvisory != null) {
         Spacer(Modifier.height(InstrumentSpacing.sm))
-        AdvocateCard(step, activeAdvisory, advocate, actions)
+        AdvocateCard(step, key, activeAdvisory, advocate, actions)
     }
     if (step.material.isNotBlank()) {
         Spacer(Modifier.height(InstrumentSpacing.sm))
@@ -494,14 +512,14 @@ private fun StepPanel(state: DeskState, actions: RunnerActions, entry: StepEntry
             StepMode.APPROVE -> PillButton("Accept", { actions.change { it.decide(step, BoardAction.ACCEPT, output = text.ifBlank { null }) } }, filled = true)
         }
         PillButton("Reject", { failing = true; asking = true }, style = ControlStyle.OUTLINED)
-        PillButton("Override", { overrideReason = ""; overriding = true }, style = ControlStyle.OUTLINED)
+        PillButton("Override", { overrideReason = ""; overrideOutput = text; overriding = true }, style = ControlStyle.OUTLINED)
     }
     Spacer(Modifier.height(InstrumentSpacing.xs))
     Quiet("Chi owns every transition · epoch ${step.seen} · chained receipt logged.")
 }
 
 @Composable
-private fun AdvocateCard(step: PendingStep, advisory: BoardAdvisory, advocate: AdvocateEntry, actions: RunnerActions) {
+private fun AdvocateCard(step: PendingStep, key: String, advisory: BoardAdvisory, advocate: AdvocateEntry, actions: RunnerActions) {
     val aero = isAero()
     val verdictColor = when (advisory.verdict) {
         Verdict.ALLOW -> if (aero) AeroPalette.emerald else SignalKind.LOCAL.ink()
@@ -537,12 +555,17 @@ private fun AdvocateCard(step: PendingStep, advisory: BoardAdvisory, advocate: A
                 Text("! $r", style = MaterialTheme.typography.labelSmall, color = if (aero) AeroPalette.rose else SignalKind.FAULT.ink())
             }
         }
+        if (advisory.options.isNotEmpty()) {
+            advisory.options.take(3).forEach { opt ->
+                Text("• $opt", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Quiet("Advisory only · zero auto-mutation")
             if (advocate.running) {
-                PillButton("Stop", { advocate.stop() }, style = ControlStyle.OUTLINED)
+                PillButton("Stop advocate", { advocate.stop() }, style = ControlStyle.OUTLINED)
             } else {
-                PillButton("Ask advocate", { actions.advise(step, advisory) }, style = ControlStyle.OUTLINED)
+                PillButton("Ask advocate", { actions.advise(step, key, advisory) }, style = ControlStyle.OUTLINED)
             }
         }
         advocate.note?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = runnerAccent()) }
@@ -766,7 +789,7 @@ private fun BoardTileSheet(
         containerColor = if (aero) AeroPalette.deepGunmetal.copy(alpha = 0.96f) else MaterialTheme.colorScheme.surface,
     ) {
         Column(
-            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = InstrumentSpacing.lg, vertical = InstrumentSpacing.md),
+            Modifier.fillMaxWidth().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = InstrumentSpacing.lg, vertical = InstrumentSpacing.md),
             verticalArrangement = Arrangement.spacedBy(InstrumentSpacing.md),
         ) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -789,7 +812,7 @@ private fun BoardTileSheet(
                 ) {
                     Eyebrow("Advocate rationale (${advisory.verdict.name})")
                     Text(advisory.rationale, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface)
-                    advisory.risks.forEach { r ->
+                    advisory.risks.take(3).forEach { r ->
                         Text("! $r", style = MaterialTheme.typography.labelSmall, color = if (aero) AeroPalette.rose else SignalKind.FAULT.ink())
                     }
                 }
