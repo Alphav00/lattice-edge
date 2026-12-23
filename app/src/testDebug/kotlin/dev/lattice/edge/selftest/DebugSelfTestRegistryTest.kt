@@ -1,7 +1,9 @@
 package dev.lattice.edge.selftest
 
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -81,7 +83,8 @@ class DebugSelfTestRegistryTest {
         assertTrue(json.contains("\"fail\": 1"))
         assertTrue(json.contains("\"skip\": 1"))
         assertTrue(json.contains("\"elapsedMs\": 22"))
-        assertTrue(json.contains("\\\"quoted\\\"\\nline2"))
+        assertFalse(json.contains("kaboom"))
+        assertTrue(json.contains("IllegalStateException"))
     }
 
     @Test
@@ -103,7 +106,8 @@ class DebugSelfTestRegistryTest {
         assertEquals(DebugSelfTestStatus.PASS, results[0].status)
         assertEquals(null, results[0].snapshot)
         assertTrue(results[0].evidence.contains("base_ok"))
-        assertTrue(results[0].evidence.contains("snapshot_error=IllegalArgumentException: bad viewport"))
+        assertTrue(results[0].evidence.contains("snapshot_error=IllegalArgumentException"))
+        assertFalse(results[0].evidence.contains("bad viewport"))
     }
 
     @Test(expected = IllegalArgumentException::class)
@@ -126,5 +130,38 @@ class DebugSelfTestRegistryTest {
             .single()
         assertEquals(result.evidence, DebugSelfTestStatus.PASS, result.status)
         assertTrue(result.evidence.contains("valid_problems=0"))
+    }
+
+    @Test
+    fun runAll_timesOutHangingCase_andContinues() = runTest {
+        val registry = DebugSelfTestRegistry(perCaseTimeoutMs = 50L)
+        registry.register(
+            DebugSelfTestCase(
+                id = "a.hang",
+                prRef = "fix-453",
+                area = "timeout",
+                title = "Hangs past per-case timeout",
+                run = {
+                    delay(5_000L)
+                    DebugSelfTestOutcome(DebugSelfTestStatus.PASS, "should_not_finish")
+                },
+            ),
+        )
+        registry.register(
+            DebugSelfTestCase(
+                id = "b.after",
+                prRef = "fix-453",
+                area = "timeout",
+                title = "Runs after timeout",
+                run = { DebugSelfTestOutcome(DebugSelfTestStatus.PASS, "recovered") },
+            ),
+        )
+
+        val results = registry.runAll()
+        assertEquals(2, results.size)
+        assertEquals(DebugSelfTestStatus.FAIL, results[0].status)
+        assertTrue(results[0].evidence.contains("timeout after 50ms"))
+        assertEquals(DebugSelfTestStatus.PASS, results[1].status)
+        assertEquals("recovered", results[1].evidence)
     }
 }
