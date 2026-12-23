@@ -204,5 +204,23 @@ class PhiBoardDraftTest {
         val u = PhiTileDraftPrompt.user("A2", "Spec", "sub", "WAIT", "don't ship <this>")
         assertTrue(u.contains("note: don't ship &lt;this&gt;"))
     }
+
+    @Test fun the_tile_prompt_redacts_sensitive_tokens_before_sending() {
+        val u = PhiTileDraftPrompt.user(
+            tileId = "C2",
+            title = "Card 4111 2222 3333 4444",
+            sub = "token 987654",
+            state = "WAIT",
+            note = "ssn 123-45-6789\nverification code 123456\nkeep this line",
+        )
+        assertFalse(u.contains("4111"))
+        assertFalse(u.contains("987654"))
+        assertFalse(u.contains("123-45-6789"))
+        assertFalse(u.contains("123456"))
+        assertTrue(u.contains("[number]"))
+        assertTrue(u.contains("[code]"))
+        assertTrue(u.contains("[id]"))
+        assertTrue(u.contains("\nkeep this line"))
+    }
 }
 
