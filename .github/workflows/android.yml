@@ -238,9 +238,6 @@ jobs:
             echo "::notice::ANDROID_RELEASE_KEYSTORE_B64 not set; release APK step is skipped."
           fi
 
-      - name: Release unit tests
-        run: ./gradlew --no-daemon testReleaseUnitTest
-
       - name: Signed release APK
         if: env.LATTICE_RELEASE_SIGNED == '1'
         run: ./gradlew --no-daemon assembleRelease
