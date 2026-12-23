@@ -1,0 +1,100 @@
+1798027414418	hub_listen			off not_visible
+1798027317747	hub_listen			off not_visible
+1798027232578	engine_state	GEMMA		Ready on GPU + MTP
+1798027227155	engine_state	GEMMA		Loading gemma-4-E2B-it-abliterated.litertlm on GPU...
+1798027227146	memory	GEMMA		tight load: needs 3772 MB, 2555 MB free
+1798026995283	engine_state	GEMMA		Not loaded
+1798026994219	memory			idle: unloaded GEMMA
+1798026301829	engine_state	GEMMA		Ready on GPU + MTP
+1798026295745	engine_state	GEMMA		Loading gemma-4-E2B-it-abliterated.litertlm on GPU...
+1798026295738	memory	GEMMA		tight load: needs 3772 MB, 1664 MB free
+1798025951831	hub_listen			off not_visible
+1798025934024	hub_listen			off not_visible
+1798024834030	engine_state	GEMMA		Not loaded
+1798024833490	memory			idle: unloaded GEMMA
+1798024212749	engine_state	GEMMA		Ready on GPU + MTP
+1798024207042	engine_state	GEMMA		Loading gemma-4-E2B-it-abliterated.litertlm on GPU...
+1798024207039	memory	GEMMA		tight load: needs 3772 MB, 2536 MB free
+1798022133295	engine_state	GEMMA		Not loaded
+1798022132232	memory			idle: unloaded GEMMA
+1798021483056	engine_state	GEMMA		Ready on GPU + MTP
+1798021477192	engine_state	GEMMA		Loading gemma-4-E2B-it-abliterated.litertlm on GPU...
+1798021477182	memory	GEMMA		tight load: needs 3772 MB, 2381 MB free
+1798020092132	engine_state	GEMMA		Not loaded
+1798020090741	memory			idle: unloaded GEMMA
+1798019446416	engine_state	GEMMA		Ready on GPU + MTP
+1798019440487	engine_state	GEMMA		Loading gemma-4-E2B-it-abliterated.litertlm on GPU...
+1798019440480	memory	GEMMA		tight load: needs 3772 MB, 2309 MB free
+1798018050479	engine_state	GEMMA		Not loaded
+1798018049405	memory			idle: unloaded GEMMA
+1798017515461	background			memory chars=0 (second conversation refused: memory: a second conversation needs about 536 MB and would l)
+1798017513352	turn_stats	GEMMA	87042	eng=GEMMA in=4263 win=8192 ttft=520 first=520 total=87042 outc=3260 p.sys=38 p.hist=4208 p.user=17
+1798017513351	done	GEMMA	87042	
+1798017426829	first_token	GEMMA	520	
+1798017426312	tools	GEMMA		gemma: get_time,battery_status,set_timer,open_url,remember,recall,decide,frame,fetch_url | web_search needs an https SearXNG address (Settings > Privacy > Tools and agents)
+1798017426309	route	GEMMA		GEMMA
+1798017426272	memory			local 0 (+0 over cap), nano 0, wiki 0, lexicon 0, last reaction 0
+1798017328887	background			memory chars=0 (second conversation refused: memory: a second conversation needs about 536 MB and would l)
+1798017326808	turn_stats	GEMMA	69464	eng=GEMMA in=3361 win=8192 ttft=506 first=506 total=69464 outc=3067 p.sys=38 p.hist=3305 p.user=18
+1798017326807	done	GEMMA	69464	
+1798017257849	first_token	GEMMA	506	
+1798017257346	tools	GEMMA		gemma: get_time,battery_status,set_timer,open_url,remember,recall,decide,frame,fetch_url | web_search needs an https SearXNG address (Settings > Privacy > Tools and agents)
+1798017257343	route	GEMMA		GEMMA
+1798017257318	memory			local 0 (+0 over cap), nano 0, wiki 0, lexicon 0, last reaction 0
+1798017150676	background			memory chars=0 (second conversation refused: memory: a second conversation needs about 536 MB and would l)
+1798017148507	turn_stats	GEMMA	76976	eng=GEMMA in=2582 win=4096 load=23794 ttft=29280 first=29280 total=76976 outc=2633 p.sys=38 p.hist=2513 p.user=31
+1798017148503	done	GEMMA	76976	
+1798017100807	first_token	GEMMA	29280	
+1798017095336	engine_state	GEMMA		Ready on GPU + MTP
+1798017071541	engine_state	GEMMA		Loading gemma-4-E2B-it-abliterated.litertlm on GPU...
+1798017071537	memory	GEMMA		tight load: needs 3772 MB, 2146 MB free
+1798017071530	tools	GEMMA		gemma: get_time,battery_status,set_timer,open_url,remember,recall,decide,frame,fetch_url | web_search needs an https SearXNG address (Settings > Privacy > Tools and agents)
+1798017071527	route	GEMMA		GEMMA
+1798017071508	memory			local 0 (+0 over cap), nano 0, wiki 0, lexicon 0, last reaction 0
+1798016669330	engine_state	GEMMA		Not loaded
+1798016668230	memory			idle: unloaded GEMMA
+1798015540205	background			memory chars=0 (second conversation refused: memory: a second conversation needs about 536 MB and would l)
+1798015538086	turn_stats	GEMMA	50963	eng=GEMMA in=1767 win=8192 ttft=603 first=603 total=50963 outc=2715 p.sys=38 p.hist=1682 p.user=47
+1798015538084	done	GEMMA	50963	
+1798015487724	first_token	GEMMA	603	
+1798015487126	tools	GEMMA		gemma: get_time,battery_status,set_timer,open_url,remember,recall,decide,frame,fetch_url | web_search needs an https SearXNG address (Settings > Privacy > Tools and agents)
+1798015487121	route	GEMMA		GEMMA
+1798015487097	memory			local 0 (+0 over cap), nano 0, wiki 0, lexicon 0, last reaction 0
+1798015411885	background			memory chars=0 (second conversation refused: memory: a second conversation needs about 536 MB and would l)
+1798015409793	turn_stats	GEMMA	88097	eng=GEMMA in=308 win=4096 load=3026 ttft=6148 first=6148 total=88097 outc=4913 p.sys=38 p.user=270
+1798015409792	done	GEMMA	88097	
+1798015395536	hub_listen			off not_visible
+1798015327843	first_token	GEMMA	6148	
+1798015324736	engine_state	GEMMA		Ready on GPU + MTP
+1798015321708	engine_state	GEMMA		Loading gemma-4-E2B-it-abliterated.litertlm on GPU...
+1798015321704	memory	GEMMA		tight load: needs 3772 MB, 2361 MB free
+1798015321696	tools	GEMMA		gemma: get_time,battery_status,set_timer,open_url,remember,recall,decide,frame,fetch_url | web_search needs an https SearXNG address (Settings > Privacy > Tools and agents)
+1798015321695	route	GEMMA		GEMMA > NANO
+1798015321643	memory			local 0 (+0 over cap), nano 0, wiki 0, lexicon 0, last reaction 0
+1798015228109	engine_state	GEMMA		Not loaded
+1798015227170	memory			idle: unloaded GEMMA
+1798014600341	ime_copy			copied; result chars=400, finished=true
+1798014591881	turn_stats	GEMMA	11230	eng=GEMMA in=491 win=4096 load=3389 ttft=5538 first=5538 total=11230 outc=400 p.sys=157 p.user=334
+1798014591879	done	GEMMA	11230	
+1798014586187	first_token	GEMMA	5538	
+1798014584058	engine_state	GEMMA		Ready on GPU + MTP
+1798014580665	engine_state	GEMMA		Loading gemma-4-E2B-it-abliterated.litertlm on GPU...
+1798014580657	memory	GEMMA		tight load: needs 3772 MB, 1724 MB free
+1798014580649	route	GEMMA		GEMMA
+1798014580582	ime_run			source chars=391 of 392; on-device
+1798014267115	engine_state	GEMMA		Not loaded
+1798014266187	memory			idle: unloaded GEMMA
+1798013008433	background			memory chars=0 (second conversation refused: memory: a second conversation needs about 536 MB and would l)
+1798013006325	turn_stats	GEMMA	29084	eng=GEMMA in=355 win=8192 ttft=521 first=521 total=29084 outc=1419 p.sys=38 p.hist=303 p.user=14
+1798013006323	done	GEMMA	29084	
+1798012977760	first_token	GEMMA	521	
+1798012977344	background			memory chars=0 (second conversation refused: memory: a second conversation needs about 536 MB and would l)
+1798012977242	tools	GEMMA		gemma: get_time,battery_status,set_timer,open_url,remember,recall,decide,frame,fetch_url | web_search needs an https SearXNG address (Settings > Privacy > Tools and agents)
+1798012977239	route	GEMMA		GEMMA > NANO
+1798012977221	memory			local 0 (+0 over cap), nano 0, wiki 0, lexicon 0, last reaction 0
+1798012975313	turn_stats	GEMMA	17872	eng=GEMMA in=58 win=8192 ttft=1499 first=1499 total=17872 outc=957 p.sys=38 p.user=20
+1798012975312	done	GEMMA	17872	
+1798012958939	first_token	GEMMA	1499	
+1798012957443	tools	GEMMA		gemma: get_time,battery_status,set_timer,open_url,remember,recall,decide,frame,fetch_url | web_search needs an https SearXNG address (Settings > Privacy > Tools and agents)
+1798012957440	route	GEMMA		GEMMA > NANO
+1798012957416	memory			local 0 (+0 over cap), nano 0, wiki 0, lexicon 0, last reaction 0
