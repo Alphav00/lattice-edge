@@ -50,6 +50,10 @@ data class DeskState(
     val problem: String? = null,
     /** What a finished run ended with. */
     val result: RunResult? = null,
+    /** Read-only advocate advisory for [pending]. Never mutates board state. */
+    val advisory: BoardAdvisory? = null,
+    /** Verifiable lineage receipts reconstructed from `BOARD_ACTION` records in the active run log. */
+    val receipts: List<BoardReceipt> = emptyList(),
 )
 
 data class RunResult(val text: String, val private: Boolean)
@@ -73,14 +77,21 @@ class RunnerDesk(private val dir: File, private val clock: () -> Long = System::
         val state = if (open != null && view is RunnerView.Ready) Fold(open.graph).fold(open.records) else null
         val edits = orNote(emptyMap()) { readEdits() }
         val cards = (view as? RunnerView.Ready)?.deck ?: RunnerProjection.restingDeck()
+        val nextPending = if (open != null && state != null) pending(open, state, view as RunnerView.Ready) else null
+        val advisory = if (open != null && nextPending != null) {
+            BoardAdvocate.inspect(nextPending, Advocate.simulate(open.graph))
+        } else null
+        val receipts = open?.records?.mapNotNull { BoardAdvocate.parseReceipt(it) }.orEmpty()
         return DeskState(
             view = view,
-            pending = if (open != null && state != null) pending(open, state, view as RunnerView.Ready) else null,
+            pending = nextPending,
             active = state != null && !state.absorbing,
             quests = orNote(emptyList()) { readQuests() },
             deck = cards.map { c -> edits[c.index]?.let { c.copy(name = it.name, role = it.role, strong = it.strong, weak = it.weak, edited = true) } ?: c },
             problem = note,
             result = if (open != null && state?.sigma == SpecState.Status.Done) result(open.graph, state) else null,
+            advisory = advisory,
+            receipts = receipts,
         )
     }
 
@@ -112,6 +123,36 @@ class RunnerDesk(private val dir: File, private val clock: () -> Long = System::
         if (approve && step.mode == StepMode.PASTE && output.isNullOrBlank()) return@guarded "Paste the result first."
         if (approve && step.choices.isNotEmpty() && output !in step.choices) return@guarded "Pick one of the paths."
         problemOf(runner(open).resume(open.thread, Answer(step.nodeId, approve, output?.trim()?.ifEmpty { null })))
+    }
+
+    /**
+     * Explicit user-led board transition with epoch/version guard and hash-chained lineage receipt.
+     * Appends an informational `BOARD_ACTION` record to the active run log after the transition
+     * succeeds, keeping one master log with zero competing DAGs.
+     */
+    @Synchronized fun decide(
+        step: PendingStep,
+        action: BoardAction,
+        output: String? = null,
+        reason: String? = null,
+        authority: String = BoardAdvocate.DEFAULT_AUTHORITY,
+    ): DeskState = guarded {
+        val open = RunnerTabSource.open(dir) ?: return@guarded RunnerTabSource.NO_RUN
+        if (open.records.size != step.seen) return@guarded "That step already moved on. Nothing was changed."
+        val approve = action != BoardAction.REJECT
+        if (action == BoardAction.OVERRIDE && reason.isNullOrBlank()) return@guarded "Write a short reason before overriding."
+        if (approve && step.mode == StepMode.PASTE && output.isNullOrBlank()) return@guarded "Paste the result first."
+        if (approve && step.choices.isNotEmpty() && output !in step.choices) return@guarded "Pick one of the paths."
+        val cleanOutput = output?.trim()?.ifEmpty { null }
+        val prob = problemOf(runner(open).resume(open.thread, Answer(step.nodeId, approve, cleanOutput)))
+        if (prob != null) return@guarded prob
+        val store = FileCheckpointStore(dir)
+        val head = store.read(open.thread).lastOrNull() ?: return@guarded null
+        val ts = clock()
+        val body = BoardAdvocate.provenanceRef(authority, action, step.seen, ts, open.graph.canonicalSha256, reason)
+        val note = "${LogMeta.escape(body)}${LogMeta.SEP}${BoardAdvocate.LINEAGE_EVENT} clk=$ts"
+        store.append(LogRecord.make(open.thread, head.seq + 1, step.nodeId, if (approve) NodeState.READY else NodeState.ERROR, null, note, head.hash))
+        null
     }
 
     /** Carries on a run that was cut off between two steps, such as by the app closing. */
