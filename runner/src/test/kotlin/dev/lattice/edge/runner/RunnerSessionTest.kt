@@ -18,7 +18,7 @@ class RunnerSessionTest {
 
     @Test fun summarize_page_runs_start_to_finish_by_copy_out() {
         val dir = Files.createTempDirectory("runner-session").toFile()
-        val answers = listOf("Page text about owls.", ".", "Owls hunt at night.", ".", "pass", ".")
+        val answers = listOf("Page text about owls.", ".", "Owls hunt at night.", ".", "Audit notes.", ".", "pass")
         val (code, text) = cli(dir, listOf("run", graph, "--thread", "t1", "--input", "https://example.org"), answers)
         assertEquals(text, 0, code)
         assertTrue(text, text.contains("nothing leaves this machine"))
@@ -36,7 +36,7 @@ class RunnerSessionTest {
         val (paused, first) = cli(dir, args, listOf("Page text.", ".", "q"))
         assertEquals(first, 3, paused)
         assertTrue(first, first.contains("Paused"))
-        val (done, second) = cli(dir, args, listOf("A summary.", ".", "pass", "."))
+        val (done, second) = cli(dir, args, listOf("A summary.", ".", "Audit notes.", ".", "pass"))
         assertEquals(second, 0, done)
         assertTrue(second, second.contains("Resuming thread"))
         assertTrue("fetch must not be asked again", !second.contains("== fetch"))
@@ -44,7 +44,7 @@ class RunnerSessionTest {
 
     @Test fun a_fail_verdict_loops_back_then_passes() {
         val dir = Files.createTempDirectory("runner-session").toFile()
-        val answers = listOf("Text.", ".", "Draft 1.", ".", "fail", ".", "Draft 2.", ".", "pass", ".")
+        val answers = listOf("Text.", ".", "Draft 1.", ".", "Audit 1.", ".", "fail", "Draft 2.", ".", "Audit 2.", ".", "pass")
         val (code, text) = cli(dir, listOf("run", graph, "--thread", "t3", "--input", "https://example.org"), answers)
         assertEquals(text, 0, code)
         assertEquals(text, 2, Regex("== summarize").findAll(text).count())

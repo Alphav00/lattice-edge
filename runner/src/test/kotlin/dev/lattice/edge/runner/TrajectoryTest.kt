@@ -25,8 +25,10 @@ class TrajectoryTest {
     }
 
     private fun shipped() = Walk(loop).answer(
-        "work_orders" to "orders", "plan_gate" to null, "build" to "built", "audit" to "AUDIT_PASS", "integrate" to "merged",
-        "local_gates" to "green", "test_build" to "apk", "device_run" to "clean", "review" to "clean", "push_gate" to null, "ship" to "pr",
+        "work_orders" to "orders", "plan_gate" to null, "build" to "built", "audit" to "audit notes", "verdict" to "AUDIT_PASS",
+        "integrate" to "merged", "local_gates" to "gates notes", "gates_verdict" to "green",
+        "test_build" to "apk", "device_run" to "clean", "review" to "review notes", "round_verdict" to "clean",
+        "push_gate" to null, "ship" to "pr",
     )
 
     @Test fun ar5_release_loop_takes_the_expected_path() {
@@ -35,9 +37,9 @@ class TrajectoryTest {
         assertEquals(
             listOf(
                 "@run:RUN", "plan_doc:RESULT", "work_orders:HELD", "work_orders:CONFIRMED", "plan_gate:PARKED", "plan_gate:APPROVED",
-                "build:HELD", "build:CONFIRMED", "audit:HELD", "audit:CONFIRMED", "verdict:RESULT", "integrate:HELD", "integrate:CONFIRMED",
-                "local_gates:HELD", "local_gates:CONFIRMED", "gates_verdict:RESULT", "test_build:HELD", "test_build:CONFIRMED",
-                "device_run:PARKED", "device_run:EDITED", "review:HELD", "review:CONFIRMED", "round_verdict:RESULT",
+                "build:HELD", "build:CONFIRMED", "audit:HELD", "audit:CONFIRMED", "verdict:PARKED", "verdict:PICKED", "integrate:HELD", "integrate:CONFIRMED",
+                "local_gates:HELD", "local_gates:CONFIRMED", "gates_verdict:PARKED", "gates_verdict:PICKED", "test_build:HELD", "test_build:CONFIRMED",
+                "device_run:PARKED", "device_run:EDITED", "review:HELD", "review:CONFIRMED", "round_verdict:PARKED", "round_verdict:PICKED",
                 "push_gate:PARKED", "push_gate:APPROVED", "ship:HELD", "ship:CONFIRMED", "done:RESULT", "@run:DONE",
             ),
             w.path().filterNot { it.endsWith(":SKIPPED") },
@@ -53,8 +55,11 @@ class TrajectoryTest {
 
     @Test fun ar5_a_rejected_audit_goes_back_to_build_and_the_gate_budget_holds() {
         val w = Walk(loop).answer("work_orders" to "o", "plan_gate" to null)
-        repeat(3) { w.answer("build" to "b", "audit" to "REJECTED"); assertEquals("build", (w.last as RunOutcome.Parked).nodeId) }
-        w.answer("build" to "b", "audit" to "REJECTED")
+        repeat(3) {
+            w.answer("build" to "b", "audit" to "a", "verdict" to "REJECTED")
+            assertEquals("build", (w.last as RunOutcome.Parked).nodeId)
+        }
+        w.answer("build" to "b", "audit" to "a", "verdict" to "REJECTED")
         assertEquals("verdict", (w.last as RunOutcome.Parked).nodeId)
         assertEquals(3, w.path().count { it == "verdict:LOOP" })
     }

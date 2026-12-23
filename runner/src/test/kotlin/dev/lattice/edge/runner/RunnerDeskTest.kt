@@ -34,28 +34,57 @@ class RunnerDeskTest {
     @Test fun a_release_run_goes_from_start_to_finish_by_hand() {
         var s = begin()
         assertEquals(StepMode.PASTE, s.step().mode); assertEquals("the plan", s.step().material)
-        val answers = mapOf("audit" to "AUDIT_PASS", "local_gates" to "green", "review" to "clean")
+        val paths = mapOf("verdict" to "AUDIT_PASS", "gates_verdict" to "green", "round_verdict" to "clean")
         var taps = 0
         while (s.active && taps < 30) {
             val p = s.step()
-            s = d.answer(p, true, answers[p.nodeId] ?: if (p.mode == StepMode.PASTE) "did ${p.nodeId}" else null)
+            val output = when (p.mode) {
+                StepMode.CHOOSE -> paths[p.nodeId]
+                StepMode.PASTE -> "did ${p.nodeId}"
+                StepMode.APPROVE -> null
+            }
+            s = d.answer(p, true, output)
             assertNull(s.problem); taps++
         }
-        assertEquals("Finished", s.status()); assertEquals(11, taps); assertNull(s.pending)
+        assertEquals("Finished", s.status()); assertEquals(14, taps); assertNull(s.pending)
     }
 
-    @Test fun a_step_before_a_branch_offers_its_paths_and_takes_no_other() {
+    @Test fun a_work_step_before_a_branch_takes_its_result_and_the_branch_asks_once() {
         var s = begin()
         while (s.step().nodeId != "audit") s = d.answer(s.step(), true, "x")
-        assertEquals(listOf("AUDIT_PASS", "REJECTED"), s.step().choices)
-        val before = s.step().seen
-        s = d.answer(s.step(), true, "maybe")
+        val work = s.step()
+        assertEquals(StepMode.PASTE, work.mode); assertTrue(work.choices.isEmpty()); assertTrue(work.canDraft)
+        s = d.answer(work, true, "audit work result")
+        assertNull(s.problem)
+        val branch = s.step()
+        assertEquals("verdict", branch.nodeId); assertEquals(StepMode.CHOOSE, branch.mode)
+        assertEquals(listOf("AUDIT_PASS", "REJECTED"), branch.choices)
+        assertEquals("audit work result", branch.material)
+        val before = branch.seen
+        s = d.answer(branch, true, "maybe")
         assertEquals("Pick one of the paths.", s.problem); assertEquals(before, s.step().seen)
+        s = d.answer(s.step(), true, "AUDIT_PASS")
+        assertNull(s.problem)
+        val open = requireNotNull(RunnerTabSource.open(dir))
+        val audit = open.records.last { it.nodeId == "audit" && it.state == NodeState.DONE }
+        assertEquals("audit work result", audit.output)
     }
 
     @Test fun spent_retries_never_offer_the_loop_again() {
         var s = begin()
-        while (s.step().nodeId != "verdict") s = d.answer(s.step(), true, if (s.step().nodeId == "audit") "REJECTED" else "x")
+        var guard = 0
+        while (s.step().nodeId != "verdict" || s.step().choices != listOf("AUDIT_PASS")) {
+            val p = s.step()
+            val output = when (p.mode) {
+                StepMode.CHOOSE -> "REJECTED"
+                StepMode.PASTE -> "work ${p.nodeId}"
+                StepMode.APPROVE -> null
+            }
+            s = d.answer(p, true, output)
+            assertNull(s.problem)
+            guard++
+            assertTrue(guard < 40)
+        }
         assertEquals(listOf("AUDIT_PASS"), s.step().choices)
     }
 
@@ -88,9 +117,12 @@ class RunnerDeskTest {
 
     @Test fun only_writing_steps_can_be_drafted() {
         var s = begin(); val seen = mutableMapOf<String, Boolean>()
-        val answers = mapOf("audit" to "AUDIT_PASS", "local_gates" to "green", "review" to "clean")
-        while (s.active) { val p = s.step(); seen[p.nodeId] = p.canDraft; s = d.answer(p, true, answers[p.nodeId] ?: if (p.mode == StepMode.PASTE) "pr 1" else null) }
-        assertEquals(setOf("work_orders", "build"), seen.filterValues { it }.keys)
+        val paths = mapOf("verdict" to "AUDIT_PASS", "gates_verdict" to "green", "round_verdict" to "clean")
+        while (s.active) {
+            val p = s.step(); seen[p.nodeId] = p.canDraft
+            s = d.answer(p, true, when (p.mode) { StepMode.CHOOSE -> paths[p.nodeId]; StepMode.PASTE -> "pr 1"; StepMode.APPROVE -> null })
+        }
+        assertEquals(setOf("work_orders", "build", "audit", "review"), seen.filterValues { it }.keys)
         assertEquals("pr 1", s.result!!.text)
     }
 
@@ -164,5 +196,23 @@ class RunnerDeskTest {
         assertEquals(s.deck, desk().load().deck); assertEquals("Bun", c.name); assertTrue(c.edited)
         assertNotNull(d.editAgent("005", " ", "", "", "").problem); assertNotNull(d.editAgent("999", "x", "", "", "").problem)
         assertEquals("BUNNY", d.resetAgent("005").deck.single { it.index == "005" }.name)
+    }
+
+    @Test fun a_stopped_run_can_be_retried_with_the_same_graph_and_input() {
+        val first = begin()
+        assertFalse(first.retryable)
+        assertEquals("work_orders", first.step().nodeId); assertEquals("the plan", first.step().material)
+        val stopped = d.stop()
+        assertTrue(stopped.retryable); assertFalse(stopped.active); assertEquals("Stopped by you", stopped.status())
+        val retried = d.retry()
+        assertNull(retried.problem); assertTrue(retried.active); assertFalse(retried.retryable)
+        assertEquals("work_orders", retried.step().nodeId); assertEquals("the plan", retried.step().material)
+        assertEquals(2, dir.listFiles()!!.count { it.extension == "log" })
+    }
+
+    @Test fun only_a_stopped_run_can_be_retried() {
+        begin()
+        assertEquals("Only a stopped run can be retried.", d.retry().problem)
+        assertEquals(1, dir.listFiles()!!.count { it.extension == "log" })
     }
 }

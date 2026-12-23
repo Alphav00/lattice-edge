@@ -42,7 +42,11 @@ class FormalV12Test {
         val g = GraphLoader.load(graphJson(
             """$ENDS, { "id": "b", "kind": "branch" }""",
             """{ "from": "in", "to": "b" }, { "from": "b", "to": "out", "condition": "yes" }""")).graph!!
-        val out = GraphRunner(g, emptyMap(), MemoryCheckpointStore()).start("t", "no")
+        val store = MemoryCheckpointStore()
+        val runner = GraphRunner(g, emptyMap(), store)
+        val parked = runner.start("t", "no")
+        assertTrue(parked.toString(), parked is RunOutcome.Parked && parked.nodeId == "b")
+        val out = runner.resume("t", Answer("b", output = "no"))
         assertTrue(out.toString(), out is RunOutcome.Stopped)
     }
 
