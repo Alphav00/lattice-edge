@@ -11,6 +11,8 @@ import com.google.ai.edge.litertlm.EngineConfig
 import com.google.ai.edge.litertlm.ExperimentalApi
 import com.google.ai.edge.litertlm.Message
 import com.google.ai.edge.litertlm.SamplerConfig
+import com.google.ai.edge.litertlm.SpeculativeDecodingConfig
+import com.google.ai.edge.litertlm.SpeculativeDecodingMode
 import com.google.ai.edge.litertlm.ThinkingConfig
 import com.google.ai.edge.litertlm.benchmark as litertBenchmark
 import dev.lattice.edge.debug.LastTurn
@@ -74,7 +76,7 @@ class GemmaEngine(
         /** Read each time the engine (re)loads, so a backend change in Settings takes effect. */
         val backend: suspend () -> GemmaBackend,
         /** Speculative decoding setting (#148), read on each load; a change forces a reload. */
-        val speculative: suspend () -> SpeculativeMode = { SpeculativeMode.OFF },
+        val speculative: suspend () -> SpeculativeMode = { SpeculativeMode.DEFAULT },
         /**
          * Called before a load, with none of this engine's locks held, so the EngineCoordinator can
          * release the other heavy local engine first (also under Auto and fallback).
@@ -112,7 +114,7 @@ class GemmaEngine(
     private var requestedBackend: GemmaBackend? = null
     /** The speculative setting [engine] was loaded for; a different setting forces a reload (#148). */
     private var requestedSpeculative: SpeculativeMode? = null
-    /** True when the flag was actually applied to the loaded engine; part of the reuse key. */
+    /** True when speculation was actually applied to the loaded engine; part of the reuse key. */
     private var loadedSpeculative = false
     @Volatile private var lastInitSpeculative = false
     private val speculativeFailures = SpeculativeFailureMemory()
@@ -350,9 +352,9 @@ class GemmaEngine(
     private class Loaded(val engine: Engine, val backend: GemmaBackend?, val cpuReason: String?, val note: String?)
 
     /**
-     * Builds and initialises an Engine. The speculative flag is process-global and read at init, so it is
-     * set explicitly (on or off) before every attempt per [SpeculativePolicy]. A failed attempt with the
-     * flag on is retried once with it off; [lastInitSpeculative] records what the loaded engine got.
+     * Builds and initialises an Engine. Speculative decoding is passed through EngineConfig, per
+     * LiteRT-LM 0.21.0 (the old process-global flag is deprecated). A failed attempt with speculation
+     * on is retried once with it off; [lastInitSpeculative] records what the loaded engine got.
      */
     private fun initEngine(file: File, backend: Backend, on: GemmaBackend?, mode: SpeculativeMode): Engine {
         // Retry once at the smaller window on this backend before the caller moves on (PR 249 M1).
@@ -370,25 +372,23 @@ class GemmaEngine(
     private fun initEngineAt(file: File, backend: Backend, on: GemmaBackend?, mode: SpeculativeMode, window: Int): Engine {
         val decision = SpeculativePolicy.effective(mode, on)
         val skipped = decision.enabled && speculativeFailures.blocked(mode, file.absolutePath, on)
-        val flagOn = decision.enabled && !skipped && GemmaSpeculativeFlag.apply(true)
-        if (!flagOn) GemmaSpeculativeFlag.apply(false)
-        Log.d(TAG, "speculative decoding ${if (flagOn) "on" else "off"} (${if (skipped) "unavailable for this model and backend" else if (decision.enabled && !flagOn) "flag unavailable" else decision.reason})")
+        val applied = if (decision.enabled && !skipped) decision.mode else SpeculativeMode.OFF
+        Log.d(TAG, "speculative decoding ${applied.name.lowercase()} (${if (skipped) "unavailable for this model and backend" else decision.reason})")
         try {
-            val engine = buildEngine(file, backend, window)
-            lastInitSpeculative = flagOn
+            val engine = buildEngine(file, backend, window, applied)
+            lastInitSpeculative = applied != SpeculativeMode.OFF
             return engine
         } catch (t: Throwable) {
-            if (t is CancellationException || !SpeculativePolicy.retryWithoutFlag(flagOn)) throw t
+            if (t is CancellationException || !SpeculativePolicy.retryWithoutSpeculation(applied != SpeculativeMode.OFF)) throw t
             Log.w(TAG, "speculative decoding unavailable (${t.message}); retrying without it and not trying again for this model and backend")
             speculativeFailures.remember(file.absolutePath, on)
-            GemmaSpeculativeFlag.apply(false)
-            val engine = buildEngine(file, backend, window)
+            val engine = buildEngine(file, backend, window, SpeculativeMode.OFF)
             lastInitSpeculative = false
             return engine
         }
     }
 
-    private fun buildEngine(file: File, backend: Backend, window: Int): Engine {
+    private fun buildEngine(file: File, backend: Backend, window: Int, speculative: SpeculativeMode): Engine {
         val candidate = Engine(
             EngineConfig(
                 modelPath = file.absolutePath,
@@ -396,6 +396,7 @@ class GemmaEngine(
                 // Caps input + output tokens so the KV cache cannot grow past what the phone can hold (#33).
                 maxNumTokens = window,
                 cacheDir = runtime.cacheDir,
+                speculativeDecodingConfig = speculativeConfig(speculative),
             ),
         )
         try {
@@ -861,5 +862,16 @@ class GemmaEngine(
 
         /** The user-facing message for [t]; the classification and its order live in [GemmaFailure] (#146). */
         fun friendlyError(t: Throwable, backend: GemmaBackend?): String = GemmaFailure.message(t, backend)
+
+        /**
+         * LiteRT-LM 0.21.0 EngineConfig speculative decoding (MTP) for [mode]. Lenience stays 0,
+         * the lossless setting: emitted tokens follow the same distribution as no speculation.
+         * OFF returns null so the model and engine use their default (no drafter).
+         */
+        internal fun speculativeConfig(mode: SpeculativeMode): SpeculativeDecodingConfig? = when (mode) {
+            SpeculativeMode.OFF -> null
+            SpeculativeMode.ON -> SpeculativeDecodingConfig(mode = SpeculativeDecodingMode.ON, lenience = 0f)
+            SpeculativeMode.ADAPTIVE -> SpeculativeDecodingConfig(mode = SpeculativeDecodingMode.ADAPTIVE, lenience = 0f)
+        }
     }
 }
