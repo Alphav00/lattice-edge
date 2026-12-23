@@ -291,7 +291,7 @@ class KeyboardRunPromptTest {
         val req = RefineSession(RefineBufferPort(longField), Router(mapOf(EngineId.GEMMA to NoEngine), { true }, emptyList()))
             .request(run(spec, k), longField)
         assertEquals(expectedCap, req.maxTokens)
-        assertTrue(requireNotNull(req.maxTokens) < fieldCap)
+        assertTrue(requireNotNull(req.maxTokens) < requireNotNull(fieldCap))
     }
 
     private object NoEngine : ChatEngine {
