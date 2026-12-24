@@ -122,9 +122,10 @@ object MemorySearch {
     }
 
     /**
-     * [picked] (already pinned first, then newest) with the records that match the question moved up.
-     * Pinned records stay first and in their order. After them come records scoring at least
-     * [minScore], best first; the rest follow in their old order. A null or empty [relevance] changes nothing.
+     * [picked] (already pinned first, then newest) filtered to the records that clear the question's floor.
+     * Pinned records stay first and in their order. After them come records scoring at least [minScore],
+     * best first; below-threshold and unscored records are excluded, never backfilled by recency (#483).
+     * A null or empty [relevance] (search could not run) keeps [picked] in its newest-first order.
      */
     fun rerank(picked: List<MemoryRecord>, relevance: Map<String, Float>?, isPinned: (MemoryRecord) -> Boolean, minScore: Float = MIN_SCORE): List<MemoryRecord> =
         rerankBy(picked, relevance, { it.recordId }, isPinned, minScore)
@@ -133,14 +134,12 @@ object MemorySearch {
     fun <T> rerankBy(picked: List<T>, relevance: Map<String, Float>?, idOf: (T) -> String, isPinned: (T) -> Boolean, minScore: Float = MIN_SCORE): List<T> {
         if (relevance.isNullOrEmpty()) return picked
         val pinned = picked.filter(isPinned)
-        val rest = picked.filterNot(isPinned)
-        val hits = rest.withIndex()
+        val hits = picked.withIndex()
+            .filterNot { isPinned(it.value) }
             .filter { (relevance[idOf(it.value)] ?: Float.NEGATIVE_INFINITY) >= minScore }
             .sortedWith(compareByDescending<IndexedValue<T>> { relevance.getValue(idOf(it.value)) }.thenBy { it.index })
             .map { it.value }
-        if (hits.isEmpty()) return picked
-        val hitIds = hits.mapTo(HashSet()) { idOf(it) }
-        return pinned + hits + rest.filterNot { idOf(it) in hitIds }
+        return pinned + hits
     }
 
     /** The index as bytes for the cache file. */
