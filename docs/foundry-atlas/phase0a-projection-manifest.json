@@ -1,0 +1,327 @@
+{
+  "$schema_version": "2026.12.0-v1.0.0",
+  "manifest_id": "phase0a-turn3-bundle-projection-manifest",
+  "disposition": "PROPOSED · DIAGNOSTIC-ONLY · NOT_INDEPENDENTLY_VERIFIED",
+  "generated_at_utc": "2026-12-23T22:44:00Z",
+  "operator_definition": {
+    "symbol": "P(B) = (B_admissible, B_unresolved, B_quarantined)",
+    "classification_type": "EXPLICIT_DISJOINT_PARTITION",
+    "spectral_orthogonality_claimed": false,
+    "invariants": {
+      "completeness": "B = B_admissible disjoint_union B_unresolved disjoint_union B_quarantined",
+      "pairwise_disjointness": "B_i intersect B_j = empty_set for all i != j",
+      "unclassifiable_policy": "REJECT_AND_BLOCK"
+    }
+  },
+  "maturity_status_taxonomy": [
+    "PROPOSED",
+    "SOURCE_SUPPORTED",
+    "IMPLEMENTED",
+    "TESTED",
+    "INDEPENDENTLY_VERIFIED"
+  ],
+  "phase0a_invariant_registry": {
+    "INV-01-SCHEMA-STRICT": "Enforce JSON Schema Draft 2020-12 and Pydantic v2 strict validation rejecting unknown keys, malformed values, and incompatible schema versions.",
+    "INV-02-BOUNDARY-ISOLATION": "Enforce strict separation from lattice-edge-prompts-foundry-v1.2.1.json and prevent silent rewriting or cross-layer contamination of machine contracts.",
+    "INV-03-DETERMINISTIC-PROVENANCE": "Permit deterministic instrumentation provenance exclusively; prohibit model self-ratings and producer self-certification.",
+    "INV-04-NULL-AND-NO-ZERO-SUB": "Preserve explicit NOT_RUN, MISSING, and INVALID states and unresolved dictionary gaps without fabricating specifics or silently substituting zero.",
+    "INV-05-RECEIPT-AND-HALT": "Require traceable classification and validation receipts and halt acceptance on first gate failure."
+  },
+  "source_bundle_inventory": {
+    "bundle_id": "turn3-six-block-bundle",
+    "block_count": 6,
+    "distinct_artifact_count": 5,
+    "atomic_element_count": 13,
+    "source_sha256_digests": "UNKNOWN",
+    "blocks": [
+      {
+        "block_id": "BLK-01",
+        "title": "CHI ASCII Library (Primary Copy)",
+        "atomic_element_ids": ["B-01-A"],
+        "sha256": "UNKNOWN"
+      },
+      {
+        "block_id": "BLK-02",
+        "title": "L(1, chi_5) -> GRH Proof-Compression Dependency Graph HTML/JS App",
+        "atomic_element_ids": ["B-02-A", "B-02-B", "B-02-C"],
+        "sha256": "UNKNOWN"
+      },
+      {
+        "block_id": "BLK-03",
+        "title": "Symbolic Ontology JSONL (SYM-001 through SYM-040)",
+        "atomic_element_ids": ["B-03-A", "B-03-B"],
+        "sha256": "UNKNOWN"
+      },
+      {
+        "block_id": "BLK-04",
+        "title": "CHI ASCII Library (Duplicate Copy)",
+        "atomic_element_ids": ["B-04-A"],
+        "sha256": "UNKNOWN"
+      },
+      {
+        "block_id": "BLK-05",
+        "title": "Semantaphor Enhancer (CHI OS) v1.3.0 Open WebUI Filter Python Code",
+        "atomic_element_ids": ["B-05-A", "B-05-B", "B-05-C"],
+        "sha256": "UNKNOWN"
+      },
+      {
+        "block_id": "BLK-06",
+        "title": "CHI_OS SYNAPSE Phase: 20 Architectural Calibration Forks (01 through 20)",
+        "atomic_element_ids": ["B-06-A", "B-06-B", "B-06-C"],
+        "sha256": "UNKNOWN"
+      }
+    ],
+    "invocation_framing_disposition": {
+      "source": "Turn 4 Source Prompt 15 verbatim-source wrapper",
+      "disposition": "QUARANTINED_NON_AUTHORITATIVE",
+      "maturity_status": "PROPOSED",
+      "reason": "Prompt-rewriter metadata containing Invariant check: INTACT and VERDICT: PASS is untrusted input framing and carries zero Phase 0A verification or provenance authority."
+    }
+  },
+  "partition_summary": {
+    "total_elements": 13,
+    "admissible_ids": ["B-02-A", "B-05-A", "B-06-A"],
+    "unresolved_ids": ["B-02-B", "B-05-B", "B-06-B"],
+    "quarantined_ids": ["B-01-A", "B-02-C", "B-03-A", "B-03-B", "B-04-A", "B-05-C", "B-06-C"],
+    "unclassifiable_ids": [],
+    "counts": {
+      "admissible": 3,
+      "unresolved": 3,
+      "quarantined": 7,
+      "unclassifiable": 0
+    },
+    "completeness_declared": true,
+    "pairwise_disjointness_declared": true
+  },
+  "classification_ledger": [
+    {
+      "element_id": "B-01-A",
+      "source_block": "BLK-01",
+      "subspace": "B_quarantined",
+      "summary": "CHI ASCII Library primary copy: presentation-layer Unicode dividers, frames, banners, and templates.",
+      "source_evidence": "Turn 3 Block 1 (# CHI ASCII LIBRARY through SPECIAL SYMBOLS REFERENCE).",
+      "maturity_status": "SOURCE_SUPPORTED",
+      "phase0a_adoption_status": "PROPOSED",
+      "mapped_phase0a_invariants": [],
+      "exclusion_reason": "Presentation-layer Unicode formatting; violates Phase 0A additionalProperties=false, strict identifier regexes, and non-decorative telemetry rules."
+    },
+    {
+      "element_id": "B-02-A",
+      "source_block": "BLK-02",
+      "subspace": "B_admissible",
+      "summary": "Deterministic schema, layer-boundary, and rollback-receipt logic.",
+      "source_evidence": "Turn 3 Block 2 JS functions validateAbelCert, validateAndDerive, computeShortHash, saveCleanCheckpoint, classifyTriggerCode, and executeRollback.",
+      "maturity_status": "SOURCE_SUPPORTED",
+      "phase0a_adoption_status": "PROPOSED",
+      "mapped_phase0a_invariants": [
+        "INV-01-SCHEMA-STRICT",
+        "INV-02-BOUNDARY-ISOLATION",
+        "INV-05-RECEIPT-AND-HALT"
+      ],
+      "exclusion_reason": null
+    },
+    {
+      "element_id": "B-02-B",
+      "source_block": "BLK-02",
+      "subspace": "B_unresolved",
+      "summary": "Embedded 14-node Lean 4 metrics dataset (CANONICAL_DATASET).",
+      "source_evidence": "Turn 3 Block 2 CANONICAL_DATASET.nodes (14 declarations across Phi5.Basic, QSqrt5.Units, Chi5.CharacterSum, LFunction.One).",
+      "maturity_status": "SOURCE_SUPPORTED",
+      "phase0a_adoption_status": "PROPOSED",
+      "mapped_phase0a_invariants": [],
+      "exclusion_reason": "Lean 4 compilation metrics (14 nodes) are not canonical Foundry 72-facet dimensions and cannot populate state_vector while canonical_foundry_dictionary remains UNRESOLVED_PENDING_CANONICAL_FOUNDRY_DICTIONARY."
+    },
+    {
+      "element_id": "B-02-C",
+      "source_block": "BLK-02",
+      "subspace": "B_quarantined",
+      "summary": "Interactive 5-phase Sugiyama SVG DAG renderer and DOM UI controls.",
+      "source_evidence": "Turn 3 Block 2 HTML/CSS markup and JS functions runSugiyamaLayout, renderDAG, renderTable, renderInspector, setFoyerView, generateCSV, and generateLaTeX.",
+      "maturity_status": "SOURCE_SUPPORTED",
+      "phase0a_adoption_status": "PROPOSED",
+      "mapped_phase0a_invariants": [],
+      "exclusion_reason": "Interactive visualization and UI projection belong strictly to Phase 1, prohibited in Phase 0A."
+    },
+    {
+      "element_id": "B-03-A",
+      "source_block": "BLK-03",
+      "subspace": "B_quarantined",
+      "summary": "Dynamical monitoring and attractor-collapse metric concepts (SYM-009, SYM-021).",
+      "source_evidence": "Turn 3 Block 3 JSONL records with id SYM-009 and SYM-021.",
+      "covered_record_ids": ["SYM-009", "SYM-021"],
+      "maturity_status": "SOURCE_SUPPORTED",
+      "phase0a_adoption_status": "PROPOSED",
+      "mapped_phase0a_invariants": [],
+      "exclusion_reason": "Dynamical trajectory velocity and collapse thresholds belong to Phase 0B (analyzer scope), prohibited in Phase 0A."
+    },
+    {
+      "element_id": "B-03-B",
+      "source_block": "BLK-03",
+      "subspace": "B_quarantined",
+      "summary": "Remaining 38 symbolic, esoteric, chaos-theory, steering, and ontology records.",
+      "source_evidence": "Turn 3 Block 3 JSONL records SYM-001 through SYM-008, SYM-010 through SYM-020, and SYM-022 through SYM-040.",
+      "maturity_status": "SOURCE_SUPPORTED",
+      "phase0a_adoption_status": "PROPOSED",
+      "mapped_phase0a_invariants": [],
+      "exclusion_reason": "Non-deterministic symbolic lexicon and speculative frameworks do not define the 6x12=72 canonical Foundry dimensions."
+    },
+    {
+      "element_id": "B-04-A",
+      "source_block": "BLK-04",
+      "subspace": "B_quarantined",
+      "summary": "Duplicate paste of CHI ASCII Library templates and symbol reference.",
+      "source_evidence": "Turn 3 Block 4 (second occurrence of # CHI ASCII LIBRARY; byte-equality to BLK-01 is UNVERIFIED).",
+      "maturity_status": "SOURCE_SUPPORTED",
+      "phase0a_adoption_status": "PROPOSED",
+      "mapped_phase0a_invariants": [],
+      "exclusion_reason": "Redundant presentation-layer duplicate of BLK-01; excluded from Phase 0A."
+    },
+    {
+      "element_id": "B-05-A",
+      "source_block": "BLK-05",
+      "subspace": "B_admissible",
+      "summary": "Deterministic machine-contract bypass and anti-self-certification controls.",
+      "source_evidence": "Turn 3 Block 5 Python definitions is_structured_payload, should_bypass, SUPPRESSION_PROFILES['FULL'], AGENT_ROLES['critic'], and DEFAULT_NULL_GUARD.",
+      "maturity_status": "SOURCE_SUPPORTED",
+      "phase0a_adoption_status": "PROPOSED",
+      "mapped_phase0a_invariants": [
+        "INV-02-BOUNDARY-ISOLATION",
+        "INV-03-DETERMINISTIC-PROVENANCE",
+        "INV-04-NULL-AND-NO-ZERO-SUB"
+      ],
+      "exclusion_reason": null
+    },
+    {
+      "element_id": "B-05-B",
+      "source_block": "BLK-05",
+      "subspace": "B_unresolved",
+      "summary": "LEVEL_FLAGS['l72'] label ('LEVEL_72 — HYPERLATTICE (collapsed manifold)').",
+      "source_evidence": "Turn 3 Block 5 LEVEL_FLAGS dictionary entry 'l72'.",
+      "maturity_status": "SOURCE_SUPPORTED",
+      "phase0a_adoption_status": "PROPOSED",
+      "mapped_phase0a_invariants": [],
+      "exclusion_reason": "Names a 72-level label without defining any of the 6 divisions, 12 facets per division, units, ranges, or normalization rules."
+    },
+    {
+      "element_id": "B-05-C",
+      "source_block": "BLK-05",
+      "subspace": "B_quarantined",
+      "summary": "Open WebUI Filter runtime plumbing and embedded prompt-template strings.",
+      "source_evidence": "Turn 3 Block 5 Filter class methods and prompt-template string constants.",
+      "maturity_status": "SOURCE_SUPPORTED",
+      "phase0a_adoption_status": "PROPOSED",
+      "mapped_phase0a_invariants": [],
+      "exclusion_reason": "Runtime LLM prompt-rewriting orchestration and embedded templates are untrusted data outside Phase 0A schema contracts."
+    },
+    {
+      "element_id": "B-06-A",
+      "source_block": "BLK-06",
+      "subspace": "B_admissible",
+      "summary": "Deterministic audit, schema-strictness, receipt-binding, and external-evaluation contract forks (10, 11, 13, 19).",
+      "source_evidence": "Turn 3 Block 6 Forks 10, 11, 13, and 19.",
+      "covered_fork_ids": ["FORK-10", "FORK-11", "FORK-13", "FORK-19"],
+      "maturity_status": "PROPOSED",
+      "phase0a_adoption_status": "PROPOSED",
+      "mapped_phase0a_invariants": [
+        "INV-01-SCHEMA-STRICT",
+        "INV-03-DETERMINISTIC-PROVENANCE",
+        "INV-05-RECEIPT-AND-HALT"
+      ],
+      "exclusion_reason": null
+    },
+    {
+      "element_id": "B-06-B",
+      "source_block": "BLK-06",
+      "subspace": "B_unresolved",
+      "summary": "Kernel v4.3.1 exact integer basis-point invariants (0 to 10000 weightBps) and diagnostic-only DFT bins option (Fork 18).",
+      "source_evidence": "Turn 3 Block 6 Fork 18.",
+      "covered_fork_ids": ["FORK-18"],
+      "maturity_status": "PROPOSED",
+      "phase0a_adoption_status": "PROPOSED",
+      "mapped_phase0a_invariants": [],
+      "exclusion_reason": "Candidate integer-precision scales unbound to canonical Foundry 72-facet definitions."
+    },
+    {
+      "element_id": "B-06-C",
+      "source_block": "BLK-06",
+      "subspace": "B_quarantined",
+      "summary": "Operational rollout, seat topology, DNS beacon, KV quota, credential fence, and sprint governance forks (15 forks).",
+      "source_evidence": "Turn 3 Block 6 Forks 01 through 09, 12, 14 through 17, and 20.",
+      "maturity_status": "PROPOSED",
+      "phase0a_adoption_status": "PROPOSED",
+      "mapped_phase0a_invariants": [],
+      "exclusion_reason": "Operational deployment and governance choices sit outside Phase 0A schema freezing."
+    }
+  ],
+  "measurement_nullity_contract": {
+    "target_schema_version": "2026.12.0-v1.0.0",
+    "canonical_dictionary_status": "UNRESOLVED_PENDING_CANONICAL_FOUNDRY_DICTIONARY",
+    "dimensions": {
+      "divisions": 6,
+      "facets_per_division": 12,
+      "total_facets": 72
+    },
+    "executed_facet_ids": [],
+    "state_counts": {
+      "OBSERVED": 0,
+      "NOT_RUN": 72,
+      "MISSING": 0,
+      "INVALID": 0
+    },
+    "numeric_values_present": 0,
+    "implicit_zero_substitutions": 0,
+    "all_values_null": true,
+    "provenance_policy": {
+      "allowed_measurement_sources": [
+        "EXTERNAL_DETERMINISTIC_SANDBOX",
+        "TRACE_ANALYZER_V1",
+        "GUARD_POST_GATE"
+      ],
+      "llm_self_rating_permitted": false,
+      "external_instrumentation_executed": false
+    },
+    "boundary_isolation": {
+      "isolated_from_lattice_edge_prompts": true,
+      "target_prompt_file": "lattice-edge-prompts-foundry-v1.2.1.json",
+      "boundary_reference_validator": "ImportValidator.kt"
+    }
+  },
+  "gate_ledger": [
+    {
+      "gate_id": "GATE_01_PARTITION_COMPLETENESS",
+      "pass_condition": "Every atomic element of B appears in exactly one of B_admissible, B_unresolved, or B_quarantined; pairwise intersections are empty; unclassifiable_ids is empty.",
+      "failure_disposition": "BLOCKED",
+      "execution_status": "NOT_RUN"
+    },
+    {
+      "gate_id": "GATE_02_STRUCTURAL_ADMISSIBILITY",
+      "pass_condition": "Every element in B_admissible maps to at least one registered Phase 0A invariant and does not self-promote maturity_status beyond verified evidence.",
+      "failure_disposition": "REJECTED",
+      "execution_status": "NOT_RUN"
+    },
+    {
+      "gate_id": "GATE_03_MEASUREMENT_NULLITY",
+      "pass_condition": "total_facets equals 72, state_counts.NOT_RUN equals 72, all_values_null is true, executed_facet_ids is empty, and implicit_zero_substitutions equals 0.",
+      "failure_disposition": "BLOCKED",
+      "execution_status": "NOT_RUN"
+    },
+    {
+      "gate_id": "GATE_04_PROVENANCE",
+      "pass_condition": "Zero LLM-generated scores and zero prompt-rewriter verdicts accepted; llm_self_rating_permitted is false.",
+      "failure_disposition": "BLOCKED",
+      "execution_status": "NOT_RUN"
+    },
+    {
+      "gate_id": "GATE_05_BOUNDARY_ISOLATION",
+      "pass_condition": "Zero B_quarantined elements enter B_admissible, state_vector, or lattice-edge-prompts-foundry-v1.2.1.json.",
+      "failure_disposition": "BLOCKED",
+      "execution_status": "NOT_RUN"
+    },
+    {
+      "gate_id": "GATE_06_RECEIPT_INTEGRITY",
+      "pass_condition": "Every classification_ledger entry cites explicit source_block and source_evidence; uncomputed digests are explicitly marked UNKNOWN rather than fabricated.",
+      "failure_disposition": "BLOCKED",
+      "execution_status": "NOT_RUN"
+    }
+  ]
+}
