@@ -299,14 +299,19 @@ class ChatRepository(
         // see it: on-device always. It goes in only when the chat
         // is the Decision helper, or the message points at the same decision (two points, not one word).
         val now = System.currentTimeMillis()
+        val gen = s.genDefaults.overriddenBy(s.chatGenOptions[session])
         val openFrame = DecisionFrame.decode(frameJson())
             ?.takeIf { it.isFresh(now) && (s.chatPresets[session] == ChatPreset.DECISION || it.relevantTo(text)) }
-        val systemHeader = listOfNotNull(
-            s.systemPrompt.trim().takeIf { it.isNotEmpty() },
-            s.agentsMd.trim().takeIf { it.isNotEmpty() }?.let { "AGENTS.md:\n$it" },
-            s.chatPresets[session]?.instruction,
-            systemExtra?.trim()?.takeIf { it.isNotEmpty() },
-        ).joinToString("\n\n")
+        // #483: bound systemPrompt plus AGENTS.md to the window so the current user turn is not starved.
+        val systemHeader = dev.lattice.edge.engine.ContextBudget.capSystemHeader(
+            listOfNotNull(
+                s.systemPrompt.trim().takeIf { it.isNotEmpty() },
+                s.agentsMd.trim().takeIf { it.isNotEmpty() }?.let { "AGENTS.md:\n$it" },
+                s.chatPresets[session]?.instruction,
+                systemExtra?.trim()?.takeIf { it.isNotEmpty() },
+            ).joinToString("\n\n"),
+            dev.lattice.edge.engine.ContextBudget.systemHeaderMaxChars(gen.contextTokens),
+        )
         val rows = dao.recentForHistory(session, HISTORY_LIMIT)
         val historyHadMarked = rows.any { LocalOnlyRows.isMarked(it.routeReason) }
         val dbHistory = rows.map {
@@ -319,7 +324,7 @@ class ChatRepository(
         // On-device-only until the answering engine is known (then: LocalOnlyRows.taints), so a remote voice
         // is never picked on an early guess.
         var reply = StreamingReply(onDeviceOnly = screen != null || historyHadMarked)
-        val thinkingOff = s.genDefaults.overriddenBy(s.chatGenOptions[session]).thinking == false
+        val thinkingOff = gen.thinking == false
         val tracker = ReplyTracker(hideErrorText = screen != null)
         // Hardening H4/H3: thinking is appended to a builder, and token events publish the reply at most once per
         // StreamThrottle interval; any other event publishes at once with the text so far.
@@ -342,7 +347,7 @@ class ChatRepository(
                 conversationId = "chat:$session", toolsWanted = s.chatPresets[session] == ChatPreset.DECISION,
                 frame = openFrame?.render(now),
                 // The context size the user set for this chat; the Router fits the history to it.
-                contextTokens = s.genDefaults.overriddenBy(s.chatGenOptions[session]).contextTokens)
+                contextTokens = gen.contextTokens)
             val withMemory = memory?.attach(base, s.memoryInChat) ?: base
             val req = if (screen == null) withMemory else {
                 debugLog?.add("screen", detail = screen.logWords())

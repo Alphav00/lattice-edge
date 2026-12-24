@@ -72,7 +72,8 @@ internal suspend fun screenAsk(ctx: Context, snap: ScreenSnapshot): ScreenAsk {
     val s = ctx.graph.settings.snapshot()
     val neverAi = withContext(Dispatchers.IO) { ImeDatabase.get(ctx).dao().neverAi().toSet() }
     val deny = s.screenDenyList?.let { ScreenDenyList.parse(it) } ?: ScreenDenyList.DEFAULT
-    return when (val p = ScreenTurn.prepare(snap, neverAi, ctx.packageName, deny)) {
+    val maxCharsLocal = dev.lattice.edge.screen.ScreenContext.localMaxChars(s.genDefaults.contextTokens)
+    return when (val p = ScreenTurn.prepare(snap, neverAi, ctx.packageName, deny, maxCharsLocal)) {
         is ScreenPrep.Refused -> ScreenAsk(null, refusedStatus(p.reason))
         is ScreenPrep.Ready -> {
             if (p.blocks.local.isEmpty) ScreenAsk(null, "Nothing readable on this screen.", pictureAllowed = true, host = snap.hostPackage)
