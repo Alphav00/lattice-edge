@@ -15,7 +15,8 @@ import kotlinx.serialization.json.longOrNull
  *
  * Enforces:
  * 1. Pre-parse UTF-8 payload byte cap (`MAX_PAYLOAD_BYTES` = 256 KiB).
- * 2. Strict duplicate-key rejection at every JSON object nesting depth before parsing.
+ * 2. Pre-parse nesting-depth cap (`MAX_NESTING_DEPTH` = 32) and strict duplicate-key
+ *    rejection at every JSON object nesting depth before parsing.
  * 3. Closed schema keys (no unknown properties) and exact `schema_version == "0.1.0"`.
  * 4. Closed `ArtifactType`/`NodeType` enums, identifier patterns, ISO-8601 receipt timestamps,
  *    and mirrored string length caps matching the JSON Schema.
@@ -33,6 +34,8 @@ import kotlinx.serialization.json.longOrNull
  *     exactly one `START`, at least one `TERMINAL`, and reachability from `START` are enforced.
  */
 object BoardGraphValidator {
+    private const val MAX_NESTING_DEPTH = 32
+
     private val json = Json { ignoreUnknownKeys = false; isLenient = false }
 
     private val iso8601Regex = Regex(
@@ -530,6 +533,9 @@ object BoardGraphValidator {
             when (val ch = raw[i]) {
                 ' ', '\t', '\r', '\n' -> i++
                 '{' -> {
+                    if (inObject.size >= MAX_NESTING_DEPTH) {
+                        return listOf(nestingDepthIssue())
+                    }
                     frames.addLast(mutableSetOf())
                     expectKey.addLast(true)
                     inObject.addLast(true)
@@ -537,6 +543,9 @@ object BoardGraphValidator {
                     i++
                 }
                 '[' -> {
+                    if (inObject.size >= MAX_NESTING_DEPTH) {
+                        return listOf(nestingDepthIssue())
+                    }
                     inObject.addLast(false)
                     i++
                 }
@@ -587,6 +596,12 @@ object BoardGraphValidator {
         }
         return issues
     }
+
+    private fun nestingDepthIssue(): ValidationIssue = ValidationIssue(
+        "NESTING_DEPTH_EXCEEDED",
+        "$",
+        "JSON nesting depth exceeds maximum allowed $MAX_NESTING_DEPTH",
+    )
 
     private fun readJsonString(raw: String, start: Int): Pair<String, Int>? {
         val sb = StringBuilder()
