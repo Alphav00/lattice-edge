@@ -1,0 +1,43 @@
+name: foundry-atlas-ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: foundry-atlas-ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  foundry-atlas:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+
+      - name: Run foundry-atlas checks
+        run: |
+          if [ ! -d docs/foundry-atlas ]; then
+            echo "docs/foundry-atlas is absent on this ref; nothing to run."
+            exit 0
+          fi
+          tests="$(find docs/foundry-atlas -name 'test_*.py' -print)"
+          if [ -n "$tests" ]; then
+            python3 -m unittest discover -s docs/foundry-atlas -p "test_*.py"
+          else
+            echo "No test_*.py files under docs/foundry-atlas; skipping unit tests."
+          fi
+          verify="$(find docs/foundry-atlas -name 'verify_phase0a.py' -print -quit)"
+          if [ -n "$verify" ]; then
+            python3 "$verify"
+          else
+            echo "verify_phase0a.py is absent under docs/foundry-atlas; skipping."
+          fi
