@@ -53,7 +53,8 @@ private const val PREVIEW_FIELD = "(what is already in the box)"
  */
 @Composable
 fun KeyboardPromptScreen(graph: AppGraph, onClose: () -> Unit) {
-    val settings by graph.settings.flow.collectAsStateWithLifecycle(initialValue = AppSettings())
+    val loadedSettings: AppSettings? by graph.settings.flow.collectAsStateWithLifecycle(initialValue = null)
+    val settings = loadedSettings ?: return
     val keyboard = settings.keyboardSettings
     val scope = rememberCoroutineScope()
     var draft by remember { mutableStateOf(keyboard.prompt) }
