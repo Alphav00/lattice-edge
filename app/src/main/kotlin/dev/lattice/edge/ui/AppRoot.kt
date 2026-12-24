@@ -189,7 +189,9 @@ fun AppRoot(
     val scope = rememberCoroutineScope()
     LaunchedEffect(Unit) {
         withContext(Dispatchers.IO) {
-            StarterPromptPackSeeder.seedIfNeeded(graph.imeDb.dao(), ctx.applicationContext)
+            runCatching {
+                StarterPromptPackSeeder.seedIfNeeded(graph.imeDb.dao(), ctx.applicationContext)
+            }
         }
     }
     LaunchedEffect(editPromptId, editMacroId) {

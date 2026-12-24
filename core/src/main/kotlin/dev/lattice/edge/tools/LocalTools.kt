@@ -33,6 +33,9 @@ object LocalTools {
     const val RECALL = "recall"
     const val DECIDE = "decide"
     const val FRAME = "frame"
+    const val RUNNER_STATUS = "runner_status"
+    const val BOARD_SUMMARY = "board_summary"
+    const val GRAPH_INSPECT = "graph_inspect"
     const val FETCH_URL = "fetch_url"
     const val WEB_SEARCH = "web_search"
 
@@ -73,23 +76,47 @@ object LocalTools {
         // descriptions, one affirmative proposition per yes or no check, key facts first.
         ToolSpec(
             DECIDE,
-            "Pick the best option or check one yes/no condition on-device. Give options or a question, not both.",
+            "Pick or check yes/no on EmbeddingGemma 2 740M CPU bi-encoder. Give options OR question, not both; Score is screen-only.",
             listOf(
                 ToolParamSpec("situation", ParamType.STRING, "The facts the decision depends on, most important first, in plain words."),
                 ToolParamSpec(
                     "options", ParamType.STRING,
-                    "2 to 12 choices, one per line as key: description. Describe each in a self-contained phrase with concrete keywords, " +
+                    "2 to 12 choices, one per line as key: description (or pass question instead, never both). Describe each in a self-contained phrase with concrete keywords, " +
                         "for example 'quit: leave the job now, resign, hand in notice'. Never just 'option 1'.",
                     required = false,
                 ),
                 ToolParamSpec(
                     "question", ParamType.STRING,
-                    "A yes or no check about the situation as one affirmative statement, for example 'The customer wants a refund'. " +
-                        "No negatives and no 'unless'; ask separate questions for exceptions.",
+                    "A yes or no check about the situation as one affirmative statement (or pass options instead, never both), for example 'The customer wants a refund'. " +
+                        "No negatives and no 'unless'; ask separate questions for exceptions. Non-generative bi-encoder scoring; ScoreQuestion is screen-only.",
                     required = false,
                 ),
             ),
-            example = "decide {\"situation\":\"It is raining and I need to go out.\"}",
+            example = "decide {\"situation\":\"It is raining.\",\"options\":\"umbrella: bring umbrella, stay dry\\ncancel: stay home, skip trip\"}",
+        ),
+        ToolSpec(
+            RUNNER_STATUS,
+            "Inspect Runner log status, record count, and head hash from FileCheckpointStore (read-only).",
+            listOf(
+                ToolParamSpec("thread_id", ParamType.STRING, "Runner thread id to inspect. Defaults to 'default'.", required = false),
+            ),
+            example = "runner_status {\"thread_id\":\"default\"}",
+        ),
+        ToolSpec(
+            BOARD_SUMMARY,
+            "Inspect Runner board tile counts, traces, and spend from FileCheckpointStore (read-only).",
+            listOf(
+                ToolParamSpec("thread_id", ParamType.STRING, "Runner thread id to summarize. Defaults to 'default'.", required = false),
+            ),
+            example = "board_summary {\"thread_id\":\"default\"}",
+        ),
+        ToolSpec(
+            GRAPH_INSPECT,
+            "Validate and inspect a Runner graph JSON (nodes, edges, limits, canonical sha256; read-only).",
+            listOf(
+                ToolParamSpec("graph_json", ParamType.STRING, "Bounded lattice-runner/graph@1 JSON document to validate and summarize.", required = false),
+            ),
+            example = "graph_inspect {\"graph_json\":\"{}\"}",
         ),
         ToolSpec(
             FRAME,

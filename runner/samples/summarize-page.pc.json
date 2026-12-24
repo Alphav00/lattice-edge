@@ -11,23 +11,26 @@
     "max_tokens": 4000,
     "max_cost_usd": 0.05,
     "total_wall_seconds": 120,
-    "max_node_runs": 14
+    "max_node_runs": 20
   },
   "nodes": [
     { "id": "url", "kind": "input", "params": { "field": "url" } },
     { "id": "fetch", "kind": "tool", "mode": "transmit", "seat": "fetch_url", "params": { "name": "fetch_url" } },
-    { "id": "ask", "kind": "prompt", "params": { "template": "Summarize this page in five short bullets. Keep every number exact and end with the page address.\n\n{{input}}" } },
-    { "id": "summarize", "kind": "model", "mode": "transmit", "seat": "cloud", "limits": { "max_tokens": 1500 } },
+    { "id": "ask", "kind": "prompt", "params": { "template": "Page address: {{input}}" } },
+    { "id": "summarize", "kind": "model", "mode": "transmit", "seat": "cloud", "params": { "asks": "Summarize this page in five short bullets. Keep every number exact and end with the page address." }, "limits": { "max_tokens": 1500 } },
     { "id": "audit", "kind": "model", "mode": "transmit", "seat": "cloud", "limits": { "max_tokens": 800 } },
-    { "id": "check", "kind": "branch", "params": { "on": "audit" } },
+    { "id": "decide", "kind": "decide", "mode": "transmit", "seat": "decision_maker", "params": { "mode": "yes_no" } },
+    { "id": "check", "kind": "branch", "params": { "on": "decide" } },
     { "id": "result", "kind": "sink", "params": { "reason": "summary passed audit" } }
   ],
   "edges": [
     { "from": "url", "to": "fetch" },
+    { "from": "url", "to": "ask" },
     { "from": "fetch", "to": "ask" },
     { "from": "ask", "to": "summarize" },
     { "from": "summarize", "to": "audit" },
-    { "from": "audit", "to": "check" },
+    { "from": "audit", "to": "decide" },
+    { "from": "decide", "to": "check" },
     { "from": "check", "to": "result", "condition": "pass" },
     { "from": "check", "to": "summarize", "type": "loopBack", "condition": "fail", "budget": { "max_iterations": 2 } }
   ]
