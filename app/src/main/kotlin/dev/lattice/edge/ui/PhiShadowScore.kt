@@ -1,6 +1,8 @@
 package dev.lattice.edge.ui
 
+import java.io.Closeable
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
 import kotlin.math.sqrt
@@ -11,6 +13,7 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -38,7 +41,7 @@ internal enum class ShadowStatus {
     /** A cosine was computed. */
     OK,
 
-    /** No embedder on this phone, or nothing to compare. */
+    /** No embedder on this phone, scorer closed, or nothing to compare. */
     UNAVAILABLE,
 
     /** The embedder threw, or gave a vector the contract does not accept. */
@@ -47,7 +50,7 @@ internal enum class ShadowStatus {
     /** The pass ran out of time. */
     TIMEOUT,
 
-    /** An earlier pass was still draining its native call, so this one never started. */
+    /** An earlier pass is still within its await window, or all bounded worker threads are saturated. */
     SKIPPED_SHADOW_BUSY,
 }
 
@@ -115,14 +118,18 @@ internal object PhiShadowMath {
     }
 }
 
+private const val MAX_SHADOW_WORKERS = 2
+
 /**
  * Bounded workers for blocking native embedding. Two daemon threads are enough for the single in-flight
- * pass plus one replacement while a timed-out native call is still draining. The pool is fixed, so a
- * native call that ignores cancellation can never create unbounded threads or hold the UI or Gemma lane.
+ * pass plus one replacement while a timed-out native call is still draining. Combined with
+ * [ShadowScorer.maxConcurrentWorkers], both thread count and in-flight work are strictly bounded so a
+ * native call that ignores cancellation can never spawn unbounded threads, queue unbounded tasks, or hold
+ * the UI or Gemma lane.
  */
 private val ShadowWorker: CoroutineDispatcher by lazy {
     val count = AtomicInteger()
-    Executors.newFixedThreadPool(2) { r ->
+    Executors.newFixedThreadPool(MAX_SHADOW_WORKERS) { r ->
         Thread(r, "phi-shadow-${count.incrementAndGet()}").apply { isDaemon = true }
     }.asCoroutineDispatcher()
 }
@@ -130,24 +137,58 @@ private val ShadowWorker: CoroutineDispatcher by lazy {
 /**
  * Runs one shadow pass and lets nothing else feel it.
  *
- * The [mutex] is the single lane: a pass that is still draining its native call makes the next one report
- * [ShadowStatus.SKIPPED_SHADOW_BUSY]. The native work runs on a separate bounded [dispatcher], and the
- * deadline is enforced on the caller's side, so a call that ignores cancellation cannot hold the caller or
- * the lane. A late worker result is dropped because only the awaited value is ever returned; a pass whose
- * epoch is no longer the caller's current one is dropped too, so a late answer never lands on a newer turn.
+ * The [mutex] guards the caller await window and is released in [finally] on completion or timeout, so
+ * [ShadowStatus.SKIPPED_SHADOW_BUSY] from the mutex spans only an active await. Separate from the mutex,
+ * [activeWorkers] caps concurrent worker executions at [maxConcurrentWorkers]: if all bounded worker threads
+ * are already saturated draining timed-out native calls, additional passes fail fast with
+ * [ShadowStatus.SKIPPED_SHADOW_BUSY] instead of queueing unboundedly on [dispatcher].
+ *
+ * Lifecycle ownership: the caller or screen/controller that creates a [ShadowScorer] owns its lifecycle and
+ * should call [close] when tearing down to cancel [workerScope]. Late worker results after timeout are
+ * discarded; late worker exceptions thrown after the caller has timed out are surfaced to [onWorkerError]
+ * rather than silently swallowed in an unawaited [Deferred].
  */
 internal class ShadowScorer(
     private val embedder: ShadowEmbedder,
     dispatcher: CoroutineDispatcher = ShadowWorker,
     private val timeoutMs: Long = PhiShadowContract.TIMEOUT_MS,
-) {
+    private val maxConcurrentWorkers: Int = MAX_SHADOW_WORKERS,
+    private val onWorkerError: (Throwable) -> Unit = { t ->
+        System.err.println("ShadowScorer late worker failure: ${t.javaClass.simpleName}: ${t.message}")
+    },
+) : Closeable {
     private val mutex = Mutex()
     private val workerScope = CoroutineScope(SupervisorJob() + dispatcher)
+    private val activeWorkers = AtomicInteger(0)
+    private val closed = AtomicBoolean(false)
+
+    /** Number of worker slots currently occupied (including timed-out native calls still draining). */
+    internal val activeWorkerCount: Int
+        get() = activeWorkers.get()
+
+    /**
+     * Cancels [workerScope] and prevents further passes from starting. Any native call already blocked on
+     * a worker thread drains on its daemon thread and its late result is ignored.
+     */
+    override fun close() {
+        if (closed.compareAndSet(false, true)) {
+            workerScope.cancel()
+        }
+    }
+
+    private fun tryAcquireWorkerSlot(): Boolean {
+        while (true) {
+            val current = activeWorkers.get()
+            if (current >= maxConcurrentWorkers) return false
+            if (activeWorkers.compareAndSet(current, current + 1)) return true
+        }
+    }
 
     /**
      * Scores [tileText] against [noteText] for [tileId]. Returns null when the pass is stale by the time it
      * finishes, so the caller stores nothing. It never throws and never holds the caller longer than
-     * [timeoutMs]. The lane is released in [finally], so a timed-out native call cannot block later passes.
+     * [timeoutMs]. The lane is released in [finally], so a timed-out native call cannot block later passes
+     * unless all [maxConcurrentWorkers] slots are saturated.
      */
     suspend fun score(
         tileId: String,
@@ -159,32 +200,80 @@ internal class ShadowScorer(
         if (tileText.isBlank() || noteText.isBlank()) {
             return ShadowScore(tileId, ShadowStatus.UNAVAILABLE, null, PhiShadowContract.DIM, 0L, epoch, "nothing to compare")
         }
+        if (closed.get()) {
+            return ShadowScore(tileId, ShadowStatus.UNAVAILABLE, null, PhiShadowContract.DIM, 0L, epoch, "shadow scorer closed")
+        }
         if (!mutex.tryLock()) {
             return ShadowScore(tileId, ShadowStatus.SKIPPED_SHADOW_BUSY, null, PhiShadowContract.DIM, 0L, epoch, "an earlier pass is still running")
         }
         val started = System.nanoTime()
         var work: Deferred<ShadowScore>? = null
+        val callerDone = AtomicBoolean(false)
         try {
-            work = workerScope.async { compute(tileId, tileText, noteText, epoch) }
+            if (closed.get()) {
+                return ShadowScore(tileId, ShadowStatus.UNAVAILABLE, null, PhiShadowContract.DIM, 0L, epoch, "shadow scorer closed")
+            }
+            if (!tryAcquireWorkerSlot()) {
+                return ShadowScore(
+                    tileId,
+                    ShadowStatus.SKIPPED_SHADOW_BUSY,
+                    null,
+                    PhiShadowContract.DIM,
+                    0L,
+                    epoch,
+                    "shadow worker pool saturated ($maxConcurrentWorkers workers draining)",
+                )
+            }
+            val slotReleased = AtomicBoolean(false)
+            fun releaseSlot() {
+                if (slotReleased.compareAndSet(false, true)) {
+                    activeWorkers.decrementAndGet()
+                }
+            }
+            work = workerScope.async {
+                try {
+                    compute(tileId, tileText, noteText, epoch)
+                } catch (c: CancellationException) {
+                    throw c
+                } catch (t: Throwable) {
+                    if (callerDone.get()) {
+                        runCatching { onWorkerError(t) }
+                    }
+                    throw t
+                } finally {
+                    releaseSlot()
+                }
+            }
+            work.invokeOnCompletion { releaseSlot() }
             val raw = withTimeoutOrNull(timeoutMs) { work.await() }
                 ?: ShadowScore(tileId, ShadowStatus.TIMEOUT, null, PhiShadowContract.DIM, 0L, epoch, "the pass ran out of time")
             val finished = raw.copy(latencyMs = (System.nanoTime() - started) / 1_000_000L)
             return if (currentEpoch() == epoch) finished else null
         } catch (c: CancellationException) {
+            if (closed.get()) {
+                return ShadowScore(tileId, ShadowStatus.UNAVAILABLE, null, PhiShadowContract.DIM, (System.nanoTime() - started) / 1_000_000L, epoch, "shadow scorer closed")
+            }
             throw c
         } catch (t: Throwable) {
             // OutOfMemoryError and UnsatisfiedLinkError land here too: a shadow pass never takes the board down.
             val failed = ShadowScore(tileId, ShadowStatus.ERROR, null, PhiShadowContract.DIM, (System.nanoTime() - started) / 1_000_000L, epoch, t.javaClass.simpleName)
             return if (currentEpoch() == epoch) failed else null
         } finally {
-            // A late native return is never awaited or returned. Cancel the worker to release its
-            // references; a call that ignores cancellation stays on its bounded thread and is ignored.
+            // Mark caller done before cancelling so any late exception thrown by a draining native call
+            // is surfaced via onWorkerError rather than silently dropped inside an unawaited Deferred.
+            callerDone.set(true)
             if (work?.isActive == true) work.cancel()
             mutex.unlock()
         }
     }
 
-    /** Runs entirely on the bounded worker, so no native call touches the caller's dispatcher. */
+    /**
+     * Runs entirely on the bounded worker, so no native call touches the caller's dispatcher.
+     *
+     * Note: declared `suspend` to satisfy the [ShadowEmbedder] interface, but real native embedder calls
+     * block the worker thread without cooperating with coroutine cancellation. Callers must not rely on
+     * cooperative cancellation inside this method.
+     */
     private suspend fun compute(tileId: String, tileText: String, noteText: String, epoch: Long): ShadowScore {
         if (embedder.signature() == null) {
             return ShadowScore(tileId, ShadowStatus.UNAVAILABLE, null, PhiShadowContract.DIM, 0L, epoch, "no embedder on this phone")
