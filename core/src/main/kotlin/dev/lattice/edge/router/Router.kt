@@ -461,19 +461,18 @@ class Router(
                 } catch (_: Exception) {
                 }
                 val history = historyFor(id, req)
-                // The engine's tokenizer is native and can block; the fit must not run on the UI thread (#329).
-                val (fit, summarised) = withContext(tokenDispatcher) { fitFor(engine, history, req.contextTokens) }
-                // Sizing is for stats only: if it fails, the start event still goes out, without a size.
-                val sized = runCatching { promptSized(engine, fit, req.contextTokens) }.getOrNull()
-                if (previous == null) emit(RouterEvent.Started(id, d, sized))
-                else emit(RouterEvent.FellBack(previous, id, lastError, sized))
-
                 val engineTools = when {
                     id == EngineId.NANO || id == EngineId.GGUF -> emptyList()
                     id == EngineId.GEMMA && !gemmaSupportsTools() -> emptyList()
                     req.toolsEnabled && turnTools.isNotEmpty() -> turnTools
                     else -> emptyList()
                 }
+                // The engine's tokenizer is native and can block; the fit must not run on the UI thread (#329).
+                val (fit, summarised) = withContext(tokenDispatcher) { fitFor(engine, history, req.contextTokens, engineTools) }
+                // Sizing is for stats only: if it fails, the start event still goes out, without a size.
+                val sized = runCatching { promptSized(engine, fit, req.contextTokens) }.getOrNull()
+                if (previous == null) emit(RouterEvent.Started(id, d, sized))
+                else emit(RouterEvent.FellBack(previous, id, lastError, sized))
                 runCatching {
                     onToolsOffered(
                         if (req.private) ToolOffer.privateTurn(id, engineTools.map { it.name })
@@ -630,7 +629,12 @@ class Router(
      * (Nano, with its own character budget) get it unchanged.
      */
     /** The fitted history for [engine], and how many older exchanges came in as a summary (CC.3). */
-    private suspend fun fitFor(engine: ChatEngine, history: List<ChatMsg>, cap: Int? = null): Pair<ContextBudget.Fit, Int> {
+    private suspend fun fitFor(
+        engine: ChatEngine,
+        history: List<ChatMsg>,
+        cap: Int? = null,
+        tools: List<ToolSpec> = emptyList(),
+    ): Pair<ContextBudget.Fit, Int> {
         val counter = RealTokenCounter(engine)
         // The user's context size may shrink the window; it can never grow it past what the engine loaded.
         val window = engine.contextTokens?.let { if (cap == null) it else minOf(it, cap) }
@@ -639,21 +643,25 @@ class Router(
             return ContextBudget.Fit(history, 0, 0, 0, if (counter.failed) ContextBudget.estimate(history) else total) to 0
         }
         val w = ContextBudget.windowFor(window, engine.replyTokens)
+        // Fixed overhead (#483): active tool schemas are measured and subtracted before fitting history.
+        val toolTokens = ContextBudget.toolSchemaTokens(tools, counter::count)
+        val toolTokensEst = ContextBudget.toolSchemaTokens(tools)
         var (source, keepFirst) = pruned(engine.id, history, w)
         var summarised = 0
         val c = compressor
-        if (c != null && ContextBudget.estimate(history) > w.inputBudget) {
-            // Summaries take at most a fifth of the prompt room (about 4 characters a token).
-            c.summaryMessage(history, maxChars = w.inputBudget * 4 / 5)?.let { (msg, n) ->
+        if (c != null && ContextBudget.estimate(history) + toolTokens > w.inputBudget) {
+            // Summaries take at most a fifth of the prompt room and the window-scaled summary cap (#483).
+            val summaryChars = minOf(w.inputBudget * 4 / 5, ContextBudget.summaryMaxChars(w))
+            c.summaryMessage(history, maxChars = summaryChars)?.let { (msg, n) ->
                 val at = source.indexOfFirst { it.role != Role.SYSTEM }.let { if (it < 0) source.size else it }
                 source = c.withSummary(source, msg)
                 keepFirst = keepFirst.map { if (it >= at) it + 1 else it }
                 summarised = n
             }
         }
-        val fit = ContextBudget.fit(source, w, tokenCounter = counter::count, keepFirst = keepFirst)
+        val fit = ContextBudget.fit(source, w, tokenCounter = counter::count, keepFirst = keepFirst, toolTokens = toolTokens)
         // One fit never mixes real counts with estimates: if the counter gave out part way, size it all again.
-        val out = if (counter.failed) ContextBudget.fit(source, w, keepFirst = keepFirst) else fit
+        val out = if (counter.failed) ContextBudget.fit(source, w, keepFirst = keepFirst, toolTokens = toolTokensEst) else fit
         if (c != null) scheduleSummaries(c, engine.id, history, out.history)
         // A summary the fit could not keep did not reach the model.
         return out to (if (out.history.any { it.summary }) summarised else 0)
