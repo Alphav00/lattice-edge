@@ -29,6 +29,9 @@ jobs:
             echo "docs/foundry-atlas is absent on this ref; nothing to run."
             exit 0
           fi
+          if [ -f docs/foundry-atlas/requirements.txt ]; then
+            python3 -m pip install --quiet -r docs/foundry-atlas/requirements.txt
+          fi
           tests="$(find docs/foundry-atlas -name 'test_*.py' -print)"
           if [ -n "$tests" ]; then
             python3 -m unittest discover -s docs/foundry-atlas -p "test_*.py"
