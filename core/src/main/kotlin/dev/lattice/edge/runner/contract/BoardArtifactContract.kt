@@ -2,6 +2,9 @@ package dev.lattice.edge.runner.contract
 
 /**
  * Closed artifact contract definitions for Lattice Edge board-shaped execution graphs (v0.1.0).
+ *
+ * Every numeric ceiling and string-length cap mirrors
+ * `schemas/board-graph/lattice-edge.board-graph.v0.1.0.schema.json` identically.
  */
 enum class ArtifactType {
     NONE,
@@ -102,6 +105,27 @@ data class ValidationResult(
 
 object BoardArtifactContract {
     const val SCHEMA_VERSION = "0.1.0"
+
+    /** Pre-parse raw UTF-8 payload byte cap (256 KiB). */
+    const val MAX_PAYLOAD_BYTES = 262_144
+
+    /** Hard absolute budget ceilings (mirrored identically in JSON Schema v0.1.0). */
+    const val MIN_NODES = 1
+    const val MAX_NODES_CEILING = 64
+    const val MIN_EDGES = 0
+    const val MAX_EDGES_CEILING = 128
+    const val MIN_TOTAL_ITERATIONS = 1
+    const val MAX_TOTAL_ITERATIONS_CEILING = 32
+    const val MIN_WALL_TIME_MS = 1_000L
+    const val MAX_WALL_TIME_MS_CEILING = 600_000L
+
+    /** Mirrored string length caps (identical to JSON Schema v0.1.0). */
+    const val SEAT_ROLE_MAX_LEN = 64
+    const val SEAT_LABEL_MAX_LEN = 64
+    const val LOOP_LABEL_MAX_LEN = 64
+    const val LOOP_TERMINATION_MAX_LEN = 256
+    const val RECORDED_AT_ISO_MIN_LEN = 20
+    const val RECORDED_AT_ISO_MAX_LEN = 64
 
     val GRAPH_ID_REGEX = Regex("^[a-z][a-z0-9_-]{2,63}$")
     val ID_REGEX = Regex("^[a-z][a-z0-9_-]{0,63}$")

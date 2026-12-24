@@ -14,18 +14,30 @@ import kotlinx.serialization.json.longOrNull
  * Pure Kotlin validator for Lattice Edge board-artifact graphs (`v0.1.0`).
  *
  * Enforces:
- * 1. Closed schema keys (no unknown properties) and exact `schema_version == "0.1.0"`.
- * 2. Closed `ArtifactType` and `NodeType` enums and identifier patterns.
- * 3. Endpoint integrity for edges and artifacts.
- * 4. Artifact contract matching across nodes, edges, and produced artifacts.
- * 5. Board-shaped cycle rule: cycles are rejected unless broken by a declared `loop` edge.
- * 6. Semantic uniqueness for node, edge, artifact, and receipt IDs.
- * 7. Legal state transitions between node types.
- * 8. Seat registry integrity (referenced and enabled), receipt integrity (cross-linked and
- *    seat-matched), and graph budget enforcement.
+ * 1. Pre-parse UTF-8 payload byte cap (`MAX_PAYLOAD_BYTES` = 256 KiB).
+ * 2. Strict duplicate-key rejection at every JSON object nesting depth before parsing.
+ * 3. Closed schema keys (no unknown properties) and exact `schema_version == "0.1.0"`.
+ * 4. Closed `ArtifactType`/`NodeType` enums, identifier patterns, ISO-8601 receipt timestamps,
+ *    and mirrored string length caps matching the JSON Schema.
+ * 5. Hard absolute budget ceilings (`max_nodes`, `max_edges`, `max_total_iterations`,
+ *    `max_wall_time_ms`) plus runtime `elapsedWallTimeMs` enforcement when provided.
+ *    When `elapsedWallTimeMs` is omitted (static pre-run validation), `max_wall_time_ms` is
+ *    validated against its bounds and remains declarative until runtime.
+ * 6. Endpoint integrity for edges and artifacts.
+ * 7. Artifact completeness (exactly one artifact per producing node; no NONE artifacts) and
+ *    contract matching across nodes, edges, and produced artifacts.
+ * 8. Receipt uniqueness (one receipt per node; no reuse across nodes) and no orphan receipts.
+ * 9. Board-shaped cycle rule: cycles are rejected unless broken by a declared `loop` edge.
+ * 10. Graph shape rule: multiple `START` nodes are always rejected. Standalone subgraph fragments
+ *     are allowed by default (`requireFullJourney = false`); when `requireFullJourney = true`,
+ *     exactly one `START`, at least one `TERMINAL`, and reachability from `START` are enforced.
  */
 object BoardGraphValidator {
     private val json = Json { ignoreUnknownKeys = false; isLenient = false }
+
+    private val iso8601Regex = Regex(
+        "^(\\d{4})-(\\d{2})-(\\d{2})T(\\d{2}):(\\d{2}):(\\d{2})(?:\\.\\d{1,9})?(Z|[+-](\\d{2}):(\\d{2}))$",
+    )
 
     private val rootKeys = setOf(
         "schema_version",
@@ -45,7 +57,30 @@ object BoardGraphValidator {
     private val artifactKeys = setOf("id", "type", "producer_node_id", "receipt_id")
     private val receiptKeys = setOf("id", "producer_seat", "sha256", "recorded_at_iso")
 
-    fun validateJson(rawJson: String): ValidationResult {
+    fun validateJson(
+        rawJson: String,
+        elapsedWallTimeMs: Long? = null,
+        requireFullJourney: Boolean = false,
+    ): ValidationResult {
+        val byteSize = rawJson.toByteArray(Charsets.UTF_8).size
+        if (byteSize > BoardArtifactContract.MAX_PAYLOAD_BYTES) {
+            return ValidationResult(
+                graph = null,
+                issues = listOf(
+                    ValidationIssue(
+                        "PAYLOAD_TOO_LARGE",
+                        "$",
+                        "Payload size $byteSize bytes exceeds maximum allowed ${BoardArtifactContract.MAX_PAYLOAD_BYTES} bytes",
+                    ),
+                ),
+            )
+        }
+
+        val duplicateKeyIssues = findDuplicateObjectKeys(rawJson)
+        if (duplicateKeyIssues.isNotEmpty()) {
+            return ValidationResult(graph = null, issues = duplicateKeyIssues)
+        }
+
         val issues = mutableListOf<ValidationIssue>()
         val rootElement = try {
             json.parseToJsonElement(rawJson)
@@ -100,7 +135,7 @@ object BoardGraphValidator {
                 artifacts = artifacts,
                 receipts = receipts,
             )
-            validateSemantics(parsed, issues)
+            validateSemantics(parsed, elapsedWallTimeMs, requireFullJourney, issues)
             parsed
         } else {
             null
@@ -112,7 +147,12 @@ object BoardGraphValidator {
         )
     }
 
-    private fun validateSemantics(graph: BoardGraph, issues: MutableList<ValidationIssue>) {
+    private fun validateSemantics(
+        graph: BoardGraph,
+        elapsedWallTimeMs: Long?,
+        requireFullJourney: Boolean,
+        issues: MutableList<ValidationIssue>,
+    ) {
         // 1. Semantic uniqueness
         val nodesById = linkedMapOf<String, BoardNode>()
         graph.nodes.forEachIndexed { idx, node ->
@@ -162,7 +202,7 @@ object BoardGraphValidator {
             }
         }
 
-        // 2. Budget enforcement
+        // 2. Budget enforcement (node count, edge count, Long-summed loop iterations, optional runtime wall time)
         if (graph.nodes.size > graph.budget.maxNodes) {
             issues += ValidationIssue(
                 "BUDGET_MAX_NODES_EXCEEDED",
@@ -177,16 +217,26 @@ object BoardGraphValidator {
                 "Edge count ${graph.edges.size} exceeds budget.max_edges (${graph.budget.maxEdges})",
             )
         }
-        val totalLoopIterations = graph.edges.sumOf { it.loop?.maxIterations ?: 0 }
-        if (totalLoopIterations > graph.budget.maxTotalIterations) {
+        val totalLoopIterations: Long = graph.edges.fold(0L) { acc, edge ->
+            acc + (edge.loop?.maxIterations?.toLong() ?: 0L)
+        }
+        if (totalLoopIterations > graph.budget.maxTotalIterations.toLong()) {
             issues += ValidationIssue(
                 "BUDGET_MAX_ITERATIONS_EXCEEDED",
                 "$.edges",
                 "Total loop max_iterations ($totalLoopIterations) exceeds budget.max_total_iterations (${graph.budget.maxTotalIterations})",
             )
         }
+        if (elapsedWallTimeMs != null && elapsedWallTimeMs > graph.budget.maxWallTimeMs) {
+            issues += ValidationIssue(
+                "BUDGET_MAX_WALL_TIME_EXCEEDED",
+                "$.budget.max_wall_time_ms",
+                "Elapsed wall time ${elapsedWallTimeMs}ms exceeds budget.max_wall_time_ms (${graph.budget.maxWallTimeMs}ms)",
+            )
+        }
 
-        // 3. Node contracts, seat registry, and receipt integrity
+        // 3. Node contracts, seat registry, and unique per-node receipt integrity
+        val receiptOwners = mutableMapOf<String, String>()
         graph.nodes.forEachIndexed { idx, node ->
             val allowedIn = BoardArtifactContract.allowedInputs(node.type)
             if (node.artifactIn !in allowedIn) {
@@ -220,6 +270,15 @@ object BoardGraphValidator {
                 )
             }
 
+            val existingOwner = receiptOwners.putIfAbsent(node.receiptId, node.id)
+            if (existingOwner != null && existingOwner != node.id) {
+                issues += ValidationIssue(
+                    "DUPLICATE_RECEIPT_USAGE",
+                    "$.nodes[$idx].receipt_id",
+                    "Receipt '${node.receiptId}' is already used by node '${existingOwner}' and cannot be reused by '${node.id}'",
+                )
+            }
+
             val receipt = receiptsById[node.receiptId]
             if (receipt == null) {
                 issues += ValidationIssue(
@@ -236,13 +295,20 @@ object BoardGraphValidator {
             }
         }
 
-        // 4. Receipt producer seats must also exist in seat registry
+        // 4. Receipt producer seats must exist in registry; reject orphan receipts
         graph.receipts.forEachIndexed { idx, receipt ->
             if (receipt.producerSeat !in graph.seats) {
                 issues += ValidationIssue(
                     "UNKNOWN_SEAT",
                     "$.receipts[$idx].producer_seat",
                     "Receipt '${receipt.id}' references unregistered producer_seat '${receipt.producerSeat}'",
+                )
+            }
+            if (receipt.id !in receiptOwners) {
+                issues += ValidationIssue(
+                    "ORPHAN_RECEIPT",
+                    "$.receipts[$idx].id",
+                    "Receipt '${receipt.id}' is not referenced by any node",
                 )
             }
         }
@@ -290,8 +356,16 @@ object BoardGraphValidator {
             }
         }
 
-        // 6. Artifact producer & receipt integrity
+        // 6. Artifact producer, completeness (exactly 1 per producing node), and receipt integrity
+        val artifactsByProducer = mutableMapOf<String, MutableList<BoardArtifact>>()
         graph.artifacts.forEachIndexed { idx, artifact ->
+            if (artifact.type == ArtifactType.NONE) {
+                issues += ValidationIssue(
+                    "ARTIFACT_CONTRACT_MISMATCH",
+                    "$.artifacts[$idx].type",
+                    "Artifact '${artifact.id}' cannot have type NONE",
+                )
+            }
             val producer = nodesById[artifact.producerNodeId]
             if (producer == null) {
                 issues += ValidationIssue(
@@ -300,6 +374,7 @@ object BoardGraphValidator {
                     "Artifact '${artifact.id}' references missing producer node '${artifact.producerNodeId}'",
                 )
             } else {
+                artifactsByProducer.getOrPut(producer.id) { mutableListOf() }.add(artifact)
                 if (artifact.type != producer.artifactOut) {
                     issues += ValidationIssue(
                         "ARTIFACT_CONTRACT_MISMATCH",
@@ -324,13 +399,83 @@ object BoardGraphValidator {
             }
         }
 
-        // 7. Board-shaped cycle rule: removing declared loop edges must yield a DAG
+        nodesById.values.forEachIndexed { idx, node ->
+            if (node.artifactOut != ArtifactType.NONE) {
+                val produced = artifactsByProducer[node.id].orEmpty()
+                if (produced.isEmpty()) {
+                    issues += ValidationIssue(
+                        "MISSING_ARTIFACT",
+                        "$.artifacts",
+                        "Producing node '${node.id}' (${node.artifactOut}) has no matching entry in artifacts",
+                    )
+                } else if (produced.size > 1) {
+                    issues += ValidationIssue(
+                        "DUPLICATE_ARTIFACT_FOR_PRODUCER",
+                        "$.artifacts",
+                        "Producing node '${node.id}' must produce exactly 1 artifact, found ${produced.size}",
+                    )
+                }
+            }
+        }
+
+        // 7. Graph shape rule (multiple START always rejected; full journey checks optional)
+        val startNodes = nodesById.values.filter { it.type == NodeType.START }
+        if (startNodes.size > 1) {
+            issues += ValidationIssue(
+                "MULTIPLE_START_NODES",
+                "$.nodes",
+                "Graph must contain at most 1 START node, found ${startNodes.size}",
+            )
+        }
+        if (requireFullJourney) {
+            if (startNodes.isEmpty()) {
+                issues += ValidationIssue(
+                    "MISSING_START_NODE",
+                    "$.nodes",
+                    "Full journey graph must contain exactly 1 START node",
+                )
+            }
+            val terminalNodes = nodesById.values.filter { it.type == NodeType.TERMINAL }
+            if (terminalNodes.isEmpty()) {
+                issues += ValidationIssue(
+                    "MISSING_TERMINAL_NODE",
+                    "$.nodes",
+                    "Full journey graph must contain at least 1 TERMINAL node",
+                )
+            }
+            if (startNodes.size == 1) {
+                val adjacency = nodesById.keys.associateWith { mutableListOf<String>() }
+                graph.edges.forEach { edge ->
+                    if (edge.from in nodesById && edge.to in nodesById) {
+                        adjacency.getValue(edge.from).add(edge.to)
+                    }
+                }
+                val visited = mutableSetOf<String>()
+                val queue = ArrayDeque(listOf(startNodes.first().id))
+                visited += startNodes.first().id
+                while (queue.isNotEmpty()) {
+                    val current = queue.removeFirst()
+                    for (next in adjacency.getValue(current)) {
+                        if (visited.add(next)) queue.addLast(next)
+                    }
+                }
+                val unreachable = (nodesById.keys - visited).sorted()
+                if (unreachable.isNotEmpty()) {
+                    issues += ValidationIssue(
+                        "UNREACHABLE_NODE",
+                        "$.nodes",
+                        "Unreachable nodes from START '${startNodes.first().id}': ${unreachable.joinToString(", ")}",
+                    )
+                }
+            }
+        }
+
+        // 8. Board-shaped cycle rule: removing declared loop edges must yield a DAG
         detectUndeclaredCycle(nodesById.keys, graph.edges, issues)
     }
 
     /**
-     * Checks whether the non-loop subgraph contains any directed cycle using Kahn's topological sort
-     * (with DFS fallback message naming the cycle-participating nodes).
+     * Checks whether the non-loop subgraph contains any directed cycle using Kahn's topological sort.
      */
     private fun detectUndeclaredCycle(
         nodeIds: Set<String>,
@@ -368,6 +513,148 @@ object BoardGraphValidator {
         }
     }
 
+    /**
+     * Scans raw JSON text for duplicate keys at any object nesting depth before
+     * `kotlinx.serialization` discards earlier values.
+     */
+    private fun findDuplicateObjectKeys(raw: String): List<ValidationIssue> {
+        val issues = mutableListOf<ValidationIssue>()
+        val frames = ArrayDeque<MutableSet<String>>()
+        val expectKey = ArrayDeque<Boolean>()
+        val inObject = ArrayDeque<Boolean>()
+        val pathStack = ArrayDeque<String>()
+        var i = 0
+        val n = raw.length
+
+        while (i < n) {
+            when (val ch = raw[i]) {
+                ' ', '\t', '\r', '\n' -> i++
+                '{' -> {
+                    frames.addLast(mutableSetOf())
+                    expectKey.addLast(true)
+                    inObject.addLast(true)
+                    pathStack.addLast(if (pathStack.isEmpty()) "$" else pathStack.last())
+                    i++
+                }
+                '[' -> {
+                    inObject.addLast(false)
+                    i++
+                }
+                '}' -> {
+                    if (inObject.isNotEmpty() && inObject.last()) {
+                        inObject.removeLast()
+                        frames.removeLast()
+                        expectKey.removeLast()
+                        pathStack.removeLast()
+                    }
+                    i++
+                }
+                ']' -> {
+                    if (inObject.isNotEmpty() && !inObject.last()) {
+                        inObject.removeLast()
+                    }
+                    i++
+                }
+                ',' -> {
+                    if (inObject.isNotEmpty() && inObject.last() && expectKey.isNotEmpty()) {
+                        expectKey[expectKey.lastIndex] = true
+                    }
+                    i++
+                }
+                ':' -> {
+                    if (inObject.isNotEmpty() && inObject.last() && expectKey.isNotEmpty()) {
+                        expectKey[expectKey.lastIndex] = false
+                    }
+                    i++
+                }
+                '"' -> {
+                    val (parsed, nextIdx) = readJsonString(raw, i) ?: break
+                    if (inObject.isNotEmpty() && inObject.last() && expectKey.isNotEmpty() && expectKey.last()) {
+                        val seen = frames.last()
+                        val fullPath = "${pathStack.last()}.$parsed"
+                        if (!seen.add(parsed)) {
+                            issues += ValidationIssue(
+                                "DUPLICATE_JSON_KEY",
+                                fullPath,
+                                "Duplicate JSON key '$parsed' is forbidden at '$fullPath'",
+                            )
+                        }
+                    }
+                    i = nextIdx
+                }
+                else -> i++
+            }
+        }
+        return issues
+    }
+
+    private fun readJsonString(raw: String, start: Int): Pair<String, Int>? {
+        val sb = StringBuilder()
+        var i = start + 1
+        while (i < raw.length) {
+            val ch = raw[i]
+            if (ch == '\\') {
+                if (i + 1 >= raw.length) return null
+                when (val esc = raw[i + 1]) {
+                    '"', '\\', '/' -> sb.append(esc)
+                    'b' -> sb.append('\b')
+                    'f' -> sb.append('\u000C')
+                    'n' -> sb.append('\n')
+                    'r' -> sb.append('\r')
+                    't' -> sb.append('\t')
+                    'u' -> {
+                        if (i + 5 >= raw.length) return null
+                        val hex = raw.substring(i + 2, i + 6)
+                        val code = hex.toIntOrNull(16) ?: return null
+                        sb.append(code.toChar())
+                        i += 4
+                    }
+                    else -> sb.append(esc)
+                }
+                i += 2
+            } else if (ch == '"') {
+                return sb.toString() to (i + 1)
+            } else {
+                sb.append(ch)
+                i++
+            }
+        }
+        return null
+    }
+
+    private fun isValidIso8601Timestamp(value: String): Boolean {
+        if (value.length < BoardArtifactContract.RECORDED_AT_ISO_MIN_LEN ||
+            value.length > BoardArtifactContract.RECORDED_AT_ISO_MAX_LEN
+        ) {
+            return false
+        }
+        val match = iso8601Regex.matchEntire(value) ?: return false
+        val year = match.groupValues[1].toInt()
+        val month = match.groupValues[2].toInt()
+        val day = match.groupValues[3].toInt()
+        val hour = match.groupValues[4].toInt()
+        val minute = match.groupValues[5].toInt()
+        val second = match.groupValues[6].toInt()
+        val tz = match.groupValues[7]
+
+        if (month !in 1..12) return false
+        val isLeap = (year % 4 == 0 && year % 100 != 0) || (year % 400 == 0)
+        val maxDay = when (month) {
+            1, 3, 5, 7, 8, 10, 12 -> 31
+            4, 6, 9, 11 -> 30
+            2 -> if (isLeap) 29 else 28
+            else -> return false
+        }
+        if (day !in 1..maxDay) return false
+        if (hour !in 0..23 || minute !in 0..59 || second !in 0..59) return false
+        if (tz != "Z") {
+            val tzHour = match.groupValues[8].toInt()
+            val tzMinute = match.groupValues[9].toInt()
+            if (tzHour !in 0..23 || tzMinute !in 0..59) return false
+        }
+        return true
+    }
+
     private fun parseSeats(element: JsonElement?, issues: MutableList<ValidationIssue>): Map<String, SeatEntry>? {
         val obj = element as? JsonObject ?: run {
             issues += ValidationIssue("MISSING_OR_INVALID_FIELD", "$.seats", "seats must be a non-empty object")
@@ -392,8 +679,8 @@ object BoardGraphValidator {
                 continue
             }
             checkClosedKeys(entryObj, seatKeys, path, issues)
-            val role = requireNonBlankString(entryObj, "role", "$path.role", issues)
-            val label = requireNonBlankString(entryObj, "label", "$path.label", issues)
+            val role = requireBoundedString(entryObj, "role", 1, BoardArtifactContract.SEAT_ROLE_MAX_LEN, "$path.role", issues)
+            val label = requireBoundedString(entryObj, "label", 1, BoardArtifactContract.SEAT_LABEL_MAX_LEN, "$path.label", issues)
             val enabled = requireBoolean(entryObj, "enabled", "$path.enabled", issues)
             if (role != null && label != null && enabled != null) {
                 result[seatId] = SeatEntry(seatId, role, label, enabled)
@@ -410,10 +697,38 @@ object BoardGraphValidator {
             return null
         }
         checkClosedKeys(obj, budgetKeys, "$.budget", issues)
-        val maxNodes = requireIntMin(obj, "max_nodes", 1, "$.budget.max_nodes", issues)
-        val maxEdges = requireIntMin(obj, "max_edges", 0, "$.budget.max_edges", issues)
-        val maxTotalIterations = requireIntMin(obj, "max_total_iterations", 1, "$.budget.max_total_iterations", issues)
-        val maxWallTimeMs = requireLongMin(obj, "max_wall_time_ms", 1000L, "$.budget.max_wall_time_ms", issues)
+        val maxNodes = requireIntRange(
+            obj,
+            "max_nodes",
+            BoardArtifactContract.MIN_NODES,
+            BoardArtifactContract.MAX_NODES_CEILING,
+            "$.budget.max_nodes",
+            issues,
+        )
+        val maxEdges = requireIntRange(
+            obj,
+            "max_edges",
+            BoardArtifactContract.MIN_EDGES,
+            BoardArtifactContract.MAX_EDGES_CEILING,
+            "$.budget.max_edges",
+            issues,
+        )
+        val maxTotalIterations = requireIntRange(
+            obj,
+            "max_total_iterations",
+            BoardArtifactContract.MIN_TOTAL_ITERATIONS,
+            BoardArtifactContract.MAX_TOTAL_ITERATIONS_CEILING,
+            "$.budget.max_total_iterations",
+            issues,
+        )
+        val maxWallTimeMs = requireLongRange(
+            obj,
+            "max_wall_time_ms",
+            BoardArtifactContract.MIN_WALL_TIME_MS,
+            BoardArtifactContract.MAX_WALL_TIME_MS_CEILING,
+            "$.budget.max_wall_time_ms",
+            issues,
+        )
         return if (maxNodes != null && maxEdges != null && maxTotalIterations != null && maxWallTimeMs != null) {
             GraphBudget(maxNodes, maxEdges, maxTotalIterations, maxWallTimeMs)
         } else {
@@ -493,9 +808,23 @@ object BoardGraphValidator {
             return null
         }
         checkClosedKeys(obj, loopKeys, path, issues)
-        val label = requireNonBlankString(obj, "label", "$path.label", issues)
-        val maxIterations = requireIntMin(obj, "max_iterations", 1, "$path.max_iterations", issues)
-        val termination = requireNonBlankString(obj, "termination_condition", "$path.termination_condition", issues)
+        val label = requireBoundedString(obj, "label", 1, BoardArtifactContract.LOOP_LABEL_MAX_LEN, "$path.label", issues)
+        val maxIterations = requireIntRange(
+            obj,
+            "max_iterations",
+            1,
+            BoardArtifactContract.MAX_TOTAL_ITERATIONS_CEILING,
+            "$path.max_iterations",
+            issues,
+        )
+        val termination = requireBoundedString(
+            obj,
+            "termination_condition",
+            1,
+            BoardArtifactContract.LOOP_TERMINATION_MAX_LEN,
+            "$path.termination_condition",
+            issues,
+        )
         return if (label != null && maxIterations != null && termination != null) {
             LoopDeclaration(label, maxIterations, termination)
         } else {
@@ -551,8 +880,18 @@ object BoardGraphValidator {
             val id = requirePattern(obj, "id", BoardArtifactContract.RECEIPT_ID_REGEX, "$path.id", issues)
             val producerSeat = requirePattern(obj, "producer_seat", BoardArtifactContract.SEAT_ID_REGEX, "$path.producer_seat", issues)
             val sha256 = requirePattern(obj, "sha256", BoardArtifactContract.SHA256_REGEX, "$path.sha256", issues)
-            val recordedAtIso = requireNonBlankString(obj, "recorded_at_iso", "$path.recorded_at_iso", issues)
-            if (id != null && producerSeat != null && sha256 != null && recordedAtIso != null) {
+            val recordedAtIso = requireString(obj, "recorded_at_iso", "$path.recorded_at_iso", issues)
+            val timestampOk = if (recordedAtIso != null && !isValidIso8601Timestamp(recordedAtIso)) {
+                issues += ValidationIssue(
+                    "INVALID_TIMESTAMP",
+                    "$path.recorded_at_iso",
+                    "Field 'recorded_at_iso' value '$recordedAtIso' must be a valid ISO-8601 timestamp (YYYY-MM-DDTHH:MM:SSZ or ±HH:MM)",
+                )
+                false
+            } else {
+                recordedAtIso != null
+            }
+            if (id != null && producerSeat != null && sha256 != null && recordedAtIso != null && timestampOk) {
                 result += BoardReceipt(id, producerSeat, sha256, recordedAtIso)
             } else {
                 ok = false
@@ -590,15 +929,25 @@ object BoardGraphValidator {
         return prim.content
     }
 
-    private fun requireNonBlankString(
+    private fun requireBoundedString(
         obj: JsonObject,
         key: String,
+        minLen: Int,
+        maxLen: Int,
         path: String,
         issues: MutableList<ValidationIssue>,
     ): String? {
         val value = requireString(obj, key, path, issues) ?: return null
-        if (value.isBlank()) {
-            issues += ValidationIssue("EMPTY_STRING", path, "Field '$key' must not be blank")
+        if (value.isBlank() || value.length < minLen) {
+            issues += ValidationIssue("EMPTY_STRING", path, "Field '$key' must be non-blank (minLength=$minLen)")
+            return null
+        }
+        if (value.length > maxLen) {
+            issues += ValidationIssue(
+                "STRING_TOO_LONG",
+                path,
+                "Field '$key' length ${value.length} exceeds maxLength=$maxLen",
+            )
             return null
         }
         return value
@@ -634,10 +983,11 @@ object BoardGraphValidator {
         return value
     }
 
-    private fun requireIntMin(
+    private fun requireIntRange(
         obj: JsonObject,
         key: String,
         min: Int,
+        max: Int,
         path: String,
         issues: MutableList<ValidationIssue>,
     ): Int? {
@@ -647,17 +997,18 @@ object BoardGraphValidator {
             issues += ValidationIssue("MISSING_OR_INVALID_FIELD", path, "Field '$key' must be an integer")
             return null
         }
-        if (value < min) {
-            issues += ValidationIssue("OUT_OF_RANGE", path, "Field '$key' must be >= $min, got $value")
+        if (value < min || value > max) {
+            issues += ValidationIssue("OUT_OF_RANGE", path, "Field '$key' must be in $min..$max, got $value")
             return null
         }
         return value
     }
 
-    private fun requireLongMin(
+    private fun requireLongRange(
         obj: JsonObject,
         key: String,
         min: Long,
+        max: Long,
         path: String,
         issues: MutableList<ValidationIssue>,
     ): Long? {
@@ -667,8 +1018,8 @@ object BoardGraphValidator {
             issues += ValidationIssue("MISSING_OR_INVALID_FIELD", path, "Field '$key' must be an integer")
             return null
         }
-        if (value < min) {
-            issues += ValidationIssue("OUT_OF_RANGE", path, "Field '$key' must be >= $min, got $value")
+        if (value < min || value > max) {
+            issues += ValidationIssue("OUT_OF_RANGE", path, "Field '$key' must be in $min..$max, got $value")
             return null
         }
         return value

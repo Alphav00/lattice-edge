@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://lattice.pathofphi.com/schemas/board-graph/lattice-edge.board-graph.v0.1.0.schema.json",
   "title": "Lattice Edge Board Artifact Graph v0.1.0",
-  "description": "Closed-schema contract for board-shaped execution graphs where every node produces a typed artifact backed by a receipt, registered seat, and bounded budget.",
+  "description": "Closed-schema contract for board-shaped execution graphs where every node produces a typed artifact backed by a unique receipt, registered enabled seat, and bounded budget with hard ceilings.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -39,24 +39,28 @@
     "nodes": {
       "type": "array",
       "minItems": 1,
+      "maxItems": 64,
       "items": {
         "$ref": "#/$defs/Node"
       }
     },
     "edges": {
       "type": "array",
+      "maxItems": 128,
       "items": {
         "$ref": "#/$defs/Edge"
       }
     },
     "artifacts": {
       "type": "array",
+      "maxItems": 64,
       "items": {
         "$ref": "#/$defs/Artifact"
       }
     },
     "receipts": {
       "type": "array",
+      "maxItems": 64,
       "items": {
         "$ref": "#/$defs/Receipt"
       }
@@ -124,19 +128,23 @@
       "properties": {
         "max_nodes": {
           "type": "integer",
-          "minimum": 1
+          "minimum": 1,
+          "maximum": 64
         },
         "max_edges": {
           "type": "integer",
-          "minimum": 0
+          "minimum": 0,
+          "maximum": 128
         },
         "max_total_iterations": {
           "type": "integer",
-          "minimum": 1
+          "minimum": 1,
+          "maximum": 32
         },
         "max_wall_time_ms": {
           "type": "integer",
-          "minimum": 1000
+          "minimum": 1000,
+          "maximum": 600000
         }
       }
     },
@@ -156,7 +164,8 @@
         },
         "max_iterations": {
           "type": "integer",
-          "minimum": 1
+          "minimum": 1,
+          "maximum": 32
         },
         "termination_condition": {
           "type": "string",
@@ -281,7 +290,8 @@
         },
         "recorded_at_iso": {
           "type": "string",
-          "minLength": 10,
+          "format": "date-time",
+          "minLength": 20,
           "maxLength": 64
         }
       }
