@@ -34,6 +34,7 @@ import dev.lattice.edge.ui.components.InstrumentSlider
 import dev.lattice.edge.ui.components.PillSegments
 import dev.lattice.edge.ui.components.ToggleRow
 import dev.lattice.edge.ui.theme.InstrumentSpacing
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -42,6 +43,10 @@ private const val PREVIEW_REQUEST = "write a reply saying yes to friday"
 
 /** What the preview shows as the field's text when the prompt includes the field. */
 private const val PREVIEW_FIELD = "(what is already in the box)"
+
+/** The run shape [PromptSettings] applies to; mirrors [KeyboardPrompt.isPromptRun]. */
+internal const val PROMPT_RUN_SCOPE =
+    "Plain saved prompts only: no chip, macro, custom action, tone, length override or Translate."
 
 /**
  * Settings > Keyboard > Prompt from the keyboard (mockup artboard 4).
@@ -53,16 +58,50 @@ private const val PREVIEW_FIELD = "(what is already in the box)"
  */
 @Composable
 fun KeyboardPromptScreen(graph: AppGraph, onClose: () -> Unit) {
-    val settings by graph.settings.flow.collectAsStateWithLifecycle(initialValue = AppSettings())
-    val keyboard = settings.keyboardSettings
     val scope = rememberCoroutineScope()
-    var draft by remember { mutableStateOf(keyboard.prompt) }
-    val save: (PromptSettings) -> Unit = { next ->
-        scope.launch {
-            graph.settings.updateKeyboardSettings { s -> s.copy(prompt = next.normalized()) }
-            onClose()
-        }
+    KeyboardPromptScreen(
+        settings = graph.settings.flow,
+        onSave = { next ->
+            scope.launch {
+                graph.settings.updateKeyboardSettings { s -> s.copy(prompt = next.normalized()) }
+                onClose()
+            }
+        },
+        onClose = onClose,
+    )
+}
+
+/**
+ * The prompt editor behind a nullable settings flow. The editor is not composed until [settings]
+ * emits a real stored value, so its draft never starts from [AppSettings] defaults.
+ */
+@Composable
+internal fun KeyboardPromptScreen(
+    settings: Flow<AppSettings?>,
+    onSave: (PromptSettings) -> Unit,
+    onClose: () -> Unit,
+) {
+    val loaded by settings.collectAsStateWithLifecycle(initialValue = null)
+    val keyboard = loaded?.keyboardSettings
+    if (keyboard == null) {
+        KeyboardScreenLoading(
+            title = "Prompt from the keyboard",
+            subtitle = "Plain saved prompts only.",
+            onClose = onClose,
+        )
+        return
     }
+    PromptEditor(keyboard, onSave, onClose)
+}
+
+@Composable
+private fun PromptEditor(
+    keyboard: KeyboardSettings,
+    onSave: (PromptSettings) -> Unit,
+    onClose: () -> Unit,
+) {
+    val stored = keyboard.prompt
+    var draft by remember { mutableStateOf(stored) }
 
     val previewSystem = KeyboardPrompt.system(draft.systemPrompt, previewContext(draft, keyboard), ContextPlacement.BEFORE_INSTRUCTION)
     val previewUser = PREVIEW_REQUEST + if (draft.includeField) "\n" + KeyboardPrompt.user(PREVIEW_FIELD) else ""
@@ -73,7 +112,13 @@ fun KeyboardPromptScreen(graph: AppGraph, onClose: () -> Unit) {
             .verticalScroll(rememberScrollState())
             .padding(bottom = InstrumentSpacing.xl),
     ) {
-        KeyboardScreenHeader("Prompt from the keyboard", "For saved prompts and macro runs with no chip.", onClose)
+        KeyboardScreenHeader("Prompt from the keyboard", "Plain saved prompts only.", onClose)
+        Text(
+            PROMPT_RUN_SCOPE,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = InstrumentSpacing.lg),
+        )
 
         CollapsibleCard("System prompt", null, initiallyOpen = true) {
             OutlinedTextField(
@@ -190,7 +235,10 @@ fun KeyboardPromptScreen(graph: AppGraph, onClose: () -> Unit) {
                 style = ControlStyle.OUTLINED,
             ) { ink -> Text("Reset", color = ink) }
             ControlButton(
-                onClick = { save(draft) },
+                onClick = {
+                    val next = draft.normalized()
+                    if (next == stored) onClose() else onSave(next)
+                },
                 modifier = Modifier.weight(1f),
                 style = ControlStyle.FILLED,
             ) { ink -> Text("Save", color = ink) }

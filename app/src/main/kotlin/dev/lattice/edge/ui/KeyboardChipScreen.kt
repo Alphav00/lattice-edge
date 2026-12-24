@@ -34,6 +34,7 @@ import dev.lattice.edge.ui.components.GroupLabel
 import dev.lattice.edge.ui.components.PillSegments
 import dev.lattice.edge.ui.components.ToggleRow
 import dev.lattice.edge.ui.theme.InstrumentSpacing
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 
 /** The sample text the preview edits (mockup artboard 2). */
@@ -48,16 +49,53 @@ private const val PREVIEW_TEXT = "hey so i just wanted to say that i think we sh
  */
 @Composable
 fun KeyboardChipScreen(graph: AppGraph, name: String, onClose: () -> Unit) {
-    val settings by graph.settings.flow.collectAsStateWithLifecycle(initialValue = AppSettings())
-    val keyboard = settings.keyboardSettings
     val scope = rememberCoroutineScope()
-    var draft by remember(name) { mutableStateOf(keyboard.chip(name)) }
-    val save: (ChipSettings) -> Unit = { next ->
-        scope.launch {
-            graph.settings.updateKeyboardSettings { s -> s.copy(chips = s.chips + (name to next.normalized())) }
-            onClose()
-        }
+    KeyboardChipScreen(
+        name = name,
+        settings = graph.settings.flow,
+        onSave = { next ->
+            scope.launch {
+                graph.settings.updateKeyboardSettings { s -> s.copy(chips = s.chips + (name to next.normalized())) }
+                onClose()
+            }
+        },
+        onClose = onClose,
+    )
+}
+
+/**
+ * The chip editor behind a nullable settings flow. The editor is not composed until [settings]
+ * emits a real stored value, so its draft never starts from [AppSettings] defaults.
+ */
+@Composable
+internal fun KeyboardChipScreen(
+    name: String,
+    settings: Flow<AppSettings?>,
+    onSave: (ChipSettings) -> Unit,
+    onClose: () -> Unit,
+) {
+    val loaded by settings.collectAsStateWithLifecycle(initialValue = null)
+    val keyboard = loaded?.keyboardSettings
+    if (keyboard == null) {
+        KeyboardScreenLoading(
+            title = "Edit $name",
+            subtitle = "What the $name chip sends to the model.",
+            onClose = onClose,
+        )
+        return
     }
+    ChipEditor(name, keyboard, onSave, onClose)
+}
+
+@Composable
+private fun ChipEditor(
+    name: String,
+    keyboard: KeyboardSettings,
+    onSave: (ChipSettings) -> Unit,
+    onClose: () -> Unit,
+) {
+    val stored = keyboard.chip(name)
+    var draft by remember(name) { mutableStateOf(stored) }
 
     val spec = remember(name) { chipSpec(name) }
     val builtIn = remember(spec) { spec.refine?.fragment.orEmpty() }
@@ -193,7 +231,10 @@ fun KeyboardChipScreen(graph: AppGraph, name: String, onClose: () -> Unit) {
         }
 
         ControlButton(
-            onClick = { save(draft) },
+            onClick = {
+                val next = draft.normalized()
+                if (next == stored) onClose() else onSave(next)
+            },
             modifier = Modifier.padding(horizontal = InstrumentSpacing.lg, vertical = InstrumentSpacing.md),
             style = ControlStyle.FILLED,
         ) { ink -> Text("Save", color = ink) }

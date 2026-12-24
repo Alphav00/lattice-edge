@@ -178,7 +178,7 @@ fun KeyboardSettingsScreen(
                 Text("Open Tones and Translate", color = ink)
             }
         }
-        CollapsibleCard("Prompt from the keyboard", "For saved prompts and macro runs with no chip", initiallyOpen = true) {
+        CollapsibleCard("Prompt from the keyboard", "Plain saved prompts only (no chip, macro, tone or Translate)", initiallyOpen = true) {
             ControlButton(onClick = onOpenPrompt, style = ControlStyle.TONAL) { ink ->
                 Text("Open Prompt from the keyboard", color = ink)
             }
@@ -239,6 +239,20 @@ internal fun KeyboardScreenHeader(title: String, subtitle: String, onClose: () -
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = InstrumentSpacing.xs),
+        )
+    }
+}
+
+/** Shown by a keyboard sub-screen while its stored settings load, so no draft starts from defaults. */
+@Composable
+internal fun KeyboardScreenLoading(title: String, subtitle: String, onClose: () -> Unit) {
+    Column(Modifier.fillMaxSize().padding(bottom = InstrumentSpacing.xl)) {
+        KeyboardScreenHeader(title, subtitle, onClose)
+        Text(
+            "Loading keyboard settings…",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = InstrumentSpacing.lg, vertical = InstrumentSpacing.md),
         )
     }
 }
