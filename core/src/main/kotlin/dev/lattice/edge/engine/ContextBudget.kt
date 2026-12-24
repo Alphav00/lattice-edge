@@ -2,6 +2,7 @@ package dev.lattice.edge.engine
 
 import dev.lattice.edge.model.ChatMsg
 import dev.lattice.edge.model.Role
+import dev.lattice.edge.model.ToolSpec
 import kotlin.math.ceil
 
 /**
@@ -37,6 +38,15 @@ object ContextBudget {
     /** Tool output handed back to an on-device model is cut to this many characters. */
     const val TOOL_RESULT_MAX_CHARS = 2000
     const val TRUNCATED_SUFFIX = " [truncated]"
+    /** The two Gemma window rungs (#483): the reduced rung gets smaller fixed-context caps. */
+    const val REDUCED_WINDOW_TOKENS = 4_096
+    const val FULL_WINDOW_TOKENS = 8_192
+    /** Rolling summary text caps (#483): reduced and full windows. */
+    const val SUMMARY_MAX_CHARS_REDUCED = 1_600
+    const val SUMMARY_MAX_CHARS_FULL = 2_400
+    /** systemPrompt plus AGENTS.md header cap (#483): reduced and full windows. */
+    const val SYSTEM_HEADER_MAX_CHARS_REDUCED = 2_000
+    const val SYSTEM_HEADER_MAX_CHARS_FULL = 4_000
 
     data class Window(val totalTokens: Int, val reserveOutput: Int) {
         /** Room for the prompt: the window less the reply reserve and a 5 % safety margin. */
@@ -53,7 +63,11 @@ object ContextBudget {
         val estTokens: Int,
         /** The kept history still estimates above the window's input budget: images and pinned text could not be cut further. */
         val overBudget: Boolean = false,
+        /** Measured tool-schema tokens subtracted from the input budget before the fit (#483). */
+        val toolTokens: Int = 0,
     ) {
+        /** The whole assembled prompt: kept messages plus the active tool schemas. */
+        val totalTokens: Int get() = estTokens + toolTokens
         val trimmed: Boolean get() = droppedTurns > 0 || trimmedTurns > 0
         /** The N of the "trimmed: N" route-reason note. */
         val noticeCount: Int get() = droppedTurns + trimmedTurns
@@ -70,6 +84,48 @@ object ContextBudget {
     fun outputCap(maxTokens: Int?, window: Int): Int? = maxTokens?.coerceAtMost(window / 2)?.coerceAtLeast(1)
 
     fun windowFor(totalTokens: Int, maxTokens: Int?): Window = Window(totalTokens, reserveFor(maxTokens, totalTokens))
+
+    /** True on the reduced window rung (4,096 tokens) or smaller. */
+    fun isReduced(window: Window): Boolean = window.totalTokens <= REDUCED_WINDOW_TOKENS
+
+    /** Rolling summary character cap for [window]: 1,600 reduced, 2,400 full. */
+    fun summaryMaxChars(window: Window): Int = if (isReduced(window)) SUMMARY_MAX_CHARS_REDUCED else SUMMARY_MAX_CHARS_FULL
+
+    /** systemPrompt plus AGENTS.md character cap for [contextTokens]: 2,000 reduced, 4,000 full. */
+    fun systemHeaderMaxChars(contextTokens: Int?): Int =
+        if (contextTokens != null && contextTokens <= REDUCED_WINDOW_TOKENS) SYSTEM_HEADER_MAX_CHARS_REDUCED else SYSTEM_HEADER_MAX_CHARS_FULL
+
+    /** [text] cut to [maxChars] characters (never splitting a surrogate pair), ending in an ellipsis when cut. */
+    fun capChars(text: String, maxChars: Int): String {
+        if (maxChars <= 0) return ""
+        if (text.length <= maxChars) return text
+        var end = maxChars
+        if (Character.isHighSurrogate(text[end - 1])) end -= 1
+        return text.substring(0, end).trimEnd() + "…"
+    }
+
+    /** A bounded systemPrompt plus AGENTS.md header (#483), so the current user turn is not starved. */
+    fun capSystemHeader(text: String, maxChars: Int = SYSTEM_HEADER_MAX_CHARS_FULL): String = capChars(text, maxChars)
+
+    /**
+     * Measured tokens for the active tool schemas (#483). The rendered shape mirrors what the engine
+     * receives (name, description, params and example), so the fit can subtract it before fitting history.
+     */
+    fun toolSchemaTokens(tools: List<ToolSpec>, tokenCounter: (String) -> Int? = { null }): Int {
+        if (tools.isEmpty()) return 0
+        val text = tools.joinToString("\n") { t ->
+            buildString {
+                append(t.name).append(": ").append(t.description)
+                for (p in t.params) {
+                    append("\n- ").append(p.name).append(": ").append(p.type.jsonType)
+                    if (p.required) append(" required")
+                    append(" ").append(p.description)
+                }
+                t.example?.let { append("\nexample: ").append(it) }
+            }
+        }
+        return tokenCounter(text) ?: estimate(text)
+    }
 
     /** Conservative token estimate: CJK, Hangul, kana, emoji and other symbols about one token per character, other text 3.5 characters per token. */
     fun estimate(text: String): Int {
@@ -116,13 +172,21 @@ object ContextBudget {
          * only whole; the rest of the room is then filled newest first as before. Empty = newest first only.
          */
         keepFirst: List<Int> = emptyList(),
+        /**
+         * #483: measured tokens for the active tool schemas. Subtracted from the input budget before the
+         * fit, so the assembled prompt (fixed SYSTEM blocks, memory, screen, summary, tool schemas and the
+         * kept history) stays at or below [Window.inputBudget]. The SYSTEM blocks in [history] are already
+         * pinned and counted inside the remaining budget; the bounds on them are set by their callers.
+         */
+        toolTokens: Int = 0,
     ): Fit {
         // With a real tokenizer every size below is a token count, not an estimate (#301).
         fun est(text: String): Int = tokenCounter(text) ?: estimate(text)
         fun estMsg(m: ChatMsg): Int = estimate(m, perMessageOverhead, tokenCounter)
-        val budget = window.inputBudget
+        val fixedToolTokens = toolTokens.coerceAtLeast(0)
+        val budget = (window.inputBudget - fixedToolTokens).coerceAtLeast(0)
         val total = estimate(history, perMessageOverhead, tokenCounter)
-        if (total <= budget) return Fit(history, 0, 0, 0, total)
+        if (total <= budget) return Fit(history, 0, 0, 0, total, toolTokens = fixedToolTokens)
 
         val lastUser = history.indexOfLast { it.role == Role.USER }
         // Pinned: every SYSTEM message, the last USER message and anything after it.
@@ -275,7 +339,7 @@ object ContextBudget {
         val result = out.filterIndexed { i, _ -> keep[i] }
         val dropped = out.size - result.size
         val finalEst = estimate(result, perMessageOverhead, tokenCounter)
-        return Fit(result, dropped, trimmedTurns, trimmedChars, finalEst, overBudget = finalEst > budget)
+        return Fit(result, dropped, trimmedTurns, trimmedChars, finalEst, overBudget = finalEst > budget, toolTokens = fixedToolTokens)
     }
 
     /** The longest tail of [text] whose estimate is at most [tokens]. */
