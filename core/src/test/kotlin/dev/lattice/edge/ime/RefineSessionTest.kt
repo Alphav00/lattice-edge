@@ -255,4 +255,26 @@ class RefineSessionTest {
         assertEquals("Second thought.", ready.source?.text)
     }
 
+    @Test fun every_refusal_cause_has_its_own_word_and_the_fallback_is_never_refused() {
+        val words = mapOf(
+            RefineSession.SENSITIVE_REFUSAL to "sensitive",
+            RefineSession.NO_FIELD to "no_field",
+            RefineSession.HOST_CHANGED to "host_changed",
+            "Can't read this field" to "unreadable",
+            "Can't read the full sentence" to "sentence_unreadable",
+            "Nothing to refine" to "nothing_to_refine",
+            ScopeReader.SELECTION_TOO_LONG to "selection_too_long",
+            ScopeReader.SENTENCE_TOO_LONG to "sentence_too_long",
+            ScopeReader.TOO_LONG to "too_long",
+        )
+        words.forEach { (reason, word) -> assertEquals(word, RefineSession.refusalWord(reason)) }
+        // No two causes share a word, so the line always names one cause.
+        assertEquals(words.size, words.values.toSet().size)
+        // The fallback is "other", never "refused": the field log showed "refused: refused" (#457).
+        assertEquals("other", RefineSession.refusalWord("a reason nobody knows"))
+        assertFalse(RefineSession.refusalWord("a reason nobody knows") == "refused")
+        // A refusal word is never the reason string, so no field text can reach the log.
+        assertFalse(RefineSession.refusalWord(RefineSession.NO_FIELD).contains(" "))
+    }
+
 }

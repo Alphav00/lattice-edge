@@ -226,9 +226,21 @@ internal fun rememberHubVoice(graph: AppGraph): HubVoiceUi {
         )
     }
     val listen = pause == null
-    DisposableEffect(listen, turn) {
+    // "hub_listen on" and "off <reason>" say whether the Hub's mic may listen. "off" is a deliberate
+    // pause, not a failure: no_permission (no mic grant), muted (the switch is off), not_visible (the
+    // Hub is not on screen), in_call, no_recognizer (no on-device recognizer), recognizer_failed (it
+    // gave up), speaking (Val is talking) and busy (a chat turn is running) all mean one thing:
+    // listening waits (#457-6).
+    // The line is written when the state changes, not when the effect re-runs: the effect also re-runs
+    // after every voice turn, and the repeated "off not_visible" lines were log spam (#457-6).
+    val hubState = remember { mutableStateOf<String?>(null) }
+    DisposableEffect(listen, turn, pause) {
         if (listen) listener.start() else listener.stop()
-        graph.debugLog.add("hub_listen", detail = if (listen) "on" else "off ${pause?.name?.lowercase()}")
+        val detail = if (listen) "on" else "off ${pause?.name?.lowercase()}"
+        if (hubState.value != detail) {
+            hubState.value = detail
+            graph.debugLog.add("hub_listen", detail = detail)
+        }
         onDispose { listener.stop() }
     }
 
