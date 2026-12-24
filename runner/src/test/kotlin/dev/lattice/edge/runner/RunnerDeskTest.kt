@@ -213,4 +213,74 @@ class RunnerDeskTest {
         assertNotNull(d.editAgent("005", " ", "", "", "").problem); assertNotNull(d.editAgent("999", "x", "", "", "").problem)
         assertEquals("BUNNY", d.resetAgent("005").deck.single { it.index == "005" }.name)
     }
+
+    private fun onDeviceGraph() = graphJson(
+        """$ENDS, { "id": "work", "kind": "model", "mode": "transmit", "seat": "on_device" }""",
+        """{ "from": "in", "to": "work" }, { "from": "work", "to": "out" }""",
+    )
+
+    @Test fun gemma_seat_executes_and_logs_durable_receipt() {
+        val wired = RunnerDesk(
+            dir = dir,
+            clock = { now += 10; now },
+            gemmaSeat = Seat { _, input -> SeatResult("gemma:$input", tokens = 42, costUsd = 0.0) },
+            seatTimeoutMs = 500L,
+        )
+        val s = wired.start(onDeviceGraph(), "hello")
+        assertNull(s.problem)
+        assertFalse(s.active)
+        assertEquals("Finished", s.status())
+        assertEquals("gemma:hello", s.result!!.text)
+        val receipt = s.seatReceipts.single()
+        assertEquals("work", receipt.nodeId)
+        assertEquals(RunnerDesk.GEMMA_SEAT_ID, receipt.seatId)
+        assertEquals("ok", receipt.status)
+        assertEquals(500L, receipt.timeoutMs)
+        assertEquals(42L, receipt.tokens)
+        assertEquals(0.0, receipt.costUsd, 0.0)
+        assertEquals(s.seatReceipts, wired.load().seatReceipts)
+    }
+
+    @Test fun gemma_seat_timeout_is_bounded_and_logs_timeout_receipt() {
+        val wired = RunnerDesk(
+            dir = dir,
+            clock = { now += 10; now },
+            gemmaSeat = Seat { _, _ ->
+                Thread.sleep(2_000L)
+                SeatResult("too late", tokens = 1, costUsd = 0.0)
+            },
+            seatTimeoutMs = 100L,
+        )
+        val t0 = System.nanoTime()
+        val s = wired.start(onDeviceGraph(), "slow")
+        val wallMs = (System.nanoTime() - t0) / 1_000_000L
+        assertTrue("Expected timeout to finish quickly, took ${wallMs}ms", wallMs < 1_500L)
+        assertFalse(s.active)
+        assertTrue(s.status().startsWith("Stopped"))
+        val receipt = s.seatReceipts.single()
+        assertEquals("work", receipt.nodeId)
+        assertEquals("timeout", receipt.status)
+        assertEquals(100L, receipt.timeoutMs)
+        assertTrue(receipt.detail!!.contains("timed out"))
+    }
+
+    @Test fun gemma_seat_error_logs_error_receipt_and_stops_run() {
+        val wired = RunnerDesk(
+            dir = dir,
+            clock = { now += 10; now },
+            gemmaSeat = Seat { _, _ -> throw IllegalStateException("boom") },
+            seatTimeoutMs = 500L,
+        )
+        val s = wired.start(onDeviceGraph(), "bad")
+        assertFalse(s.active)
+        assertTrue(s.status().startsWith("Stopped"))
+        val receipt = s.seatReceipts.single()
+        assertEquals("error", receipt.status)
+        assertEquals("boom", receipt.detail)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun non_positive_seat_timeout_is_rejected() {
+        RunnerDesk(dir = dir, seatTimeoutMs = 0L)
+    }
 }

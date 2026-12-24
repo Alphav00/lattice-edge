@@ -1,9 +1,14 @@
 package dev.lattice.edge.runner
 
 import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -54,6 +59,22 @@ data class DeskState(
     val advisory: BoardAdvisory? = null,
     /** Verifiable lineage receipts reconstructed from `BOARD_ACTION` records in the active run log. */
     val receipts: List<BoardReceipt> = emptyList(),
+    /** Execution receipts logged by wired worker seats (status, elapsed time, timeout bound, spend). */
+    val seatReceipts: List<SeatReceipt> = emptyList(),
+)
+
+/** Durable receipt recorded whenever a wired worker seat executes or times out in [RunnerDesk]. */
+data class SeatReceipt(
+    val thread: String,
+    val nodeId: String,
+    val seatId: String,
+    val status: String,
+    val elapsedMs: Long,
+    val timeoutMs: Long,
+    val tokens: Long,
+    val costUsd: Double,
+    val timestampMs: Long,
+    val detail: String? = null,
 )
 
 data class SinkResult(val nodeId: String, val name: String, val text: String, val private: Boolean)
@@ -67,15 +88,30 @@ data class RunResult(val results: List<SinkResult>) {
 
 /**
  * The Runner tab's one writer. A run moves only when [start], [answer] or [stop] is called, which the
- * app does on a tap; nothing is scheduled. No seat is connected, so every working step holds for a
- * result pasted by hand and nothing is sent anywhere. Quests and deck edits are the user's own notes
- * beside the run: they never touch the log.
+ * app does on a tap; nothing is scheduled. When [gemmaSeat] or [extraSeats] are provided, each seat
+ * runs behind a bounded wall-clock timeout ([seatTimeoutMs]) and appends a durable [SeatReceipt].
+ * Unwired seats continue to hold for a result pasted by hand. Quests and deck edits are the user's
+ * own notes beside the run: they never touch the log.
  */
-class RunnerDesk(private val dir: File, private val clock: () -> Long = System::currentTimeMillis) {
+class RunnerDesk(
+    private val dir: File,
+    private val clock: () -> Long = System::currentTimeMillis,
+    /** Optional on-device Gemma worker seat bound to [GEMMA_SEAT_ID]. */
+    private val gemmaSeat: Seat? = null,
+    /** Additional wired seats keyed by seat id. */
+    private val extraSeats: Map<String, Seat> = emptyMap(),
+    /** Hard wall-clock timeout bound per seat call, in milliseconds. */
+    private val seatTimeoutMs: Long = DEFAULT_SEAT_TIMEOUT_MS,
+) {
+    init {
+        require(seatTimeoutMs > 0L) { "seatTimeoutMs must be > 0." }
+    }
+
     private val json = Json { prettyPrint = true }
     private val questFile = File(dir, "quests.json")
     private val deckFile = File(dir, "deck.json")
     private val pendingReceiptFile = File(dir, "pending-board-receipt.json")
+    private val seatReceiptsFile = File(dir, "seat-receipts.jsonl")
     private var cachedSimSha: String? = null
     private var cachedSimReport: SimulationReport? = null
 
@@ -92,6 +128,7 @@ class RunnerDesk(private val dir: File, private val clock: () -> Long = System::
             BoardAdvocate.inspect(nextPending, simulateCached(open.graph))
         } else null
         val receipts = open?.records?.mapNotNull { BoardAdvocate.parseReceipt(it) }.orEmpty()
+        val seatReceipts = orNote(emptyList()) { readSeatReceipts(open?.thread) }
         return DeskState(
             view = view,
             pending = nextPending,
@@ -102,6 +139,7 @@ class RunnerDesk(private val dir: File, private val clock: () -> Long = System::
             result = if (open != null && state?.sigma == SpecState.Status.Done) result(open.graph, state) else null,
             advisory = advisory,
             receipts = receipts,
+            seatReceipts = seatReceipts,
         )
     }
 
@@ -117,7 +155,7 @@ class RunnerDesk(private val dir: File, private val clock: () -> Long = System::
         while (store.read("run-$n").isNotEmpty()) n++
         val thread = "run-$n"
         write(RunnerTabSource.graphFile(dir, thread), graphJson)
-        val out = GraphRunner(graph, emptyMap(), store, clock = clock).start(thread, input.trim())
+        val out = GraphRunner(graph, wiredSeats(thread), store, clock = clock).start(thread, input.trim())
         if (out is RunOutcome.Refused) {
             RunnerTabSource.graphFile(dir, thread).delete()
             return@guarded "This graph was refused before anything ran: " + (out.report.graphFindings + out.report.steps.filter { it.verdict == Verdict.REFUSE }.flatMap { it.reasons }).joinToString(" ")
@@ -292,7 +330,148 @@ class RunnerDesk(private val dir: File, private val clock: () -> Long = System::
         pendingReceiptFile.delete()
     }
 
-    private fun runner(open: OpenRun) = GraphRunner(open.graph, emptyMap(), FileCheckpointStore(dir), clock = clock)
+    private fun runner(open: OpenRun) = GraphRunner(open.graph, wiredSeats(open.thread), FileCheckpointStore(dir), clock = clock)
+
+    /** Builds the live seat map (replacing `emptyMap()`), wrapping every seat with a hard timeout and receipt log. */
+    private fun wiredSeats(thread: String): Map<String, Seat> {
+        val raw = buildMap<String, Seat> {
+            putAll(extraSeats)
+            if (gemmaSeat != null) put(GEMMA_SEAT_ID, gemmaSeat)
+        }
+        return raw.mapValues { (seatId, seat) -> boundedSeat(thread, seatId, seat) }
+    }
+
+    private fun boundedSeat(thread: String, seatId: String, delegate: Seat): Seat = object : Seat {
+        override fun run(node: RunnerNode, input: String): SeatResult =
+            boundedRun(thread, seatId, node, input, Caps(Long.MAX_VALUE, Long.MAX_VALUE), delegate)
+
+        override fun run(node: RunnerNode, input: String, caps: Caps): SeatResult =
+            boundedRun(thread, seatId, node, input, caps, delegate)
+    }
+
+    private fun boundedRun(
+        thread: String,
+        seatId: String,
+        node: RunnerNode,
+        input: String,
+        caps: Caps,
+        delegate: Seat,
+    ): SeatResult {
+        val startedMs = clock()
+        val executor = Executors.newSingleThreadExecutor { r ->
+            Thread(r, "runner-seat-$seatId-${node.id}").apply { isDaemon = true }
+        }
+        val future = executor.submit<SeatResult> { delegate.run(node, input, caps) }
+        return try {
+            val res = future.get(seatTimeoutMs, TimeUnit.MILLISECONDS)
+            val nowMs = clock()
+            appendSeatReceipt(
+                SeatReceipt(
+                    thread = thread,
+                    nodeId = node.id,
+                    seatId = seatId,
+                    status = "ok",
+                    elapsedMs = maxOf(0L, nowMs - startedMs),
+                    timeoutMs = seatTimeoutMs,
+                    tokens = res.tokens,
+                    costUsd = res.costUsd,
+                    timestampMs = nowMs,
+                ),
+            )
+            res
+        } catch (e: TimeoutException) {
+            future.cancel(true)
+            val nowMs = clock()
+            appendSeatReceipt(
+                SeatReceipt(
+                    thread = thread,
+                    nodeId = node.id,
+                    seatId = seatId,
+                    status = "timeout",
+                    elapsedMs = maxOf(0L, nowMs - startedMs),
+                    timeoutMs = seatTimeoutMs,
+                    tokens = 0L,
+                    costUsd = 0.0,
+                    timestampMs = nowMs,
+                    detail = "Seat $seatId timed out after ${seatTimeoutMs}ms.",
+                ),
+            )
+            throw IllegalStateException("Seat $seatId timed out after ${seatTimeoutMs}ms.")
+        } catch (e: ExecutionException) {
+            val cause = e.cause ?: e
+            val nowMs = clock()
+            appendSeatReceipt(
+                SeatReceipt(
+                    thread = thread,
+                    nodeId = node.id,
+                    seatId = seatId,
+                    status = "error",
+                    elapsedMs = maxOf(0L, nowMs - startedMs),
+                    timeoutMs = seatTimeoutMs,
+                    tokens = 0L,
+                    costUsd = 0.0,
+                    timestampMs = nowMs,
+                    detail = cause.message ?: cause.javaClass.simpleName,
+                ),
+            )
+            if (cause is RuntimeException) throw cause
+            throw RuntimeException(cause.message ?: cause.javaClass.simpleName, cause)
+        } finally {
+            executor.shutdownNow()
+        }
+    }
+
+    private fun appendSeatReceipt(receipt: SeatReceipt) {
+        dir.mkdirs()
+        val obj = JsonObject(buildMap {
+            put("thread", JsonPrimitive(receipt.thread))
+            put("nodeId", JsonPrimitive(receipt.nodeId))
+            put("seatId", JsonPrimitive(receipt.seatId))
+            put("status", JsonPrimitive(receipt.status))
+            put("elapsedMs", JsonPrimitive(receipt.elapsedMs))
+            put("timeoutMs", JsonPrimitive(receipt.timeoutMs))
+            put("tokens", JsonPrimitive(receipt.tokens))
+            put("costUsd", JsonPrimitive(receipt.costUsd))
+            put("timestampMs", JsonPrimitive(receipt.timestampMs))
+            if (receipt.detail != null) put("detail", JsonPrimitive(receipt.detail))
+        })
+        val line = Json.encodeToString(JsonObject.serializer(), obj) + "\n"
+        FileOutputStream(seatReceiptsFile, true).use {
+            it.write(line.toByteArray(Charsets.UTF_8))
+            it.fd.sync()
+        }
+    }
+
+    private fun readSeatReceipts(thread: String?): List<SeatReceipt> {
+        if (!seatReceiptsFile.isFile) return emptyList()
+        return seatReceiptsFile.readLines(Charsets.UTF_8)
+            .filter { it.isNotBlank() }
+            .mapNotNull { line ->
+                try {
+                    val obj = json.parseToJsonElement(line).jsonObject
+                    val t = obj.text("thread")
+                    if (thread != null && t != thread) return@mapNotNull null
+                    SeatReceipt(
+                        thread = t,
+                        nodeId = obj.text("nodeId"),
+                        seatId = obj.text("seatId"),
+                        status = obj.text("status"),
+                        elapsedMs = obj.text("elapsedMs").toLong(),
+                        timeoutMs = obj.text("timeoutMs").toLong(),
+                        tokens = obj.text("tokens").toLong(),
+                        costUsd = obj.text("costUsd").toDouble(),
+                        timestampMs = obj.text("timestampMs").toLong(),
+                        detail = obj["detail"]?.jsonPrimitive?.contentOrNull,
+                    )
+                } catch (_: SerializationException) {
+                    null
+                } catch (_: IllegalArgumentException) {
+                    null
+                } catch (_: NoSuchElementException) {
+                    null
+                }
+            }
+    }
 
     /** Ended runs explain themselves on the board; only what the board cannot show becomes a message. */
     private fun problemOf(out: RunOutcome): String? = when (out) {
@@ -420,5 +599,10 @@ class RunnerDesk(private val dir: File, private val clock: () -> Long = System::
         Files.move(part.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
     }
 
-    private companion object { const val MAX_TEXT = 200; const val MAX_NAME = 24 }
+    companion object {
+        const val GEMMA_SEAT_ID = "on_device"
+        const val DEFAULT_SEAT_TIMEOUT_MS = 30_000L
+        private const val MAX_TEXT = 200
+        private const val MAX_NAME = 24
+    }
 }
