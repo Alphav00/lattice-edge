@@ -62,7 +62,10 @@ class ChatMemory(
             withContext(io) {
                 val all = records()
                 val now = clock()
-                MemoryContext.blocks(all, now, reactions = turn, relevance = relevanceOf(all, req, now))
+                MemoryContext.blocks(
+                    all, now, reactions = turn, relevance = relevanceOf(all, req, now),
+                    maxCharsLocal = MemoryContext.localMaxChars(req.contextTokens),
+                )
             }.withMasked(masked)
         } catch (e: CancellationException) {
             throw e
