@@ -83,7 +83,7 @@ class KeyboardSettingsTest {
 
     @Test fun the_prompt_screen_defaults_are_the_drawn_ones() {
         val p = KeyboardSettings().prompt
-        assertTrue(p.systemPrompt.contains("writing helper inside a phone keyboard"))
+        assertTrue(p.systemPrompt.contains("writing helper inside a 12-key macro pad"))
         assertTrue(p.includeField)
         assertFalse(p.pageContext)
         assertFalse(p.chatContext)

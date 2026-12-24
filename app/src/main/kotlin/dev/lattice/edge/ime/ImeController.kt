@@ -264,7 +264,8 @@ class ImeController(
                     // The page and the open chat are read only when this run's chip asks for them
                     // (artboard 2); a run with no chip reads neither. Each is cut to the D4 caps.
                     val keyboard = kreq.keyboard
-                    val field = if (kreq.rewritesWholeField()) null else fieldContext()
+                    val includeField = KeyboardPrompt.includesField(kreq.spec, keyboard)
+                    val field = if (kreq.rewritesWholeField() || !includeField) null else fieldContext()
                     val page = if (KeyboardPrompt.readsPage(kreq.spec, keyboard)) pageContext(keyboard.pageContextChars) else null
                     val chat = if (KeyboardPrompt.readsChat(kreq.spec, keyboard)) chatContext(keyboard.chatContextChars) else null
                     val blocks = mergeBlocks(mergeBlocks(field, page), chat)
@@ -278,7 +279,7 @@ class ImeController(
                     state.bufferMode = toBuffer || Macro.BUFFER_ONLY in spec.macros || input != null && src == null
                     state.message = null
                     // Say how much text this run uses (#94); a buffer run never replaces field text, so it gets no note.
-                    if (!state.bufferMode) outcome.scopeNote?.let { state.notice(it) }
+                    if (!state.bufferMode && includeField) outcome.scopeNote?.let { state.notice(it) }
                     if (!state.bufferMode) show(DrawerView.DIFF)
                     stream(session.request(run, outcome.text))
                 }
@@ -481,14 +482,26 @@ class ImeController(
             graph.dreamLease.chatEnded()
             // Only the run that still owns the flag may clear it; a cancelled run can finish after the
             // next run started, and clearing it then would put the deck back on a per-token diff (#290).
-            if (streamOwner.end(me)) state.streaming = false
+            val owns = streamOwner.end(me)
+            if (owns) state.streaming = false
             state.nano = engines.nano.state
-            if (state.bufferMode && cand.done && cand.text.isNotEmpty()) { state.buffer = cand.text }
+            if (owns && state.bufferMode && cand.done && cand.text.isNotEmpty()) { state.buffer = cand.text }
+            val doneRun = lastRun
+            if (owns && !state.bufferMode && cand.done && cand.text.isNotEmpty() && doneRun != null &&
+                KeyboardPrompt.shouldAutoApply(doneRun.spec, doneRun.keyboard)
+            ) {
+                val target = if (KeyboardPrompt.resultMode(doneRun.spec, doneRun.keyboard) == PromptResultMode.INSERT) {
+                    state.source?.let { s -> SourceRange(s.end, s.end, "", s.editor) }
+                } else {
+                    null
+                }
+                apply(sourceOverride = target)
+            }
         }
     }
 
     /** Apply handler: the only place a DiffApproval is minted (spec 4.4). */
-    fun apply() {
+    fun apply(sourceOverride: SourceRange? = null) {
         if (state.streaming || state.bufferMode) return
         val shown = state.candidates.getOrNull(state.index)
         val c = state.applyable ?: run {
@@ -497,19 +510,26 @@ class ImeController(
             logApply(if (shown == null) "no result" else "not finished", shown?.text)
             return
         }
-        when (val r = writer.apply(writer.approve(c, state.source), c)) {
-            is WriteResult.Applied -> { state.undo = r.undo; state.candidates.clear(); state.drawerOpen = false; clearNotice(); logApply("applied", c) }
+        val target = sourceOverride ?: if (
+            lastRun?.let { KeyboardPrompt.resultMode(it.spec, it.keyboard) == PromptResultMode.INSERT } == true
+        ) {
+            state.source?.let { s -> SourceRange(s.end, s.end, "", s.editor) }
+        } else {
+            state.source
+        }
+        when (val r = writer.apply(writer.approve(c, target), c)) {
+            is WriteResult.Applied -> { state.undo = r.undo; state.candidates.clear(); state.drawerOpen = false; clearNotice(); logApply("applied", c, target) }
             is WriteResult.Refused -> {
                 state.message = ApplyFeedback.refused(r.reason)
-                logApply("refused: ${r.reason}", c)
+                logApply("refused: ${r.reason}", c, target)
             }
             WriteResult.Undone -> Unit
         }
     }
 
     /** One Debug panel line per Apply tap: the outcome and text lengths, never the text (#83). */
-    private fun logApply(outcome: String, result: String?) {
-        graph.debugLog.add("ime_apply", detail = "$outcome; source chars=${state.source?.text?.length ?: 0}, result chars=${result?.length ?: 0}")
+    private fun logApply(outcome: String, result: String?, target: SourceRange? = state.source) {
+        graph.debugLog.add("ime_apply", detail = "$outcome; source chars=${target?.text?.length ?: 0}, result chars=${result?.length ?: 0}")
     }
 
     /** Copies the result on screen to the clipboard, finished or not, so it can always be kept (#83). */

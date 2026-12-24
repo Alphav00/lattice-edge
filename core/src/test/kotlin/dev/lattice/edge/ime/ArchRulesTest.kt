@@ -41,7 +41,7 @@ class ArchRulesTest {
         val callers = files.filter { Regex("\\.approve\\(").containsMatchIn(it.readText()) }
         assertEquals(listOf("ImeController.kt"), callers.map { it.name })
         val src = callers.single().readText()
-        val applyBody = src.substringAfter("fun apply()").substringBefore("\n    fun ")
+        val applyBody = src.substringAfter("fun apply(").substringBefore("\n    fun ")
         assertEquals(1, Regex("\\.approve\\(").findAll(src).count())
         assertTrue(Regex("\\.approve\\(").containsMatchIn(applyBody))
     }

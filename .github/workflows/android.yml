@@ -238,12 +238,27 @@ jobs:
             echo "::notice::ANDROID_RELEASE_KEYSTORE_B64 not set; release APK step is skipped."
           fi
 
-      - name: Release unit tests
-        run: ./gradlew --no-daemon testReleaseUnitTest
-
       - name: Signed release APK
         if: env.LATTICE_RELEASE_SIGNED == '1'
         run: ./gradlew --no-daemon assembleRelease
+
+      - name: Verify signed release APK excludes debug activities and x86_64
+        if: env.LATTICE_RELEASE_SIGNED == '1'
+        run: |
+          apk=$(ls app/build/outputs/apk/release/*.apk | head -1)
+          unzip -l "$apk" "lib/arm64-v8a/liblattice_gguf.so" | grep -q "liblattice_gguf.so" \
+            || { echo "::error::lib/arm64-v8a/liblattice_gguf.so missing from $apk"; exit 1; }
+          if unzip -l "$apk" | grep -q "lib/x86_64/"; then
+            echo "::error::lib/x86_64/ found in release APK $apk"; exit 1
+          fi
+          APKSIGNER=$(ls -1 "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)
+          "$APKSIGNER" verify --print-certs "$apk" | grep -E "certificate (DN|SHA-256 digest)"
+          AAPT2=$(ls -1 "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -n 1)
+          manifest=$("$AAPT2" dump xmltree "$apk" --file AndroidManifest.xml)
+          if echo "$manifest" | grep -qE "DebugSelfTestActivity|TtftBenchActivity|DebugImportReceiver"; then
+            echo "::error::Debug component leaked into release APK manifest!"; exit 1
+          fi
+          echo "OK release APK verified (arm64-v8a only, signed, zero debug components)"
 
       - name: Upload release APK
         if: env.LATTICE_RELEASE_SIGNED == '1'

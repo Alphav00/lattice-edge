@@ -45,6 +45,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import dev.lattice.edge.ime.data.SavedPromptEntity
+import dev.lattice.edge.ime.data.StarterPromptPackSeeder
 import dev.lattice.edge.BuildConfig
 import dev.lattice.edge.hash.sha256
 import kotlinx.coroutines.Dispatchers
@@ -186,6 +187,13 @@ fun AppRoot(
     var proposal by remember { mutableStateOf<MemoryProposal?>(null) }
     val pending by graph.broker.pending.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
+    LaunchedEffect(Unit) {
+        withContext(Dispatchers.IO) {
+            runCatching {
+                StarterPromptPackSeeder.seedIfNeeded(graph.imeDb.dao(), ctx.applicationContext)
+            }
+        }
+    }
     LaunchedEffect(editPromptId, editMacroId) {
         if (editPromptId != null || editMacroId != null) {
             tab = TAB_PROMPTS

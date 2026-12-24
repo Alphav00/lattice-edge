@@ -9,10 +9,12 @@ object PromptBuilder {
     const val POLISH_LENGTH = "Keep about the same length."
     /** Only where the reply replaces the user's text and nothing asks for analysis. */
     const val REWRITE_ONLY = "Return only the rewritten text. Do not wrap it in quotes. No commentary, no leading blank lines."
-    const val STRUCTURED_JSON_INSTRUCTION =
+    /** Every [Tone] value, in enum order and lowercase, so the JSON instruction cannot drift from [Tone]. */
+    val TONE_VALUES: String = Tone.entries.joinToString("|") { "\"${it.name.lowercase()}\"" }
+    val STRUCTURED_JSON_INSTRUCTION =
         "Return ONLY a single valid JSON object matching schema_version \"$TONE_ADJUSTMENT_SCHEMA_VERSION\". " +
             "Output raw JSON only: no markdown fences, no prose preamble, and no trailing commentary. " +
-            "Required keys: \"tone\", \"target_register\" (\"casual\"|\"neutral\"|\"formal\"|\"warm\"|\"direct\"), " +
+            "Required keys: \"tone\" and \"target_register\" ($TONE_VALUES), " +
             "\"rewritten_text\", \"schema_version\" (\"$TONE_ADJUSTMENT_SCHEMA_VERSION\"), and \"constraints\" (string array)."
     const val PLACEHOLDER = "{{text}}"
 
@@ -58,9 +60,15 @@ object PromptBuilder {
     )
 
     /** System prompt only (no field text). */
-    fun system(spec: Spec, toneLine: String? = spec.tone.fragment): String {
-        val parts = mutableListOf(HEADER)
-        if (spec.savedBody != null) { parts += LENS; parts += NO_NEW_FACTS }
+    fun system(
+        spec: Spec,
+        toneLine: String? = spec.tone.fragment,
+        promptSystem: String? = null,
+        includeField: Boolean = true,
+    ): String {
+        val header = promptSystem?.takeIf { it.isNotBlank() } ?: HEADER
+        val parts = mutableListOf(header)
+        if (spec.savedBody != null && includeField) { parts += LENS; parts += NO_NEW_FACTS }
         spec.refine?.let { parts += it.fragment }
         val rewrite = spec.refine == RefineAction.TIGHTEN || spec.refine == RefineAction.POLISH
         if (rewrite && spec.translateTo == null) parts += SAME_LANGUAGE
@@ -92,10 +100,20 @@ object PromptBuilder {
      * {{text}} becomes [TEXT_MARK]) and the text once, in its own fenced TEXT section, so the model can always
      * tell the lens from what it looks at ([LENS]).
      */
-    fun user(spec: Spec, text: String): String {
+    fun user(spec: Spec, text: String, includeField: Boolean = true): String {
         val body = spec.savedBody ?: return text
-        val instruction = body.replace(PLACEHOLDER, TEXT_MARK).trim()
-        return "INSTRUCTION:\n$instruction\n\nTEXT:\n<<<\n$text\n>>>"
+        val instruction = if (includeField) {
+            body.replace(PLACEHOLDER, TEXT_MARK).trim()
+        } else {
+            body.replace(PLACEHOLDER, "").replace(Regex("\n{3,}"), "\n\n").trim()
+        }
+        return if (includeField) {
+            "INSTRUCTION:\n$instruction\n\nTEXT:\n<<<\n$text\n>>>"
+        } else if (instruction.isBlank()) {
+            ""
+        } else {
+            "INSTRUCTION:\n$instruction"
+        }
     }
 
     /** Preview string shown in the macro grid, with its hash for the footer. */

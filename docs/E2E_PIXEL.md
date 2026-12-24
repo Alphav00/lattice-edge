@@ -136,6 +136,7 @@ Build 460 (main 914f1dc) was the last full phone run. These cases cover the phon
 | D5 to D9 | Decide screen: tabs and bars, threshold slider and saved inputs, photo from camera and gallery, entry from Chat and back, Reset | #270, Decide reset PR |
 | V5 to V7 | Val screen context: off by default, kept on the phone even with cloud allowed, refused on sensitive fields, deny-listed apps and without the screen guard | #197 |
 | U7, U8 | Hub telemetry panel with real numbers and smooth motion; reduced motion and TalkBack | #198 |
+| U9 | Hub UI kit header, Close and end of list clear the status/navigation bars and cutout; Back closes the kit; portrait and landscape | #242 |
 
 #164 (fallback when an engine throws a `java.lang.Error`) and #65 (ZP-01 word boundaries) have no phone case: their unit tests cover them and a phone cannot trigger them on demand.
 
