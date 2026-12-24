@@ -1,5 +1,6 @@
 package dev.lattice.edge.screen
 
+import dev.lattice.edge.engine.ContextBudget
 import dev.lattice.edge.router.RouteRequest
 
 /** The outcome of preparing a screen snapshot for one ask. */
@@ -19,12 +20,13 @@ object ScreenTurn {
         neverAi: Set<String>,
         ownPackage: String,
         denyList: Set<String>,
+        maxCharsLocal: Int = ScreenContext.LOCAL_MAX_CHARS,
     ): ScreenPrep {
         val red = when (val r = ScreenRedactor.redact(snapshot, neverAi, ownPackage, denyList)) {
             is ScreenRedaction.Refused -> return ScreenPrep.Refused(r.reason)
             is ScreenRedaction.Ok -> r
         }
-        return ScreenPrep.Ready(ScreenContext.blocks(red.snapshot), red.dropped, red.masked)
+        return ScreenPrep.Ready(ScreenContext.blocks(red.snapshot, maxCharsLocal), red.dropped, red.masked)
     }
 
     /**
@@ -32,7 +34,10 @@ object ScreenTurn {
      * screen turn (screen text is data, never a command) and it is not stored as a chat.
      */
     fun attach(req: RouteRequest, blocks: ScreenContextBlocks): RouteRequest = req.copy(
-        screen = blocks,
+        // Scale the screen block to the turn's window (#483): the reduced rung keeps at most 2,400 chars.
+        screen = if (req.contextTokens != null && req.contextTokens <= ContextBudget.REDUCED_WINDOW_TOKENS) {
+            blocks.capped(ScreenContext.REDUCED_MAX_CHARS)
+        } else blocks,
         private = true,
         toolsEnabled = false,
         ephemeral = true,
