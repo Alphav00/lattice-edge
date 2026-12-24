@@ -57,11 +57,21 @@ data class DebugSelfTestCase(
 }
 
 /**
- * Deterministic registry and sequential runner for [DebugSelfTestCase] entries.
- * Pure Kotlin (no Android framework references) so it runs identically on JVM tests and on-device.
+ * Default per-case budget handed to `withTimeoutOrNull` by [DebugSelfTestRegistry].
+ *
+ * Cooperative cancellation only (#458 F4): the timeout cancels the case coroutine at its next
+ * suspension point. A case blocked in a non-cancellable or blocking native call keeps running and
+ * can hold the registry past this limit, so this is a soft budget, not a hard wall-clock bound.
  */
 const val DEFAULT_CASE_TIMEOUT_MS: Long = 30_000L
 
+/**
+ * Deterministic registry and sequential runner for [DebugSelfTestCase] entries.
+ * Pure Kotlin (no Android framework references) so it runs identically on JVM tests and on-device.
+ *
+ * Each case runs inside `withTimeoutOrNull(perCaseTimeoutMs)`. Expiry is recorded as FAIL, but the
+ * timeout is cooperative only and cannot interrupt a blocking, non-cancellable case.
+ */
 class DebugSelfTestRegistry(
     private val clockNanos: () -> Long = { System.nanoTime() },
     private val perCaseTimeoutMs: Long = DEFAULT_CASE_TIMEOUT_MS,
@@ -83,7 +93,8 @@ class DebugSelfTestRegistry(
     /**
      * Runs every registered check sequentially in deterministic id order.
      * Non-cancellation exceptions are contained and recorded as [DebugSelfTestStatus.FAIL]
-     * so one broken check never crashes the tester or blocks remaining checks.
+     * so one throwing check never crashes the tester. A case that blocks non-cooperatively is not
+     * interrupted by the timeout and can still hold the registry past [perCaseTimeoutMs].
      */
     suspend fun runAll(
         onProgress: (DebugSelfTestResult) -> Unit = {},
@@ -101,6 +112,7 @@ class DebugSelfTestRegistry(
         val startedNanos = clockNanos()
         var snapshot: DebugSelfTestSnapshot? = null
         val outcome = try {
+            // Cooperative only: cancels at the next suspension point; a blocking native call is not interrupted.
             withTimeoutOrNull(perCaseTimeoutMs) {
                 val base = testCase.run()
                 var evidence = base.evidence
