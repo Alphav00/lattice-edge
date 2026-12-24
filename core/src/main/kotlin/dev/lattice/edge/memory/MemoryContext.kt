@@ -1,5 +1,6 @@
 package dev.lattice.edge.memory
 
+import dev.lattice.edge.engine.ContextBudget
 import dev.lattice.edge.model.EngineId
 import kotlinx.serialization.json.JsonPrimitive
 import java.time.Instant
@@ -120,6 +121,12 @@ object MemoryContext {
     const val REDACTED = "[local-only memory]"
     const val NANO_MAX_CHARS = 800
     const val LOCAL_MAX_CHARS = 2_400
+    /** Reduced-window cap (#483): half of [LOCAL_MAX_CHARS] for the 4,096 window rung. */
+    const val LOCAL_REDUCED_MAX_CHARS = 1_200
+
+    /** The local memory block cap for [contextTokens]: 1,200 reduced, 2,400 full. */
+    fun localMaxChars(contextTokens: Int?): Int =
+        if (contextTokens != null && contextTokens <= ContextBudget.REDUCED_WINDOW_TOKENS) LOCAL_REDUCED_MAX_CHARS else LOCAL_MAX_CHARS
     val DEFAULT_NAMESPACES = listOf("user")
     const val LEXICON_PREFIX = "Chi's reactions: "
     /** The lexicon line, prefix included, stays within this many characters. */
@@ -208,7 +215,9 @@ object MemoryContext {
         namespaces: List<String> = DEFAULT_NAMESPACES,
         reactions: ReactionTurn? = null,
         relevance: Map<String, Float>? = null,
+        maxCharsLocal: Int = LOCAL_MAX_CHARS,
     ): MemoryContextBlocks {
+        require(maxCharsLocal > 0) { "maxCharsLocal must be positive" }
         // With [relevance] (record id to similarity with the question, see [MemorySearch]) the records
         // that match the question move ahead of the newest-first order; pinned records stay first.
         val picked = MemorySearch.rerank(pick(records, now, namespaces), relevance, { hasTag(it, TAG_PINNED) })
@@ -235,7 +244,7 @@ object MemoryContext {
             } + localOnlyMeanings + localOnlyPages
             ).filter { it.length >= REDACT_MIN_CHARS }.toSet()
         val nano = renderWith(picked, wiki, NANO_MAX_CHARS, lexLocal, last)
-        val local = renderWith(picked, wiki, LOCAL_MAX_CHARS, lexLocal, last)
+        val local = renderWith(picked, wiki, maxCharsLocal, lexLocal, last)
         return MemoryContextBlocks(
             nano = nano,
             local = local,
