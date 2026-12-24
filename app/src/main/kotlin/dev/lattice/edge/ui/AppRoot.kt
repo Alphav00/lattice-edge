@@ -178,16 +178,18 @@ fun AppRoot(
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val appSettings by graph.settings.flow.collectAsStateWithLifecycle(initialValue = null)
     // #458 F3: "Later" snoozes the walkthrough in saveable UI state only (never written to
-    // SharedPreferences); a fresh launch re-evaluates it and re-prompts until a chat model exists.
+    // SharedPreferences). Saveable state can survive config changes and saved-state restoration;
+    // a fresh launch discards it and re-prompts until a local chat model exists.
     var modelSetupSnoozed by rememberSaveable { mutableStateOf(false) }
     var hasLocalModel by remember { mutableStateOf<Boolean?>(null) }
-    LaunchedEffect(appSettings?.litertlmModelPath, appSettings?.ggufModelPath, decisionState.installedMb) {
+    // Chat-model presence depends only on on-disk files; decision-model installs are not a key.
+    LaunchedEffect(appSettings?.litertlmModelPath, appSettings?.ggufModelPath) {
         if (appSettings == null) return@LaunchedEffect
         val litertOk = withContext(Dispatchers.IO) { runCatching { graph.activeLitertlmFile().isFile }.getOrDefault(false) }
         val ggufPath = appSettings?.ggufModelPath.orEmpty()
         val ggufOk = withContext(Dispatchers.IO) { ggufPath.isNotBlank() && File(ggufPath).isFile }
         // #458 F2: chat-model presence is file presence only; decision-model installs do not count.
-        hasLocalModel = hasLocalChatModel(litertOk, ggufOk, decisionState.installedMb)
+        hasLocalModel = hasLocalChatModel(litertOk, ggufOk)
     }
     // A Propose memory tap in Chat: Memory opens on the prefilled editor, then this is cleared.
     var proposal by remember { mutableStateOf<MemoryProposal?>(null) }
@@ -323,11 +325,11 @@ fun AppRoot(
         }
     }
 
-    // First-run walkthrough: shown until a local chat model exists (#458 F2/F3).
+    // First-run walkthrough: shown until a local chat model exists; no permanent opt-out (#458 F2/F3).
     if (pending == null && hasLocalModel != null &&
         shouldShowModelSetupDialog(
             hasModel = hasLocalModel == true,
-            snoozedThisSession = modelSetupSnoozed,
+            snoozed = modelSetupSnoozed,
             onSettingsTab = tab == TAB_SETTINGS,
         )
     ) {
@@ -338,7 +340,7 @@ fun AppRoot(
                 tab = TAB_SETTINGS
             },
             onDismiss = {
-                // "Later" snoozes this session only; the next launch re-prompts while no model exists.
+                // "Later" snoozes in saveable UI state; a fresh launch re-prompts while no model exists.
                 modelSetupSnoozed = true
             },
         )
