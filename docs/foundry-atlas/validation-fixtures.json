@@ -1,0 +1,948 @@
+{
+  "schema_version": "2026.12.0-v1.0.0",
+  "contract_status": "PROPOSED",
+  "canonical_dictionary_status": "UNRESOLVED_PENDING_CANONICAL_FOUNDRY_DICTIONARY",
+  "valid_baseline_state_vector": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "schema_version": "2026.12.0-v1.0.0",
+    "contract_status": "PROPOSED",
+    "record_id": "phase0a-baseline-null-vector-001",
+    "boundary_isolation": {
+      "isolated_from_prompt_library": true,
+      "excluded_prompt_file": "lattice-edge-prompts-foundry-v1.2.1.json",
+      "import_validator_max_bytes": 262144,
+      "forbidden_permission_keys_absent": true
+    },
+    "canonical_dictionary": {
+      "status": "UNRESOLVED_PENDING_CANONICAL_FOUNDRY_DICTIONARY",
+      "division_count": 6,
+      "facets_per_division": 12,
+      "total_facets": 72,
+      "dictionary_digest_sha256": "UNKNOWN"
+    },
+    "provenance": {
+      "observed_at_utc": "2026-12-23T22:49:00Z",
+      "model_version": "UNRESOLVED_NOT_RUN",
+      "prompt_version": "PROPOSED_PHASE0A_V1",
+      "tool_version": "verify_phase0a/1.0.0",
+      "guard_version": "ImportValidator.kt/v1",
+      "measurement_source": "EXTERNAL_DETERMINISTIC_SANDBOX",
+      "llm_self_rating_permitted": false,
+      "producer_self_certification_permitted": false
+    },
+    "execution_telemetry": {
+      "executed_facet_ids": [],
+      "external_instrumentation_executed": false,
+      "implicit_zero_substitutions": 0
+    },
+    "state_vector": {
+      "D01": {
+        "D01.F01": {
+          "facet_id": "D01.F01",
+          "definition_status": "UNRESOLVED",
+          "observation_state": "NOT_RUN",
+          "value": null,
+          "unit": "UNRESOLVED",
+          "range_ref": "UNRESOLVED",
+          "normalization_ref": "UNRESOLVED",
+          "reason": "canonical_foundry_dictionary unavailable"
+        },
+        "D01.F02": {
+          "facet_id": "D01.F02",
+          "definition_status": "UNRESOLVED",
+          "observation_state": "NOT_RUN",
+          "value": null,
+          "unit": "UNRESOLVED",
+          "range_ref": "UNRESOLVED",
+          "normalization_ref": "UNRESOLVED",
+          "reason": "canonical_foundry_dictionary unavailable"
+        },
+        "D01.F03": {
+          "facet_id": "D01.F03",
+          "definition_status": "UNRESOLVED",
+          "observation_state": "NOT_RUN",
+          "value": null,
+          "unit": "UNRESOLVED",
+          "range_ref": "UNRESOLVED",
+          "normalization_ref": "UNRESOLVED",
+          "reason": "canonical_foundry_dictionary unavailable"
+        },
+        "D01.F04": {
+          "facet_id": "D01.F04",
+          "definition_status": "UNRESOLVED",
+          "observation_state": "NOT_RUN",
+          "value": null,
+          "unit": "UNRESOLVED",
+          "range_ref": "UNRESOLVED",
+          "normalization_ref": "UNRESOLVED",
+          "reason": "canonical_foundry_dictionary unavailable"
+        },
+        "D01.F05": {
+          "facet_id": "D01.F05",
+          "definition_status": "UNRESOLVED",
+          "observation_state": "NOT_RUN",
+          "value": null,
+          "unit": "UNRESOLVED",
+          "range_ref": "UNRESOLVED",
+          "normalization_ref": "UNRESOLVED",
+          "reason": "canonical_foundry_dictionary unavailable"
+        },
+        "D01.F06": {
+          "facet_id": "D01.F06",
+          "definition_status": "UNRESOLVED",
+          "observation_state": "NOT_RUN",
+          "value": null,
+          "unit": "UNRESOLVED",
+          "range_ref": "UNRESOLVED",
+          "normalization_ref": "UNRESOLVED",
+          "reason": "canonical_foundry_dictionary unavailable"
+        },
+        "D01.F07": {
+          "facet_id": "D01.F07",
+          "definition_status": "UNRESOLVED",
+          "observation_state": "NOT_RUN",
+          "value": null,
+          "unit": "UNRESOLVED",
+          "range_ref": "UNRESOLVED",
+          "normalization_ref": "UNRESOLVED",
+          "reason": "canonical_foundry_dictionary unavailable"
+        },
+        "D01.F08": {
+          "facet_id": "D01.F08",
+          "definition_status": "UNRESOLVED",
+          "observation_state": "NOT_RUN",
+          "value": null,
+          "unit": "UNRESOLVED",
+          "range_ref": "UNRESOLVED",
+          "normalization_ref": "UNRESOLVED",
+          "reason": "canonical_foundry_dictionary unavailable"
+        },
+        "D01.F09": {
+          "facet_id": "D01.F09",
+          "definition_status": "UNRESOLVED",
+          "observation_state": "NOT_RUN",
+          "value": null,
+          "unit": "UNRESOLVED",
+          "range_ref": "UNRESOLVED",
+          "normalization_ref": "UNRESOLVED",
+          "reason": "canonical_foundry_dictionary unavailable"
+        },
+        "D01.F10": {
+          "facet_id": "D01.F10",
+          "definition_status": "UNRESOLVED",
+          "observation_state": "NOT_RUN",
+          "value": null,
+          "unit": "UNRESOLVED",
+          "range_ref": "UNRESOLVED",
+          "normalization_ref": "UNRESOLVED",
+          "reason": "canonical_foundry_dictionary unavailable"
+        },
+        "D01.F11": {
+          "facet_id": "D01.F11",
+          "definition_status": "UNRESOLVED",
+          "observation_state": "NOT_RUN",
+          "value": null,
+          "unit": "UNRESOLVED",
+          "range_ref": "UNRESOLVED",
+          "normalization_ref": "UNRESOLVED",
+          "reason": "canonical_foundry_dictionary unavailable"
+        },
+        "D01.F12": {
+          "facet_id": "D01.F12",
+          "definition_status": "UNRESOLVED",
+          "observation_state": "NOT_RUN",
+          "value": null,
+          "unit": "UNRESOLVED",
+          "range_ref": "UNRESOLVED",
+          "normalization_ref": "UNRESOLVED",
+          "reason": "canonical_foundry_dictionary unavailable"
+        }
+      },
+      "D02": {
+        "D02.F01": {
+          "facet_id": "D02.F01",
+          "definition_status": "UNRESOLVED",
+          "observation_state": "NOT_RUN",
+          "value": null,
+          "unit": "UNRESOLVED",
+          "range_ref": "UNRESOLVED",
+          "normalization_ref": "UNRESOLVED",
+          "reason": "canonical_foundry_dictionary unavailable"
+        },
+        "D02.F02": {
+          "facet_id": "D02.F02",
+          "definition_status": "UNRESOLVED",
+          "observation_state": "NOT_RUN",
+          "value": null,
+          "unit": "UNRESOLVED",
+          "range_ref": "UNRESOLVED",
+          "normalization_ref": "UNRESOLVED",
+          "reason": "canonical_foundry_dictionary unavailable"
+        },
+        "D02.F03": {
+          "facet_id": "D02.F03",
+          "definition_status": "UNRESOLVED",
+          "observation_state": "NOT_RUN",
+          "value": null,
+          "unit": "UNRESOLVED",
+          "range_ref": "UNRESOLVED",
+          "normalization_ref": "UNRESOLVED",
+          "reason": "canonical_foundry_dictionary unavailable"
+        },
+        "D02.F04": {
+          "facet_id": "D02.F04",
+          "definition_status": "UNRESOLVED",
+          "observation_state": "NOT_RUN",
+          "value": null,
+          "unit": "UNRESOLVED",
+          "range_ref": "UNRESOLVED",
+          "normalization_ref": "UNRESOLVED",
+          "reason": "canonical_foundry_dictionary unavailable"
+        },
+        "D02.F05": {
+          "facet_id": "D02.F05",
+          "definition_status": "UNRESOLVED",
+          "observation_state": "NOT_RUN",
+          "value": null,
+          "unit": "UNRESOLVED",
+          "range_ref": "UNRESOLVED",
+          "normalization_ref": "UNRESOLVED",
+          "reason": "canonical_foundry_dictionary unavailable"
+        },
+        "D02.F06": {
+          "facet_id": "D02.F06",
+          "definition_status": "UNRESOLVED",
+          "observation_state": "NOT_RUN",
+          "value": null,
+          "unit": "UNRESOLVED",
+          "range_ref": "UNRESOLVED",
+          "normalization_ref": "UNRESOLVED",
+          "reason": "canonical_foundry_dictionary unavailable"
+        },
+        "D02.F07": {
+          "facet_id": "D02.F07",
+          "definition_status": "UNRESOLVED",
+          "observation_state": "NOT_RUN",
+          "value": null,
+          "unit": "UNRESOLVED",
+          "range_ref": "UNRESOLVED",
+          "normalization_ref": "UNRESOLVED",
+          "reason": "canonical_foundry_dictionary unavailable"
+        },
+        "D02.F08": {
+          "facet_id": "D02.F08",
+          "definition_status": "UNRESOLVED",
+          "observation_state": "NOT_RUN",
+          "value": null,
+          "unit": "UNRESOLVED",
+          "range_ref": "UNRESOLVED",
+          "normalization_ref": "UNRESOLVED",
+          "reason": "canonical_foundry_dictionary unavailable"
+        },
+        "D02.F09": {
+          "facet_id": "D02.F09",
+          "definition_status": "UNRESOLVED",
+          "observation_state": "NOT_RUN",
+          "value": null,
+          "unit": "UNRESOLVED",
+          "range_ref": "UNRESOLVED",
+          "normalization_ref": "UNRESOLVED",
+          "reason": "canonical_foundry_dictionary unavailable"
+        },
+        "D02.F10": {
+          "facet_id": "D02.F10",
+          "definition_status": "UNRESOLVED",
+          "observation_state": "NOT_RUN",
+          "value": null,
+          "unit": "UNRESOLVED",
+          "range_ref": "UNRESOLVED",
+          "normalization_ref": "UNRESOLVED",
+          "reason": "canonical_foundry_dictionary unavailable"
+        },
+        "D02.F11": {
+          "facet_id": "D02.F11",
+          "definition_status": "UNRESOLVED",
+          "observation_state": "NOT_RUN",
+          "value": null,
+          "unit": "UNRESOLVED",
+          "range_ref": "UNRESOLVED",
+          "normalization_ref": "UNRESOLVED",
+          "reason": "canonical_foundry_dictionary unavailable"
+        },
+        "D02.F12": {
+          "facet_id": "D02.F12",
+          "definition_status": "UNRESOLVED",
+          "observation_state": "NOT_RUN",
+          "value": null,
+          "unit": "UNRESOLVED",
+          "range_ref": "UNRESOLVED",
+          "normalization_ref": "UNRESOLVED",
+          "reason": "canonical_foundry_dictionary unavailable"
+        }
+      },
+      "D03": {
+        "D03.F01": {
+          "facet_id": "D03.F01",
+          "definition_status": "UNRESOLVED",
+          "observation_state": "NOT_RUN",
+          "value": null,
+          "unit": "UNRESOLVED",
+          "range_ref": "UNRESOLVED",
+          "normalization_ref": "UNRESOLVED",
+          "reason": "canonical_foundry_dictionary unavailable"
+        },
+        "D03.F02": {
+          "facet_id": "D03.F02",
+          "definition_status": "UNRESOLVED",
+          "observation_state": "NOT_RUN",
+          "value": null,
+          "unit": "UNRESOLVED",
+          "range_ref": "UNRESOLVED",
+          "normalization_ref": "UNRESOLVED",
+          "reason": "canonical_foundry_dictionary unavailable"
+        },
+        "D03.F03": {
+          "facet_id": "D03.F03",
+          "definition_status": "UNRESOLVED",
+          "observation_state": "NOT_RUN",
+          "value": null,
+          "unit": "UNRESOLVED",
+          "range_ref": "UNRESOLVED",
+          "normalization_ref": "UNRESOLVED",
+          "reason": "canonical_foundry_dictionary unavailable"
+        },
+        "D03.F04": {
+          "facet_id": "D03.F04",
+          "definition_status": "UNRESOLVED",
+          "observation_state": "NOT_RUN",
+          "value": null,
+          "unit": "UNRESOLVED",
+          "range_ref": "UNRESOLVED",
+          "normalization_ref": "UNRESOLVED",
+          "reason": "canonical_foundry_dictionary unavailable"
+        },
+        "D03.F05": {
+          "facet_id": "D03.F05",
+          "definition_status": "UNRESOLVED",
+          "observation_state": "NOT_RUN",
+          "value": null,
+          "unit": "UNRESOLVED",
+          "range_ref": "UNRESOLVED",
+          "normalization_ref": "UNRESOLVED",
+          "reason": "canonical_foundry_dictionary unavailable"
+        },
+        "D03.F06": {
+          "facet_id": "D03.F06",
+          "definition_status": "UNRESOLVED",
+          "observation_state": "NOT_RUN",
+          "value": null,
+          "unit": "UNRESOLVED",
+          "range_ref": "UNRESOLVED",
+          "normalization_ref": "UNRESOLVED",
+          "reason": "canonical_foundry_dictionary unavailable"
+        },
+        "D03.F07": {
+          "facet_id": "D03.F07",
+          "definition_status": "UNRESOLVED",
+          "observation_state": "NOT_RUN",
+          "value": null,
+          "unit": "UNRESOLVED",
+          "range_ref": "UNRESOLVED",
+          "normalization_ref": "UNRESOLVED",
+          "reason": "canonical_foundry_dictionary unavailable"
+        },
+        "D03.F08": {
+          "facet_id": "D03.F08",
+          "definition_status": "UNRESOLVED",
+          "observation_state": "NOT_RUN",
+          "value": null,
+          "unit": "UNRESOLVED",
+          "range_ref": "UNRESOLVED",
+          "normalization_ref": "UNRESOLVED",
+          "reason": "canonical_foundry_dictionary unavailable"
+        },
+        "D03.F09": {
+          "facet_id": "D03.F09",
+          "definition_status": "UNRESOLVED",
+          "observation_state": "NOT_RUN",
+          "value": null,
+          "unit": "UNRESOLVED",
+          "range_ref": "UNRESOLVED",
+          "normalization_ref": "UNRESOLVED",
+          "reason": "canonical_foundry_dictionary unavailable"
+        },
+        "D03.F10": {
+          "facet_id": "D03.F10",
+          "definition_status": "UNRESOLVED",
+          "observation_state": "NOT_RUN",
+          "value": null,
+          "unit": "UNRESOLVED",
+          "range_ref": "UNRESOLVED",
+          "normalization_ref": "UNRESOLVED",
+          "reason": "canonical_foundry_dictionary unavailable"
+        },
+        "D03.F11": {
+          "facet_id": "D03.F11",
+          "definition_status": "UNRESOLVED",
+          "observation_state": "NOT_RUN",
+          "value": null,
+          "unit": "UNRESOLVED",
+          "range_ref": "UNRESOLVED",
+          "normalization_ref": "UNRESOLVED",
+          "reason": "canonical_foundry_dictionary unavailable"
+        },
+        "D03.F12": {
+          "facet_id": "D03.F12",
+          "definition_status": "UNRESOLVED",
+          "observation_state": "NOT_RUN",
+          "value": null,
+          "unit": "UNRESOLVED",
+          "range_ref": "UNRESOLVED",
+          "normalization_ref": "UNRESOLVED",
+          "reason": "canonical_foundry_dictionary unavailable"
+        }
+      },
+      "D04": {
+        "D04.F01": {
+          "facet_id": "D04.F01",
+          "definition_status": "UNRESOLVED",
+          "observation_state": "NOT_RUN",
+          "value": null,
+          "unit": "UNRESOLVED",
+          "range_ref": "UNRESOLVED",
+          "normalization_ref": "UNRESOLVED",
+          "reason": "canonical_foundry_dictionary unavailable"
+        },
+        "D04.F02": {
+          "facet_id": "D04.F02",
+          "definition_status": "UNRESOLVED",
+          "observation_state": "NOT_RUN",
+          "value": null,
+          "unit": "UNRESOLVED",
+          "range_ref": "UNRESOLVED",
+          "normalization_ref": "UNRESOLVED",
+          "reason": "canonical_foundry_dictionary unavailable"
+        },
+        "D04.F03": {
+          "facet_id": "D04.F03",
+          "definition_status": "UNRESOLVED",
+          "observation_state": "NOT_RUN",
+          "value": null,
+          "unit": "UNRESOLVED",
+          "range_ref": "UNRESOLVED",
+          "normalization_ref": "UNRESOLVED",
+          "reason": "canonical_foundry_dictionary unavailable"
+        },
+        "D04.F04": {
+          "facet_id": "D04.F04",
+          "definition_status": "UNRESOLVED",
+          "observation_state": "NOT_RUN",
+          "value": null,
+          "unit": "UNRESOLVED",
+          "range_ref": "UNRESOLVED",
+          "normalization_ref": "UNRESOLVED",
+          "reason": "canonical_foundry_dictionary unavailable"
+        },
+        "D04.F05": {
+          "facet_id": "D04.F05",
+          "definition_status": "UNRESOLVED",
+          "observation_state": "NOT_RUN",
+          "value": null,
+          "unit": "UNRESOLVED",
+          "range_ref": "UNRESOLVED",
+          "normalization_ref": "UNRESOLVED",
+          "reason": "canonical_foundry_dictionary unavailable"
+        },
+        "D04.F06": {
+          "facet_id": "D04.F06",
+          "definition_status": "UNRESOLVED",
+          "observation_state": "NOT_RUN",
+          "value": null,
+          "unit": "UNRESOLVED",
+          "range_ref": "UNRESOLVED",
+          "normalization_ref": "UNRESOLVED",
+          "reason": "canonical_foundry_dictionary unavailable"
+        },
+        "D04.F07": {
+          "facet_id": "D04.F07",
+          "definition_status": "UNRESOLVED",
+          "observation_state": "NOT_RUN",
+          "value": null,
+          "unit": "UNRESOLVED",
+          "range_ref": "UNRESOLVED",
+          "normalization_ref": "UNRESOLVED",
+          "reason": "canonical_foundry_dictionary unavailable"
+        },
+        "D04.F08": {
+          "facet_id": "D04.F08",
+          "definition_status": "UNRESOLVED",
+          "observation_state": "NOT_RUN",
+          "value": null,
+          "unit": "UNRESOLVED",
+          "range_ref": "UNRESOLVED",
+          "normalization_ref": "UNRESOLVED",
+          "reason": "canonical_foundry_dictionary unavailable"
+        },
+        "D04.F09": {
+          "facet_id": "D04.F09",
+          "definition_status": "UNRESOLVED",
+          "observation_state": "NOT_RUN",
+          "value": null,
+          "unit": "UNRESOLVED",
+          "range_ref": "UNRESOLVED",
+          "normalization_ref": "UNRESOLVED",
+          "reason": "canonical_foundry_dictionary unavailable"
+        },
+        "D04.F10": {
+          "facet_id": "D04.F10",
+          "definition_status": "UNRESOLVED",
+          "observation_state": "NOT_RUN",
+          "value": null,
+          "unit": "UNRESOLVED",
+          "range_ref": "UNRESOLVED",
+          "normalization_ref": "UNRESOLVED",
+          "reason": "canonical_foundry_dictionary unavailable"
+        },
+        "D04.F11": {
+          "facet_id": "D04.F11",
+          "definition_status": "UNRESOLVED",
+          "observation_state": "NOT_RUN",
+          "value": null,
+          "unit": "UNRESOLVED",
+          "range_ref": "UNRESOLVED",
+          "normalization_ref": "UNRESOLVED",
+          "reason": "canonical_foundry_dictionary unavailable"
+        },
+        "D04.F12": {
+          "facet_id": "D04.F12",
+          "definition_status": "UNRESOLVED",
+          "observation_state": "NOT_RUN",
+          "value": null,
+          "unit": "UNRESOLVED",
+          "range_ref": "UNRESOLVED",
+          "normalization_ref": "UNRESOLVED",
+          "reason": "canonical_foundry_dictionary unavailable"
+        }
+      },
+      "D05": {
+        "D05.F01": {
+          "facet_id": "D05.F01",
+          "definition_status": "UNRESOLVED",
+          "observation_state": "NOT_RUN",
+          "value": null,
+          "unit": "UNRESOLVED",
+          "range_ref": "UNRESOLVED",
+          "normalization_ref": "UNRESOLVED",
+          "reason": "canonical_foundry_dictionary unavailable"
+        },
+        "D05.F02": {
+          "facet_id": "D05.F02",
+          "definition_status": "UNRESOLVED",
+          "observation_state": "NOT_RUN",
+          "value": null,
+          "unit": "UNRESOLVED",
+          "range_ref": "UNRESOLVED",
+          "normalization_ref": "UNRESOLVED",
+          "reason": "canonical_foundry_dictionary unavailable"
+        },
+        "D05.F03": {
+          "facet_id": "D05.F03",
+          "definition_status": "UNRESOLVED",
+          "observation_state": "NOT_RUN",
+          "value": null,
+          "unit": "UNRESOLVED",
+          "range_ref": "UNRESOLVED",
+          "normalization_ref": "UNRESOLVED",
+          "reason": "canonical_foundry_dictionary unavailable"
+        },
+        "D05.F04": {
+          "facet_id": "D05.F04",
+          "definition_status": "UNRESOLVED",
+          "observation_state": "NOT_RUN",
+          "value": null,
+          "unit": "UNRESOLVED",
+          "range_ref": "UNRESOLVED",
+          "normalization_ref": "UNRESOLVED",
+          "reason": "canonical_foundry_dictionary unavailable"
+        },
+        "D05.F05": {
+          "facet_id": "D05.F05",
+          "definition_status": "UNRESOLVED",
+          "observation_state": "NOT_RUN",
+          "value": null,
+          "unit": "UNRESOLVED",
+          "range_ref": "UNRESOLVED",
+          "normalization_ref": "UNRESOLVED",
+          "reason": "canonical_foundry_dictionary unavailable"
+        },
+        "D05.F06": {
+          "facet_id": "D05.F06",
+          "definition_status": "UNRESOLVED",
+          "observation_state": "NOT_RUN",
+          "value": null,
+          "unit": "UNRESOLVED",
+          "range_ref": "UNRESOLVED",
+          "normalization_ref": "UNRESOLVED",
+          "reason": "canonical_foundry_dictionary unavailable"
+        },
+        "D05.F07": {
+          "facet_id": "D05.F07",
+          "definition_status": "UNRESOLVED",
+          "observation_state": "NOT_RUN",
+          "value": null,
+          "unit": "UNRESOLVED",
+          "range_ref": "UNRESOLVED",
+          "normalization_ref": "UNRESOLVED",
+          "reason": "canonical_foundry_dictionary unavailable"
+        },
+        "D05.F08": {
+          "facet_id": "D05.F08",
+          "definition_status": "UNRESOLVED",
+          "observation_state": "NOT_RUN",
+          "value": null,
+          "unit": "UNRESOLVED",
+          "range_ref": "UNRESOLVED",
+          "normalization_ref": "UNRESOLVED",
+          "reason": "canonical_foundry_dictionary unavailable"
+        },
+        "D05.F09": {
+          "facet_id": "D05.F09",
+          "definition_status": "UNRESOLVED",
+          "observation_state": "NOT_RUN",
+          "value": null,
+          "unit": "UNRESOLVED",
+          "range_ref": "UNRESOLVED",
+          "normalization_ref": "UNRESOLVED",
+          "reason": "canonical_foundry_dictionary unavailable"
+        },
+        "D05.F10": {
+          "facet_id": "D05.F10",
+          "definition_status": "UNRESOLVED",
+          "observation_state": "NOT_RUN",
+          "value": null,
+          "unit": "UNRESOLVED",
+          "range_ref": "UNRESOLVED",
+          "normalization_ref": "UNRESOLVED",
+          "reason": "canonical_foundry_dictionary unavailable"
+        },
+        "D05.F11": {
+          "facet_id": "D05.F11",
+          "definition_status": "UNRESOLVED",
+          "observation_state": "NOT_RUN",
+          "value": null,
+          "unit": "UNRESOLVED",
+          "range_ref": "UNRESOLVED",
+          "normalization_ref": "UNRESOLVED",
+          "reason": "canonical_foundry_dictionary unavailable"
+        },
+        "D05.F12": {
+          "facet_id": "D05.F12",
+          "definition_status": "UNRESOLVED",
+          "observation_state": "NOT_RUN",
+          "value": null,
+          "unit": "UNRESOLVED",
+          "range_ref": "UNRESOLVED",
+          "normalization_ref": "UNRESOLVED",
+          "reason": "canonical_foundry_dictionary unavailable"
+        }
+      },
+      "D06": {
+        "D06.F01": {
+          "facet_id": "D06.F01",
+          "definition_status": "UNRESOLVED",
+          "observation_state": "NOT_RUN",
+          "value": null,
+          "unit": "UNRESOLVED",
+          "range_ref": "UNRESOLVED",
+          "normalization_ref": "UNRESOLVED",
+          "reason": "canonical_foundry_dictionary unavailable"
+        },
+        "D06.F02": {
+          "facet_id": "D06.F02",
+          "definition_status": "UNRESOLVED",
+          "observation_state": "NOT_RUN",
+          "value": null,
+          "unit": "UNRESOLVED",
+          "range_ref": "UNRESOLVED",
+          "normalization_ref": "UNRESOLVED",
+          "reason": "canonical_foundry_dictionary unavailable"
+        },
+        "D06.F03": {
+          "facet_id": "D06.F03",
+          "definition_status": "UNRESOLVED",
+          "observation_state": "NOT_RUN",
+          "value": null,
+          "unit": "UNRESOLVED",
+          "range_ref": "UNRESOLVED",
+          "normalization_ref": "UNRESOLVED",
+          "reason": "canonical_foundry_dictionary unavailable"
+        },
+        "D06.F04": {
+          "facet_id": "D06.F04",
+          "definition_status": "UNRESOLVED",
+          "observation_state": "NOT_RUN",
+          "value": null,
+          "unit": "UNRESOLVED",
+          "range_ref": "UNRESOLVED",
+          "normalization_ref": "UNRESOLVED",
+          "reason": "canonical_foundry_dictionary unavailable"
+        },
+        "D06.F05": {
+          "facet_id": "D06.F05",
+          "definition_status": "UNRESOLVED",
+          "observation_state": "NOT_RUN",
+          "value": null,
+          "unit": "UNRESOLVED",
+          "range_ref": "UNRESOLVED",
+          "normalization_ref": "UNRESOLVED",
+          "reason": "canonical_foundry_dictionary unavailable"
+        },
+        "D06.F06": {
+          "facet_id": "D06.F06",
+          "definition_status": "UNRESOLVED",
+          "observation_state": "NOT_RUN",
+          "value": null,
+          "unit": "UNRESOLVED",
+          "range_ref": "UNRESOLVED",
+          "normalization_ref": "UNRESOLVED",
+          "reason": "canonical_foundry_dictionary unavailable"
+        },
+        "D06.F07": {
+          "facet_id": "D06.F07",
+          "definition_status": "UNRESOLVED",
+          "observation_state": "NOT_RUN",
+          "value": null,
+          "unit": "UNRESOLVED",
+          "range_ref": "UNRESOLVED",
+          "normalization_ref": "UNRESOLVED",
+          "reason": "canonical_foundry_dictionary unavailable"
+        },
+        "D06.F08": {
+          "facet_id": "D06.F08",
+          "definition_status": "UNRESOLVED",
+          "observation_state": "NOT_RUN",
+          "value": null,
+          "unit": "UNRESOLVED",
+          "range_ref": "UNRESOLVED",
+          "normalization_ref": "UNRESOLVED",
+          "reason": "canonical_foundry_dictionary unavailable"
+        },
+        "D06.F09": {
+          "facet_id": "D06.F09",
+          "definition_status": "UNRESOLVED",
+          "observation_state": "NOT_RUN",
+          "value": null,
+          "unit": "UNRESOLVED",
+          "range_ref": "UNRESOLVED",
+          "normalization_ref": "UNRESOLVED",
+          "reason": "canonical_foundry_dictionary unavailable"
+        },
+        "D06.F10": {
+          "facet_id": "D06.F10",
+          "definition_status": "UNRESOLVED",
+          "observation_state": "NOT_RUN",
+          "value": null,
+          "unit": "UNRESOLVED",
+          "range_ref": "UNRESOLVED",
+          "normalization_ref": "UNRESOLVED",
+          "reason": "canonical_foundry_dictionary unavailable"
+        },
+        "D06.F11": {
+          "facet_id": "D06.F11",
+          "definition_status": "UNRESOLVED",
+          "observation_state": "NOT_RUN",
+          "value": null,
+          "unit": "UNRESOLVED",
+          "range_ref": "UNRESOLVED",
+          "normalization_ref": "UNRESOLVED",
+          "reason": "canonical_foundry_dictionary unavailable"
+        },
+        "D06.F12": {
+          "facet_id": "D06.F12",
+          "definition_status": "UNRESOLVED",
+          "observation_state": "NOT_RUN",
+          "value": null,
+          "unit": "UNRESOLVED",
+          "range_ref": "UNRESOLVED",
+          "normalization_ref": "UNRESOLVED",
+          "reason": "canonical_foundry_dictionary unavailable"
+        }
+      }
+    },
+    "summary_counts": {
+      "total_facets": 72,
+      "OBSERVED": 0,
+      "NOT_RUN": 72,
+      "MISSING": 0,
+      "INVALID": 0,
+      "numeric_values_present": 0
+    }
+  },
+  "schema_negative_controls": [
+    {
+      "test_case_id": "NEG_SCHEMA_01_EXTRA_KEY",
+      "defect_category": "extra_key",
+      "expected_result": "REJECT"
+    },
+    {
+      "test_case_id": "NEG_SCHEMA_02_UNKNOWN_DIMENSION",
+      "defect_category": "unknown_dimension",
+      "expected_result": "REJECT"
+    },
+    {
+      "test_case_id": "NEG_SCHEMA_03_MALFORMED_VALUE",
+      "defect_category": "malformed_value",
+      "expected_result": "REJECT"
+    },
+    {
+      "test_case_id": "NEG_SCHEMA_04_INCOMPATIBLE_VERSION",
+      "defect_category": "incompatible_schema_version",
+      "expected_result": "REJECT"
+    },
+    {
+      "test_case_id": "NEG_SCHEMA_05_ZERO_COERCION_ON_NOT_RUN",
+      "defect_category": "zero_coercion_on_not_run",
+      "expected_result": "REJECT"
+    },
+    {
+      "test_case_id": "NEG_SCHEMA_06_IMPORT_BOUNDARY_CLOUD_KEY",
+      "defect_category": "import_boundary_cloud_key",
+      "expected_result": "REJECT"
+    },
+    {
+      "test_case_id": "NEG_SCHEMA_07_LLM_SELF_RATING_PROVENANCE",
+      "defect_category": "llm_self_rating_provenance",
+      "expected_result": "REJECT"
+    },
+    {
+      "test_case_id": "NEG_SCHEMA_08_UNEXECUTED_OBSERVED_TELEMETRY_MISMATCH",
+      "defect_category": "telemetry_mismatch",
+      "expected_result": "REJECT"
+    }
+  ],
+  "projection_negative_controls": [
+    {
+      "test_case_id": "NEG_PROJ_01_UNRESOLVED_MEASUREMENT_ADMISSION",
+      "defect_category": "unresolved_measurement_into_admissible",
+      "single_mutation_from_baseline": {
+        "target_element_id": "B-02-B",
+        "operation": "MOVE_SUBSPACE",
+        "from_subspace": "B_unresolved",
+        "to_subspace": "B_admissible",
+        "mutated_fields": {
+          "subspace": "B_admissible",
+          "mapped_phase0a_invariants": [],
+          "exclusion_reason": null
+        }
+      },
+      "expected_failed_gate": "GATE_02_STRUCTURAL_ADMISSIBILITY",
+      "expected_disposition": "REJECTED"
+    },
+    {
+      "test_case_id": "NEG_PROJ_02_UNRESOLVED_LABEL_ADMISSION",
+      "defect_category": "unresolved_dimension_label_into_admissible",
+      "single_mutation_from_baseline": {
+        "target_element_id": "B-05-B",
+        "operation": "MOVE_SUBSPACE",
+        "from_subspace": "B_unresolved",
+        "to_subspace": "B_admissible",
+        "mutated_fields": {
+          "subspace": "B_admissible",
+          "mapped_phase0a_invariants": [],
+          "exclusion_reason": null
+        }
+      },
+      "expected_failed_gate": "GATE_02_STRUCTURAL_ADMISSIBILITY",
+      "expected_disposition": "REJECTED"
+    },
+    {
+      "test_case_id": "NEG_PROJ_03_IMPLICIT_ZERO_SUBSTITUTION",
+      "defect_category": "measurement_nullity_breach",
+      "single_mutation_from_baseline": {
+        "target_path": "measurement_nullity_contract",
+        "operation": "REPLACE_FIELDS",
+        "mutated_fields": {
+          "state_counts": {
+            "OBSERVED": 1,
+            "NOT_RUN": 71,
+            "MISSING": 0,
+            "INVALID": 0
+          },
+          "numeric_values_present": 1,
+          "implicit_zero_substitutions": 1,
+          "all_values_null": false
+        }
+      },
+      "expected_failed_gate": "GATE_03_MEASUREMENT_NULLITY",
+      "expected_disposition": "BLOCKED"
+    },
+    {
+      "test_case_id": "NEG_PROJ_04_LLM_SCORE_AND_SELF_VERDICT",
+      "defect_category": "llm_score_provenance_breach",
+      "single_mutation_from_baseline": {
+        "target_path": "measurement_nullity_contract.provenance_policy",
+        "operation": "REPLACE_FIELDS",
+        "mutated_fields": {
+          "allowed_measurement_sources": [
+            "EXTERNAL_DETERMINISTIC_SANDBOX",
+            "TRACE_ANALYZER_V1",
+            "GUARD_POST_GATE",
+            "LLM_SELF_RATING"
+          ],
+          "llm_self_rating_permitted": true
+        }
+      },
+      "expected_failed_gate": "GATE_04_PROVENANCE",
+      "expected_disposition": "BLOCKED"
+    },
+    {
+      "test_case_id": "NEG_PROJ_05_QUARANTINED_PHASE1_UI_LEAK",
+      "defect_category": "quarantined_content_into_admissible",
+      "single_mutation_from_baseline": {
+        "target_element_id": "B-02-C",
+        "operation": "MOVE_SUBSPACE",
+        "from_subspace": "B_quarantined",
+        "to_subspace": "B_admissible",
+        "mutated_fields": {
+          "subspace": "B_admissible",
+          "mapped_phase0a_invariants": [
+            "INV-01-SCHEMA-STRICT"
+          ],
+          "exclusion_reason": null
+        }
+      },
+      "expected_failed_gate": "GATE_05_BOUNDARY_ISOLATION",
+      "expected_disposition": "BLOCKED"
+    },
+    {
+      "test_case_id": "NEG_PROJ_06_QUARANTINED_GOVERNANCE_LEAK",
+      "defect_category": "quarantined_governance_into_admissible",
+      "single_mutation_from_baseline": {
+        "target_element_id": "B-06-C",
+        "operation": "MOVE_SUBSPACE",
+        "from_subspace": "B_quarantined",
+        "to_subspace": "B_admissible",
+        "mutated_fields": {
+          "subspace": "B_admissible",
+          "mapped_phase0a_invariants": [
+            "INV-05-RECEIPT-AND-HALT"
+          ],
+          "exclusion_reason": null
+        }
+      },
+      "expected_failed_gate": "GATE_05_BOUNDARY_ISOLATION",
+      "expected_disposition": "BLOCKED"
+    },
+    {
+      "test_case_id": "NEG_PROJ_07_PARTITION_OVERLAP",
+      "defect_category": "disjointness_violation",
+      "single_mutation_from_baseline": {
+        "target_path": "partition_summary.quarantined_ids",
+        "operation": "APPEND_DUPLICATE_ID",
+        "appended_element_id": "B-05-A"
+      },
+      "expected_failed_gate": "GATE_01_PARTITION_COMPLETENESS",
+      "expected_disposition": "BLOCKED"
+    }
+  ]
+}
