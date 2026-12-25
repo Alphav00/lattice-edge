@@ -2,10 +2,15 @@ name: Event-Driven PR Gatekeeper
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, edited]
+    types: [opened, synchronize, reopened, edited, labeled, unlabeled]
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      pr_number:
+        description: "PR number to probe for blocking labels"
+        required: false
+        type: number
 
 permissions:
   contents: read
@@ -20,11 +25,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
 
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.11"
 
@@ -38,20 +44,28 @@ jobs:
         run: |
           gh api 'repos/${{ github.repository }}/pulls?state=open' --paginate > "$RUNNER_TEMP/open_prs.json"
 
-      # The gate computes the sha256_12 receipts itself; a stale PR-body table only warns.
-      - name: Enforce PR Gatekeeper (computed sha256_12, Zero-Placeholder, UTF-8, ZP-01..06)
+      - name: Probe a PR for blocking labels
+        if: github.event_name == 'workflow_dispatch' && inputs.pr_number != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          labels=$(gh api "repos/${{ github.repository }}/pulls/${{ inputs.pr_number }}" --jq '[.labels[].name] | join(",")')
+          echo "Probed PR #${{ inputs.pr_number }} labels: $labels"
+          python3 scripts/verify_pr_gatekeeper.py --labels "$labels"
+
+      - name: Enforce PR Gatekeeper (strict receipts, labels, Zero-Placeholder, UTF-8, ZP-01..06)
+        if: github.event_name == 'pull_request'
         env:
           PR_BODY: ${{ github.event.pull_request.body }}
           HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          PR_LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
         run: |
-          if [ "${{ github.event_name }}" = "pull_request" ]; then
-            printf '%s' "$PR_BODY" > "$RUNNER_TEMP/pr_body.md"
-            python3 scripts/verify_pr_gatekeeper.py \
-              --base-sha "${{ github.event.pull_request.base.sha }}" \
-              --head-sha "${{ github.event.pull_request.head.sha }}" \
-              --pr-body-file "$RUNNER_TEMP/pr_body.md" \
-              --open-prs "$RUNNER_TEMP/open_prs.json" \
-              --head-ref "$HEAD_REF"
-          else
-            python3 scripts/verify_pr_gatekeeper.py
-          fi
+          printf '%s' "$PR_BODY" > "$RUNNER_TEMP/pr_body.md"
+          python3 scripts/verify_pr_gatekeeper.py \
+            --base-sha "${{ github.event.pull_request.base.sha }}" \
+            --head-sha "${{ github.event.pull_request.head.sha }}" \
+            --pr-body-file "$RUNNER_TEMP/pr_body.md" \
+            --strict-receipts \
+            --labels "$PR_LABELS" \
+            --open-prs "$RUNNER_TEMP/open_prs.json" \
+            --head-ref "$HEAD_REF"
