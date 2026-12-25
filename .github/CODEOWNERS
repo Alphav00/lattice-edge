@@ -1,0 +1,11 @@
+# Owner ruling #480: Daphne is the sole owner of every path.
+* @Alphav00
+
+# Named gate, schema, and release paths (same owner, listed for review routing).
+/.github/ @Alphav00
+/scripts/verify_* @Alphav00
+/docs/zp-patterns.json @Alphav00
+/fixtures/golden/ @Alphav00
+/docs/foundry-atlas/ @Alphav00
+/schemas/board-graph/ @Alphav00
+/scripts/verify_release_apk.sh @Alphav00
