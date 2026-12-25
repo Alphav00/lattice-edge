@@ -151,7 +151,7 @@ data class HubNode(
         append(title); append(", "); append(spokenValue.replace('\n', ' '))
         when (route) {
             SignalRoute.LOCAL -> append(", on-device")
-            SignalRoute.REMOTE -> append(", cloud")
+            SignalRoute.REMOTE -> append(", remote")
             SignalRoute.IDLE -> append(", idle")
             null -> Unit
         }

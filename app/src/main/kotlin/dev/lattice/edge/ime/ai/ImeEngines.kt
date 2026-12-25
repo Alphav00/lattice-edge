@@ -1,6 +1,7 @@
 package dev.lattice.edge.ime.ai
 
 import dev.lattice.edge.AppGraph
+import dev.lattice.edge.debug.DebugLog
 import dev.lattice.edge.engine.ChatEngine
 import dev.lattice.edge.model.ChatEvent
 import dev.lattice.edge.model.ChatMsg
@@ -66,6 +67,6 @@ class ImeEngines(graph: AppGraph) {
         ),
         network = graph.network,
         tools = emptyList(),
-        onLateFailure = { engine, msg -> graph.debugLog.add("error", engine.name, detail = "after hand-over: " + msg.take(80)) },
+        onLateFailure = { engine, msg -> graph.debugLog.add("error", engine.name, detail = "after hand-over: " + DebugLog.cut(msg, 80)) },
     )
 }

@@ -210,12 +210,23 @@ class RefineSession(
 
         /**
          * A short word for the Debug panel: which refusal, never the reason string and never any text.
+         *
+         * One word per cause, so the line says what happened. The field log showed "refused: refused"
+         * because every cause the scope reader reports fell to one fallback word (#457). The fallback
+         * word is "other", never "refused", so a line can never read "refused: refused".
          */
         fun refusalWord(reason: String): String = when (reason) {
             SENSITIVE_REFUSAL -> "sensitive"
             NO_FIELD -> "no_field"
             HOST_CHANGED -> "host_changed"
-            else -> "refused"
+            // The scope reader's own reasons, by their words (#457). Same package, so no import.
+            "Can't read this field" -> "unreadable"
+            "Can't read the full sentence" -> "sentence_unreadable"
+            "Nothing to refine" -> "nothing_to_refine"
+            ScopeReader.SELECTION_TOO_LONG -> "selection_too_long"
+            ScopeReader.SENTENCE_TOO_LONG -> "sentence_too_long"
+            ScopeReader.TOO_LONG -> "too_long"
+            else -> "other"
         }
     }
 }

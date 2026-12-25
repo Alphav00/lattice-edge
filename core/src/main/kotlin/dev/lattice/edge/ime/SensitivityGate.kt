@@ -32,10 +32,7 @@ object SensitivityGate {
     ): Sensitivity {
         if (!hasEditorInfo) return Sensitivity.SENSITIVE
         if (inputType == TYPE_NULL) return Sensitivity.SENSITIVE
-        // crunch-v9: never-AI holds whatever the debug switches say (Chi 12:06Z 12-19).
         if (hostPackage != null && hostPackage in neverAi) return Sensitivity.SENSITIVE
-        // Chi 2026-12-19: the other field rules are off for this test round (password, no-learning).
-        if (dev.lattice.edge.router.PrivacyFilter.SCREEN_RULES_OFF) return Sensitivity.NORMAL
         if (imeOptions and IME_FLAG_NO_PERSONALIZED_LEARNING != 0) return Sensitivity.SENSITIVE
         if (hostPackage != null && hostPackage in neverAi) return Sensitivity.SENSITIVE
         val cls = inputType and TYPE_MASK_CLASS

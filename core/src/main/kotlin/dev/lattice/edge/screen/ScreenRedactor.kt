@@ -61,7 +61,7 @@ object ScreenRedactor {
         val seen = HashSet<String>()
         val kept = ArrayList<ScreenNode>()
         for (n in snapshot.nodes) {
-            val ruleDrop = !dev.lattice.edge.router.PrivacyFilter.SCREEN_RULES_OFF && (n.password || n.sensitive)
+            val ruleDrop = n.password || n.sensitive
             if (ruleDrop || (n.editable && n.focused)) { dropped++; continue }
             var text = n.text.replace(WHITESPACE, " ").trim()
             if (text.isEmpty()) continue
@@ -99,14 +99,12 @@ object ScreenRedactor {
         // crunch-v9 (Chi 12:06Z 12-19): never-AI and the bank/health deny list hold whatever the debug switches say.
         if (host in neverAi) return ScreenRefusal.NEVER_AI
         if (ScreenDenyList.matches(denyList, host)) return ScreenRefusal.DENY_LIST
-        if (dev.lattice.edge.router.PrivacyFilter.SCREEN_RULES_OFF) return null
         if (sensitiveField) return ScreenRefusal.SENSITIVE_FIELD
         return null
     }
 
     /** [text] with card numbers, SSN-shaped IDs and one-time codes replaced. */
     internal fun mask(text: String): String {
-        if (dev.lattice.edge.router.PrivacyFilter.SCREEN_RULES_OFF) return text
         var t = CARD.replace(text, MASK_CARD)
         t = SSN.replace(t, MASK_ID)
         if (CODE_ONLY.matches(t.trim()) && t.trim().count { it.isDigit() } in 4..8) return MASK_CODE

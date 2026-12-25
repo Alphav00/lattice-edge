@@ -1,12 +1,12 @@
 # SLM behaviour harness
 
 A deterministic JVM harness for the Hex turn path. It drives the real `Router` with fake engine
-streams and scripted tools, and the real `OwuiEngine` tool loop against a loopback server. There is
-no external network, no model file, no Android runtime and no on-device fine-tuning.
+streams and scripted tools. There is no external network, no model file, no Android runtime and no
+on-device fine-tuning.
 
 - **Test:** `core/src/test/kotlin/dev/lattice/edge/harness/SlmBehaviourHarnessTest.kt`
 - **Fallback reproducer:** `core/src/test/kotlin/dev/lattice/edge/harness/FallbackBudgetReproTest.kt`
-- **Scenarios:** 36, each with a name, a stated rule, and a failure message containing both.
+- **Scenarios:** 33, each with a name, a stated rule, and a failure message containing both.
 
 ## Run it
 
@@ -34,9 +34,10 @@ reports every failed scenario and its violated rule, not just the first one.
 | `routing.no_tool_poem` | Plain writing does not ask for a tool and prefers Nano. |
 | `routing.tools_disabled` | `toolsEnabled = false` beats the keyword check. |
 | `routing.tool_remember` | A remember request asks for a tool. |
-| `routing.private_local` | Private mode keeps Open WebUI out of the order. |
-| `routing.offline_local` | Offline mode keeps Open WebUI out of the order. |
-| `routing.owui_unhealthy_local` | A failed Open WebUI health check keeps it out of the order. |
+| `routing.private_local` | Private mode names only on-device engines. |
+| `routing.offline_local` | Offline mode still names only on-device engines. |
+| `routing.local_mode` | Local mode names only on-device engines. |
+| `routing.tool_turn_gemma_only` | A tool turn belongs to Gemma alone: Nano and GGUF get no tools. |
 
 ### Tool binding and the per-turn budget
 
@@ -45,7 +46,7 @@ reports every failed scenario and its violated rule, not just the first one.
 | `tool.binding_nano` | Nano is offered zero tools. |
 | `tool.binding_filters` | Only requested bindable tools are offered; unknown tools are reported unbound. |
 | `tool.budget_single_stream` | One stream stops after its own budget and explains the limit. |
-| `tool.budget_shared_across_fallback` | A fallback stream shares the turn budget; the whole turn stops at 12 calls. |
+| `tool.budget_shared_across_streams` | A fallback stream shares the turn budget; the whole turn stops at 12 calls. |
 | `tool.budget_minimum` | A non-positive budget is rejected. |
 | `tool.unoffered_refused` | A call outside the binding never reaches the runner. |
 | `tool.budget_bad_args_counted` | A refused bad-argument attempt still counts toward the budget. |
@@ -54,11 +55,11 @@ reports every failed scenario and its violated rule, not just the first one.
 
 | Scenario | Rule |
 | :--- | :--- |
-| `memory.local_only_scope` | A local-only value is in the local block and never in the cloud block. |
+| `memory.local_only_scope` | A local-only value is in the local block only. |
 | `memory.pinned_first` | Pinned facts sort before newer facts. |
 | `memory.char_cap` | The block stays inside its character cap and reports omitted records. |
 | `memory.router_injects` | The Router attaches the memory block after the leading system text. |
-| `memory.router_redacts` | A local-only value quoted in history is masked for Open WebUI. |
+| `memory.local_only_refused_per_call` | A local-only value is refused by the per-call off-device tool gate. |
 | `memory.empty` | No records produce no block. |
 
 ### Refusal and recovery
@@ -77,20 +78,11 @@ reports every failed scenario and its violated rule, not just the first one.
 | :--- | :--- |
 | `slm.tool_set_bound` | The engine receives only the requested bindable tools. |
 | `slm.prompt_trimmed` | A long prompt fits the engine window and reports `ContextTrimmed`. |
-| `slm.plan_bounded` | A plan stops at `OwuiEngine.MAX_TOOL_ROUNDS` and reports the production error. |
-| `slm.plan_preserved` | A plan inside the limit runs its steps and finishes with the answer. |
 | `slm.default_budget` | The default budget is 12 calls. |
 | `slm.budget_used` | The budget counts attempted calls, including refusals. |
 | `slm.turn_budget_independent` | Two turns do not share a budget object. |
 | `slm.nano_no_tools` | Nano is offered zero tools through the Router. |
 | `slm.memory_cap` | A memory block respects its policy cap. |
-| `slm.budget_fallback_shared` | A fallback turn never exceeds the default budget. |
-
-The plan bound is production code, not a harness constant. `OwuiEngine.MAX_TOOL_ROUNDS = 4` limits
-how many tool rounds one Open WebUI turn can run. The loop sends at most `MAX_TOOL_ROUNDS + 1` chat
-requests, runs no round whose result has no request left to carry it, and ends a longer plan with
-`Stopped after 4 tool rounds`. The scenarios run the real engine against a loopback `MockWebServer`,
-so a change to the limit or to the loop shows up in the harness.
 
 ## The defect: a 12-call ceiling per stream, not per turn
 
@@ -105,7 +97,7 @@ dispatch follows the current turn rather than the budget from the turn that crea
 
 Proof sequence used for this change:
 
-1. On the old code, `tool.budget_shared_across_fallback` failed with
+1. On the old code, `tool.budget_shared_across_streams` failed with
    `tool calls across the whole turn expected=12 actual=13`.
 2. With one turn budget, the same scenario passes.
 3. Changing `slm.default_budget` to expect 13 made the harness red with

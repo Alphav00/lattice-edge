@@ -5,7 +5,7 @@ Lattice Edge can show **Val**, an avatar that floats over every app: the "Comple
 ## What it does
 
 - A bubble (60 dp by default, 48 to 120 dp in Status) drawn with `TYPE_APPLICATION_OVERLAY`, owned by the existing `specialUse` foreground service (`AssistantService`). Val is on screen only when all three hold: the always-on assistant runs, **Val everywhere** is on, and "Display over other apps" is granted.
-- **Tap** opens a panel: ask Val without leaving the app. It goes through the same `ChatRepository.send` path as the app and the notification reply, so the router (Nano / Gemma / GGUF / OWUI) and the shared chat history are unchanged. **Cancel** stops a running ask, **Copy** copies the answer. A failed ask keeps the question in the field. An ask sent while another reply runs says it is waiting.
+- **Tap** opens a panel: ask Val without leaving the app. It goes through the same `ChatRepository.send` path as the app and the notification reply, so the router (Nano / Gemma / GGUF) and the shared chat history are unchanged. **Cancel** stops a running ask, **Copy** copies the answer. A failed ask keeps the question in the field. An ask sent while another reply runs says it is waiting.
 - The panel never takes more than 60% of the screen height. **Back** or a tap outside it closes it. A finished answer is cleared when the panel closes.
 - **Drag** (past the system touch slop) moves the bubble. On release it snaps to the nearest edge and remembers edge and height (the Candy Cockpit v3.4.0 pill edge-snap, ported). Rotation keeps the edge and relative height.
 - **Long-press** opens the app. TalkBack sees the bubble as one button, "Val, <state>", with the same tap and long-press actions.
@@ -33,10 +33,10 @@ Off by default. **Settings > Use the screen in answers** lets Val read the visib
 
 - **When:** the text is read each time you send a question from the panel (at send time, off the main thread, from the app behind the panel), and only if the setting is on. Opening the panel reads nothing. Nothing is read in the background. The snapshot lives for that one ask and is never stored.
 - **Skipped:** password fields, views an app marks sensitive, the field you are typing in, Lattice itself, apps on the never-AI list and apps on the built-in screen deny list (banking, payments, health, password managers and authenticators; a stored `screenDenyList` overrides it, but there is no screen to edit it yet). If the focused field is a password or sensitive field, nothing is read. Card numbers, ID numbers and one-time codes are masked.
-- **Where it goes:** on this phone, unless you allow the app. With the setting on, Val's panel shows a line "<app> screen to Open WebUI" with an **Off/On** pill for the app behind it. Turning it on shows a warning first and needs **Allow**; it stores a per-app `SCREEN` cloud rule. Then, when an answer for that app goes to Open WebUI (route mode and fallback decide that, as for any chat turn), its screen text goes too. **Settings > Use the screen in answers** lists the allowed apps, each with **Remove**. The switch is not shown while Private mode is on, or for Lattice, never-AI and deny-listed apps. Allow-everywhere and `*` rules do not count, and Private mode beats every rule. The Router keeps Open WebUI out of the run again for any turn whose screen text may not leave the phone, fallbacks and pins included. A turn that carries screen text runs without tools, and it is not saved as a chat in Open WebUI.
-- **Saved chats:** the question and the on-device answer of a screen turn are saved in the chat but marked on-device only. Open WebUI never gets those rows in later history, and a later on-device reply that saw them is marked too. Engine error text on a screen turn is replaced by a fixed line.
-- **Masking is best effort:** card numbers and codes near code words are masked; phone numbers, emails, addresses and similar are not, in the on-device and the Open WebUI copy alike (Chi's choice, 2026-12-09).
-- **Size:** per engine, 600 characters for Gemini Nano, 1600 for Gemma and GGUF, 4000 for Open WebUI. The context budget trims the screen block before the system prompt, memory or the question.
+- **Where it goes:** on this phone only. Screen text is used for that one ask and never leaves the device. There is no per-app cloud rule and no remote copy.
+- **Saved chats:** the question and the on-device answer of a screen turn are saved in the chat but marked on-device only. An on-device reply that saw those rows is marked too. Engine error text on a screen turn is replaced by a fixed line.
+- **Masking is best effort:** card numbers and codes near code words are masked; phone numbers, emails, addresses and similar are not, in every copy (Chi's choice, 2026-12-09).
+- **Size:** per engine, 600 characters for Gemini Nano, 1600 for Gemma and GGUF. The context budget trims the screen block before the system prompt, memory or the question.
 - **Not covered yet:** the keyboard still reads only its own field. FLAG_SECURE does not hide a window from accessibility, so the deny list and never-AI list matter. Android 17 Advanced Protection can switch the service off; the panel then says screen context is unavailable. A full Play prominent-disclosure screen and a screen to edit the deny list are follow-ups.
 
 While hidden the panel closes and the sprite clock stops. Both windows come back when the reason clears.
@@ -87,7 +87,7 @@ The APK ships an original, code-drawn candy orb (no image assets). To use your o
 Passed: grant / decline / revoke, tap, tap with wobble, drag and snap to both edges, position kept after restart, rotation, long-press, panel height, Back, main-chat poses, notification and panel kill switches. Found and fixed after that run: full-screen video was not detected and Val stayed hidden after picture-in-picture (insets approach replaced by the screen guard), stale TalkBack label, notification permission never requested from the Val toggle.
 
 Known limits:
-- **Gemini Nano refuses requests from the overlay** (`ErrorCode 30, background usage is blocked`): AICore serves only the foreground app. Panel asks need Gemma, GGUF or Open WebUI, or open the app.
+- **Gemini Nano refuses requests from the overlay** (`ErrorCode 30, background usage is blocked`): AICore serves only the foreground app. Panel asks need Gemma or GGUF, or open the app.
 - A panel question goes into the current chat (shared history), so it shows in the app's chat too.
 
 ## Not verified

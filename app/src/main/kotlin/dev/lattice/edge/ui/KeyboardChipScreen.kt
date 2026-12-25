@@ -48,7 +48,8 @@ private const val PREVIEW_TEXT = "hey so i just wanted to say that i think we sh
  */
 @Composable
 fun KeyboardChipScreen(graph: AppGraph, name: String, onClose: () -> Unit) {
-    val settings by graph.settings.flow.collectAsStateWithLifecycle(initialValue = AppSettings())
+    val loadedSettings: AppSettings? by graph.settings.flow.collectAsStateWithLifecycle(initialValue = null)
+    val settings = loadedSettings ?: return
     val keyboard = settings.keyboardSettings
     val scope = rememberCoroutineScope()
     var draft by remember(name) { mutableStateOf(keyboard.chip(name)) }

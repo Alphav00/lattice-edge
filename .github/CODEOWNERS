@@ -1,0 +1,9 @@
+# Daphne is the sole code owner and merger of record.
+* @Alphav00
+
+# Protected paths (owner ruling #480)
+/docs/foundry-atlas/** @Alphav00
+/schemas/board-graph/** @Alphav00
+/scripts/verify_release_apk.sh @Alphav00
+/.github/workflows/** @Alphav00
+/.github/CODEOWNERS @Alphav00

@@ -43,7 +43,7 @@ powershell -ExecutionPolicy Bypass -File scripts\pixel-e2e.ps1
 | `-BackupModels` | off | Also copies `files/models` (about 2.5 GB, 3 minutes). |
 | `-SkipBackup` | off | Skips stage 2. Use only when the phone has nothing to keep. |
 | `-SkipTtft` | off | Skips stage 8c (first-token timing). |
-| `-TtftEngines <list>` | `NANO,GEMMA,GGUF,OWUI,AUTO` | Which engines stage 8c times. Each is pinned with fallback off; `AUTO` is one normal routed turn. |
+| `-TtftEngines <list>` | `NANO,GEMMA,GGUF,AUTO` | Which engines stage 8c times. Each is pinned with fallback off; `AUTO` is one normal routed turn. |
 | `-TtftRuns <n>` | 3 | Runs per engine; the first includes the model load. |
 | `-TtftTimeoutSec <s>` | 120 | Longest wait for one run to finish. |
 | `-NoDesktopCopy` | off | Don't copy screenshots, `report.md` and `ttft.md` to `Desktop\Lattice Edge E2E <run>`. |
@@ -110,11 +110,13 @@ Start-ScheduledTask -TaskName 'Lattice Edge Pixel E2E'
 | 8b | Companion overlay | `overlay.ValGuardService` is registered; the "Display over other apps" grant is read and recorded (info only) | record |
 | 8c | First token | the debug build's `bench.TtftBenchActivity` (started with `am start`, no taps) runs fixed short prompts through the real router, each engine pinned with fallback off, plus `AUTO`; a screenshot after each run; `ttft.md` and `ttft.json` | PASS when every run of an engine gives a first token, WARN when some do, FAIL when none do |
 | 9 | Log scan | from stage 6 on (logcat is cleared once, at the start of stage 6): no `FATAL EXCEPTION`, `ANR`, native `Fatal signal` or tombstone header for `dev.lattice.edge` (libc logs it as `ev.lattice.edge`, the 15-character process name) | record |
-| 10 | Manual cases | M1 model loads, M2 chat reply, K1 to K18 from `docs/KEYBOARD_SPEC.md` 8.2, K19 and K20 for the cloud choice (spec 4.3), V1 to V3 for the companion overlay (`docs/VAL_OVERLAY.md`), and the cases for changes merged after build 460 (table below) | asked or listed |
+| 10 | Manual cases | M1 model loads, M2 chat reply, K1 to K18 from `docs/KEYBOARD_SPEC.md` 8.2, V1 to V3 for the companion overlay (`docs/VAL_OVERLAY.md`), and the cases for changes merged after build 460 (table below) | asked or listed |
 
 ### Manual cases for changes after build 460
 
 Build 460 (main 914f1dc) was the last full phone run. These cases cover the phone-visible changes merged since, up to main bd62b8b, plus #197 and #198 from this branch. Each case's exact steps and pass rule are in `$ManualCases` in `scripts/pixel-e2e.ps1`.
+
+Rows that name Open WebUI or Chatterbox describe builds from before both were removed.
 
 | Ids | Area | Pull requests |
 |---|---|---|
@@ -171,7 +173,7 @@ For every FAIL, open one GitHub issue with what was done, what was seen and what
 
 ## Verified on the phone, and limits
 
-- First real run, 2026-12-08, on the BLD PC with the Pixel 10 (Android 17) and build 460: stages 0 to 9 passed, 16 passed and 0 failed. That run found and fixed the Windows `adb`, `tar` and `gh` lookups, and `.gitattributes` plus an `OwuiEngineTest` timing fix made the host unit tests pass on Windows.
+- First real run, 2026-12-08, on the BLD PC with the Pixel 10 (Android 17) and build 460: stages 0 to 9 passed, 16 passed and 0 failed. That run found and fixed the Windows `adb`, `tar` and `gh` lookups, and `.gitattributes` plus a test timing fix made the host unit tests pass on Windows.
 - On Android 17, `dumpsys input_method` prints `mCurImeId`, not `mCurMethodId`; stage 8 accepts either. Field names there differ between Android versions, so a new Android release may need the same kind of fix. Stage 8 reads `mInputShown=true` or `mIsInputViewShown=true` for "shown".
 - The checks added after that run (stage 1 `pm path` cross-check, stage 2 required paths, stage 3 unit-test gate) have not run on the phone yet.
 - Stage 8 taps the first text field on the app's opening screen. If that screen has none, the check fails with "no text field found".

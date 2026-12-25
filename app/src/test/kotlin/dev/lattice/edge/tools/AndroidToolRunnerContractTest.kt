@@ -13,6 +13,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -64,6 +65,17 @@ class AndroidToolRunnerContractTest {
         val receipt = broker.auditLog.value.single()
         assertEquals(ConfirmationStatus.NO_UI, receipt.status)
         assertEquals("s-app", receipt.sessionId)
+    }
+
+    @Test fun tool_waits_for_notification_confirmation_when_no_screen_is_visible() = runTest {
+        broker.setExternalConfirmationAvailable(true)
+        val call = async { runner.run(LocalTools.REMEMBER, note) }
+        runCurrent()
+        val req = broker.pending.value
+        assertNotNull("a notification confirmation request must be queued", req)
+        broker.answer(req!!.id, true)
+        assertEquals("Saved", call.await())
+        assertEquals(listOf("buy milk"), notes.saved.map { it.text })
     }
 
     @Test fun model_arguments_cannot_pre_approve_a_tool() = runTest {

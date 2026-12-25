@@ -105,4 +105,30 @@ class DebugLogTest {
         assertEquals(1, log.events.value.count { it.kind == "first_token" })
         assertFalse(DebugLog.asText(log.events.value).contains("secret"))
     }
+
+    @Test
+    fun a_cut_detail_is_marked_so_a_partial_line_is_never_taken_for_the_whole_one() {
+        val log = DebugLog(clock = { 1_000L })
+        log.add("error", detail = "x".repeat(DebugLog.MAX_DETAIL + 50))
+        val detail = log.events.value.first { it.kind == "error" }.detail
+        assertEquals(DebugLog.MAX_DETAIL, detail.length)
+        assertTrue(detail.endsWith("…"))
+    }
+
+    @Test
+    fun a_detail_that_fits_is_never_cut_and_never_marked() {
+        val log = DebugLog(clock = { 1_000L })
+        log.add("error", detail = "the whole reason")
+        assertEquals("the whole reason", log.events.value.first { it.kind == "error" }.detail)
+    }
+
+    @Test
+    fun a_cut_error_reason_is_marked_too() {
+        val log = DebugLog(clock = { 1_000L })
+        val turn = TurnRecorder(log, clock = { 1_000L }, maxErrorChars = 10)
+        turn.on(RouterEvent.Event(EngineId.NANO, ChatEvent.Error("the engine said a very long thing")))
+        val detail = log.events.value.first { it.kind == "error" }.detail
+        assertEquals(10, detail.length)
+        assertTrue(detail.endsWith("…"))
+    }
 }

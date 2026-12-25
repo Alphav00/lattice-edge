@@ -181,7 +181,7 @@ internal fun telemetryReadout(channel: TelemetryChannel, ui: HubUi, timeOf: (Lon
                 spokenHeading = "Route channel: " + when (route) {
                     SignalRoute.IDLE -> "no reply yet"
                     SignalRoute.LOCAL -> "on-device, ${engine?.short}"
-                    SignalRoute.REMOTE -> "cloud, ${engine?.short}"
+                    SignalRoute.REMOTE -> "remote, ${engine?.short}"
                 },
                 route = route,
                 signal = when {

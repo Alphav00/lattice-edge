@@ -1,6 +1,7 @@
 # lattice-edge — Cold Handover (megaPrompt.Schema.bloK)
 
 > **Update (2026-12-13):** This handover records the 2026-11-30 session and stays as history.
+> **Update:** Open WebUI and Chatterbox were later removed. All mentions below are historical.
 > The canonical DAG, ontology and assistant research now live on
 > `feature/ontology-dag-plan-board` at `origin/main` `72f28067`. The assistant route (voice
 > interaction session plus activity fallback) is documented in
@@ -18,25 +19,27 @@ You are an Expert Project Architect and Autonomous Execution Engine. Hold this w
 **Repo:** https://github.com/Alphav00/lattice-edge (public, branch `main`, head `fc72313` at handover).
 **Owner:** Chi (she/her). Minimal coding; she judges by what she sees on the phone.
 
-**Primary objective:** a personal AI on the Pixel 10 that runs on-device first (Gemini Nano, Gemma 4 E2B), reaches Chi's Open WebUI over Cloudflare Access when allowed, and is reachable from every app through a custom keyboard. The app must look designed, not default.
+**Primary objective:** a personal AI on the Pixel 10 that runs on-device (Gemini Nano, Gemma 4 E2B) and is reachable from every app through a custom keyboard. Open WebUI and Chatterbox were removed. The app must look designed, not default.
 
 **Definition of Done (all must be shown on the real phone, with screenshots):**
 1. The app opens on the Pixel showing the redesigned Obsidian/Plaza Hub UI (not default Material). It matches `app/src/test/snapshots/images/*`.
 2. A downloaded Gemma model loads and answers. Nano answers when available.
-3. OWUI models answer in the app through Access. Rex uses his attached server tools.
-4. The keyboard is enabled system-wide, types in another app, and its Refine shows a diff before Apply. An OWUI model is selectable in the keyboard once cloud is allowed for that app/action. Password fields stay AI-free.
+3. Local models answer in the app. The model picker lists Auto, Nano, Gemma and GGUF.
+4. The keyboard is enabled system-wide, types in another app, shows a diff before Apply, and runs on the phone only. Password fields stay AI-free.
 5. Sessions (new/switch/rename/clear/delete), fallback off/pin/wait, and Copy work on device.
 6. CI is green. A different agent has reviewed every change (no self-review).
 
 **Modules:**
-- **`:core`** (pure Kotlin, JVM tests): ChatEngine, Router + FallbackPolicy, OwuiEngine + OwuiServerTools + OwuiEphemeral, tool schemas, `ime/` logic (SensitivityGate, PromptBuilder, DiffEngine, ImeRouterPolicy, ApplyGuard/approvals, ImportValidator, ScopeReader).
+Open WebUI and Chatterbox are removed. Notes below that mention them are historical.
+
+- **`:core`** (pure Kotlin, JVM tests): ChatEngine, Router + FallbackPolicy, tool schemas, `ime/` logic (SensitivityGate, PromptBuilder, DiffEngine, ImeRouterPolicy, ApplyGuard/approvals, ImportValidator, ScopeReader).
 - **`:app`:**
   - engines: NanoEngine (ML Kit GenAI Prompt API), GemmaEngine (LiteRT-LM);
   - Room (app DB v2 with sessions; `lattice_ime.db` for the keyboard);
   - Tink/Keystore secrets; a `specialUse` foreground service; QS tile, boot receiver, WorkManager model download, Glance widget;
   - UI in `ui/` (Kit.kt components, Chat/Settings/Status);
   - keyboard in `ime/` (LatticeImeService, KeyWriter/FieldWriter, drawer with 6 views).
-- **Integration node:** Router decides local vs OWUI. Keyboard requests are forced `ephemeral` (never saved as OWUI chats) and `toolsEnabled=false`. The app path sends `tool_ids`/`chat_id`/`id`/`session_id` so OWUI runs a model's own tools.
+- **Integration node:** Router picks an on-device engine only. Keyboard requests use local mode with `private = true` and `toolsEnabled=false`. The Open WebUI integration was removed.
 
 </core_schema>
 

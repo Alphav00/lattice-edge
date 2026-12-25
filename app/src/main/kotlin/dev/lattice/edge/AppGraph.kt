@@ -528,7 +528,7 @@ class AppGraph(val app: Application) {
         onProbe = { engine, ms, timedOut ->
             debugLog.add("route_wait", engine.name, durationMs = ms, detail = if (timedOut) "timeout, skipped 60 s" else "slow")
         },
-        onLateFailure = { engine, msg -> debugLog.add("error", engine.name, detail = "after hand-over: " + msg.take(80)) },
+        onLateFailure = { engine, msg -> debugLog.add("error", engine.name, detail = "after hand-over: " + DebugLog.cut(msg, 80)) },
         gemmaSupportsTools = { LiteRtModels.supportsTools(activeLitertlmFile().name) },
         // CC.1/CC.2 prune, on-device embeddings only. No embedding model ready = no pruning, newest-first as before.
         pruneEmbed = { text -> if (memoryEmbedder.signature() == null) null else memoryEmbedder.embed(text, title = null) },
@@ -623,12 +623,16 @@ class AppGraph(val app: Application) {
     /** Hex Pilot spike (HP-01): the hash-chained record of every pilot attempt; opened on first use, so nothing is touched with the pilot off. */
     val pilotWitness: dev.lattice.edge.pilot.WitnessLog by lazy { dev.lattice.edge.pilot.WitnessLog(File(app.filesDir, "witness-pilot.log")) }
 
+    /** The loaded on-device engine window that caps turn context, or null when none is loaded. */
+    val localWindowTokens: Int? get() = if (gemma.isLoaded) gemma.contextTokens else if (gguf.isLoaded) gguf.contextTokens else null
+
     val chat = ChatRepository(
         db.messageDao(), db.sessionDao(), router, settings, debugLog,
         gemmaOnCpuFallback = { gemma.onCpuFallback },
         dreamLease = dreamLease,
         loadMsOf = ::engineLoadMs,
         engineLoaded = { id -> when (id) { EngineId.GEMMA -> gemma.isLoaded; EngineId.GGUF -> gguf.isLoaded; else -> true } },
+        localWindowTokens = { localWindowTokens },
         frameJson = { decisions.frameJson() },
         mcpServerOf = mcpRegistry::serverNameOf,
         // Memory formation in the gap after each turn (proposals only; Chi keeps or dismisses them).

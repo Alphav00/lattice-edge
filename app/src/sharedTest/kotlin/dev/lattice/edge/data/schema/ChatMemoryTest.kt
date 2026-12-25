@@ -103,7 +103,9 @@ class ChatMemoryTest {
         val plain = requireNotNull(memory.attach(base, enabled = true).memory).local.text
         val ranked = requireNotNull(searching.attach(base, enabled = true).memory).local.text
         assertEquals("what's my name?", asked)
-        assertTrue(ranked.indexOf("OLDER-VALUE") < ranked.indexOf("NEWER-VALUE"))
+        // #483: a record below the relevance floor is left out, not kept by recency.
+        assertTrue("OLDER-VALUE" in ranked)
+        assertFalse("NEWER-VALUE" in ranked)
         assertEquals(setOf("OLDER-VALUE" in plain, "NEWER-VALUE" in plain), setOf(true))
     }
 

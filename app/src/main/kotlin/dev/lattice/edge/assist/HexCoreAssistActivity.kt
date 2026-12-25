@@ -29,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.lattice.edge.data.AppSettings
+import dev.lattice.edge.engine.ContextBudget
 import dev.lattice.edge.graph
 import dev.lattice.edge.overlay.ScreenAsk
 import dev.lattice.edge.ui.components.ToggleRow
@@ -37,6 +38,7 @@ import dev.lattice.edge.overlay.ScreenGuard
 import dev.lattice.edge.overlay.FormFillPort
 import dev.lattice.edge.overlay.FormCapture
 import dev.lattice.edge.screen.PictureLease
+import dev.lattice.edge.screen.ScreenContext
 import dev.lattice.edge.screen.ScreenPicture
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -133,7 +135,11 @@ class HexCoreAssistActivity : ComponentActivity() {
         graph.appScope.launch {
             // A described picture joins the screen text; the turn then stays on the phone.
             val described = pending?.let { withTimeoutOrNull(ScreenPicture.DESCRIBE_TIMEOUT_MS) { runCatching { it.await() }.getOrNull() } }
-            val blocks = described?.let { ScreenPicture.withPicture(textBlocks, label, it) } ?: textBlocks
+            val s = graph.settings.snapshot()
+            val w = ContextBudget.effectiveWindow(s.genDefaults.contextTokens, graph.localWindowTokens)
+            val blocks = described?.let {
+                ScreenPicture.withPicture(textBlocks, label, it, maxCharsLocal = ScreenContext.localMaxChars(w))
+            } ?: textBlocks
             val reply = runCatching {
                 graph.speech.sendSpoken(graph.chat.streaming, always = true) { graph.chat.send(q, screen = blocks) }
             }.getOrNull()

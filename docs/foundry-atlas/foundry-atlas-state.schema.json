@@ -1,0 +1,681 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://foundry.atlas.internal/schemas/foundry-atlas-state.schema.json",
+  "title": "FoundryAtlasStateVectorMeasurementContract",
+  "description": "PROPOSED - Phase 0A Measurement Contract for the 6x12 (72-facet) Foundry Atlas state vector. Strictly isolated from lattice-edge-prompts-foundry-v1.2.1.json and ImportValidator.kt permission rules. Does not invent facet definitions while canonical_dictionary_status is UNRESOLVED_PENDING_CANONICAL_FOUNDRY_DICTIONARY.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "$schema",
+    "schema_version",
+    "contract_status",
+    "record_id",
+    "boundary_isolation",
+    "canonical_dictionary",
+    "provenance",
+    "execution_telemetry",
+    "state_vector",
+    "summary_counts"
+  ],
+  "properties": {
+    "$schema": {
+      "const": "https://json-schema.org/draft/2020-12/schema"
+    },
+    "schema_version": {
+      "const": "2026.12.0-v1.0.0",
+      "description": "Locked Phase 0A schema version identifier. Incompatible versions are rejected."
+    },
+    "contract_status": {
+      "const": "PROPOSED"
+    },
+    "record_id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]{2,127}$"
+    },
+    "boundary_isolation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "isolated_from_prompt_library",
+        "excluded_prompt_file",
+        "import_validator_max_bytes",
+        "forbidden_permission_keys_absent"
+      ],
+      "properties": {
+        "isolated_from_prompt_library": {
+          "const": true
+        },
+        "excluded_prompt_file": {
+          "const": "lattice-edge-prompts-foundry-v1.2.1.json"
+        },
+        "import_validator_max_bytes": {
+          "type": "integer",
+          "const": 262144
+        },
+        "forbidden_permission_keys_absent": {
+          "const": true
+        }
+      }
+    },
+    "canonical_dictionary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "division_count",
+        "facets_per_division",
+        "total_facets",
+        "dictionary_digest_sha256"
+      ],
+      "properties": {
+        "status": {
+          "enum": [
+            "UNRESOLVED_PENDING_CANONICAL_FOUNDRY_DICTIONARY"
+          ]
+        },
+        "division_count": {
+          "const": 6
+        },
+        "facets_per_division": {
+          "const": 12
+        },
+        "total_facets": {
+          "const": 72
+        },
+        "dictionary_digest_sha256": {
+          "enum": [
+            "UNKNOWN"
+          ]
+        }
+      }
+    },
+    "provenance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "observed_at_utc",
+        "model_version",
+        "prompt_version",
+        "tool_version",
+        "guard_version",
+        "measurement_source",
+        "llm_self_rating_permitted",
+        "producer_self_certification_permitted"
+      ],
+      "properties": {
+        "observed_at_utc": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$"
+        },
+        "model_version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "prompt_version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "tool_version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "guard_version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "measurement_source": {
+          "enum": [
+            "EXTERNAL_DETERMINISTIC_SANDBOX",
+            "TRACE_ANALYZER_V1",
+            "GUARD_POST_GATE"
+          ]
+        },
+        "llm_self_rating_permitted": {
+          "const": false
+        },
+        "producer_self_certification_permitted": {
+          "const": false
+        }
+      }
+    },
+    "execution_telemetry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "executed_facet_ids",
+        "external_instrumentation_executed",
+        "implicit_zero_substitutions"
+      ],
+      "properties": {
+        "executed_facet_ids": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^D0[1-6]\\.F(0[1-9]|1[0-2])$"
+          }
+        },
+        "external_instrumentation_executed": {
+          "type": "boolean"
+        },
+        "implicit_zero_substitutions": {
+          "const": 0
+        }
+      }
+    },
+    "state_vector": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "D01",
+        "D02",
+        "D03",
+        "D04",
+        "D05",
+        "D06"
+      ],
+      "properties": {
+        "D01": {
+          "$ref": "#/$defs/division_D01"
+        },
+        "D02": {
+          "$ref": "#/$defs/division_D02"
+        },
+        "D03": {
+          "$ref": "#/$defs/division_D03"
+        },
+        "D04": {
+          "$ref": "#/$defs/division_D04"
+        },
+        "D05": {
+          "$ref": "#/$defs/division_D05"
+        },
+        "D06": {
+          "$ref": "#/$defs/division_D06"
+        }
+      }
+    },
+    "summary_counts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "total_facets",
+        "OBSERVED",
+        "NOT_RUN",
+        "MISSING",
+        "INVALID",
+        "numeric_values_present"
+      ],
+      "properties": {
+        "total_facets": {
+          "const": 72
+        },
+        "OBSERVED": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 72
+        },
+        "NOT_RUN": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 72
+        },
+        "MISSING": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 72
+        },
+        "INVALID": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 72
+        },
+        "numeric_values_present": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 72
+        }
+      }
+    }
+  },
+  "$defs": {
+    "facet_slot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "facet_id",
+        "definition_status",
+        "observation_state",
+        "value",
+        "unit",
+        "range_ref",
+        "normalization_ref",
+        "reason"
+      ],
+      "properties": {
+        "facet_id": {
+          "type": "string",
+          "pattern": "^D0[1-6]\\.F(0[1-9]|1[0-2])$"
+        },
+        "definition_status": {
+          "const": "UNRESOLVED"
+        },
+        "observation_state": {
+          "enum": [
+            "NOT_RUN",
+            "MISSING",
+            "INVALID",
+            "OBSERVED"
+          ]
+        },
+        "value": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "unit": {
+          "enum": [
+            "UNRESOLVED"
+          ]
+        },
+        "range_ref": {
+          "enum": [
+            "UNRESOLVED"
+          ]
+        },
+        "normalization_ref": {
+          "enum": [
+            "UNRESOLVED"
+          ]
+        },
+        "reason": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 256
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "observation_state": {
+                "enum": [
+                  "NOT_RUN",
+                  "MISSING",
+                  "INVALID"
+                ]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "const": null
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "observation_state": {
+                "const": "OBSERVED"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "type": "number"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "division_D01": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "D01.F01",
+        "D01.F02",
+        "D01.F03",
+        "D01.F04",
+        "D01.F05",
+        "D01.F06",
+        "D01.F07",
+        "D01.F08",
+        "D01.F09",
+        "D01.F10",
+        "D01.F11",
+        "D01.F12"
+      ],
+      "properties": {
+        "D01.F01": {
+          "$ref": "#/$defs/facet_slot"
+        },
+        "D01.F02": {
+          "$ref": "#/$defs/facet_slot"
+        },
+        "D01.F03": {
+          "$ref": "#/$defs/facet_slot"
+        },
+        "D01.F04": {
+          "$ref": "#/$defs/facet_slot"
+        },
+        "D01.F05": {
+          "$ref": "#/$defs/facet_slot"
+        },
+        "D01.F06": {
+          "$ref": "#/$defs/facet_slot"
+        },
+        "D01.F07": {
+          "$ref": "#/$defs/facet_slot"
+        },
+        "D01.F08": {
+          "$ref": "#/$defs/facet_slot"
+        },
+        "D01.F09": {
+          "$ref": "#/$defs/facet_slot"
+        },
+        "D01.F10": {
+          "$ref": "#/$defs/facet_slot"
+        },
+        "D01.F11": {
+          "$ref": "#/$defs/facet_slot"
+        },
+        "D01.F12": {
+          "$ref": "#/$defs/facet_slot"
+        }
+      }
+    },
+    "division_D02": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "D02.F01",
+        "D02.F02",
+        "D02.F03",
+        "D02.F04",
+        "D02.F05",
+        "D02.F06",
+        "D02.F07",
+        "D02.F08",
+        "D02.F09",
+        "D02.F10",
+        "D02.F11",
+        "D02.F12"
+      ],
+      "properties": {
+        "D02.F01": {
+          "$ref": "#/$defs/facet_slot"
+        },
+        "D02.F02": {
+          "$ref": "#/$defs/facet_slot"
+        },
+        "D02.F03": {
+          "$ref": "#/$defs/facet_slot"
+        },
+        "D02.F04": {
+          "$ref": "#/$defs/facet_slot"
+        },
+        "D02.F05": {
+          "$ref": "#/$defs/facet_slot"
+        },
+        "D02.F06": {
+          "$ref": "#/$defs/facet_slot"
+        },
+        "D02.F07": {
+          "$ref": "#/$defs/facet_slot"
+        },
+        "D02.F08": {
+          "$ref": "#/$defs/facet_slot"
+        },
+        "D02.F09": {
+          "$ref": "#/$defs/facet_slot"
+        },
+        "D02.F10": {
+          "$ref": "#/$defs/facet_slot"
+        },
+        "D02.F11": {
+          "$ref": "#/$defs/facet_slot"
+        },
+        "D02.F12": {
+          "$ref": "#/$defs/facet_slot"
+        }
+      }
+    },
+    "division_D03": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "D03.F01",
+        "D03.F02",
+        "D03.F03",
+        "D03.F04",
+        "D03.F05",
+        "D03.F06",
+        "D03.F07",
+        "D03.F08",
+        "D03.F09",
+        "D03.F10",
+        "D03.F11",
+        "D03.F12"
+      ],
+      "properties": {
+        "D03.F01": {
+          "$ref": "#/$defs/facet_slot"
+        },
+        "D03.F02": {
+          "$ref": "#/$defs/facet_slot"
+        },
+        "D03.F03": {
+          "$ref": "#/$defs/facet_slot"
+        },
+        "D03.F04": {
+          "$ref": "#/$defs/facet_slot"
+        },
+        "D03.F05": {
+          "$ref": "#/$defs/facet_slot"
+        },
+        "D03.F06": {
+          "$ref": "#/$defs/facet_slot"
+        },
+        "D03.F07": {
+          "$ref": "#/$defs/facet_slot"
+        },
+        "D03.F08": {
+          "$ref": "#/$defs/facet_slot"
+        },
+        "D03.F09": {
+          "$ref": "#/$defs/facet_slot"
+        },
+        "D03.F10": {
+          "$ref": "#/$defs/facet_slot"
+        },
+        "D03.F11": {
+          "$ref": "#/$defs/facet_slot"
+        },
+        "D03.F12": {
+          "$ref": "#/$defs/facet_slot"
+        }
+      }
+    },
+    "division_D04": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "D04.F01",
+        "D04.F02",
+        "D04.F03",
+        "D04.F04",
+        "D04.F05",
+        "D04.F06",
+        "D04.F07",
+        "D04.F08",
+        "D04.F09",
+        "D04.F10",
+        "D04.F11",
+        "D04.F12"
+      ],
+      "properties": {
+        "D04.F01": {
+          "$ref": "#/$defs/facet_slot"
+        },
+        "D04.F02": {
+          "$ref": "#/$defs/facet_slot"
+        },
+        "D04.F03": {
+          "$ref": "#/$defs/facet_slot"
+        },
+        "D04.F04": {
+          "$ref": "#/$defs/facet_slot"
+        },
+        "D04.F05": {
+          "$ref": "#/$defs/facet_slot"
+        },
+        "D04.F06": {
+          "$ref": "#/$defs/facet_slot"
+        },
+        "D04.F07": {
+          "$ref": "#/$defs/facet_slot"
+        },
+        "D04.F08": {
+          "$ref": "#/$defs/facet_slot"
+        },
+        "D04.F09": {
+          "$ref": "#/$defs/facet_slot"
+        },
+        "D04.F10": {
+          "$ref": "#/$defs/facet_slot"
+        },
+        "D04.F11": {
+          "$ref": "#/$defs/facet_slot"
+        },
+        "D04.F12": {
+          "$ref": "#/$defs/facet_slot"
+        }
+      }
+    },
+    "division_D05": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "D05.F01",
+        "D05.F02",
+        "D05.F03",
+        "D05.F04",
+        "D05.F05",
+        "D05.F06",
+        "D05.F07",
+        "D05.F08",
+        "D05.F09",
+        "D05.F10",
+        "D05.F11",
+        "D05.F12"
+      ],
+      "properties": {
+        "D05.F01": {
+          "$ref": "#/$defs/facet_slot"
+        },
+        "D05.F02": {
+          "$ref": "#/$defs/facet_slot"
+        },
+        "D05.F03": {
+          "$ref": "#/$defs/facet_slot"
+        },
+        "D05.F04": {
+          "$ref": "#/$defs/facet_slot"
+        },
+        "D05.F05": {
+          "$ref": "#/$defs/facet_slot"
+        },
+        "D05.F06": {
+          "$ref": "#/$defs/facet_slot"
+        },
+        "D05.F07": {
+          "$ref": "#/$defs/facet_slot"
+        },
+        "D05.F08": {
+          "$ref": "#/$defs/facet_slot"
+        },
+        "D05.F09": {
+          "$ref": "#/$defs/facet_slot"
+        },
+        "D05.F10": {
+          "$ref": "#/$defs/facet_slot"
+        },
+        "D05.F11": {
+          "$ref": "#/$defs/facet_slot"
+        },
+        "D05.F12": {
+          "$ref": "#/$defs/facet_slot"
+        }
+      }
+    },
+    "division_D06": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "D06.F01",
+        "D06.F02",
+        "D06.F03",
+        "D06.F04",
+        "D06.F05",
+        "D06.F06",
+        "D06.F07",
+        "D06.F08",
+        "D06.F09",
+        "D06.F10",
+        "D06.F11",
+        "D06.F12"
+      ],
+      "properties": {
+        "D06.F01": {
+          "$ref": "#/$defs/facet_slot"
+        },
+        "D06.F02": {
+          "$ref": "#/$defs/facet_slot"
+        },
+        "D06.F03": {
+          "$ref": "#/$defs/facet_slot"
+        },
+        "D06.F04": {
+          "$ref": "#/$defs/facet_slot"
+        },
+        "D06.F05": {
+          "$ref": "#/$defs/facet_slot"
+        },
+        "D06.F06": {
+          "$ref": "#/$defs/facet_slot"
+        },
+        "D06.F07": {
+          "$ref": "#/$defs/facet_slot"
+        },
+        "D06.F08": {
+          "$ref": "#/$defs/facet_slot"
+        },
+        "D06.F09": {
+          "$ref": "#/$defs/facet_slot"
+        },
+        "D06.F10": {
+          "$ref": "#/$defs/facet_slot"
+        },
+        "D06.F11": {
+          "$ref": "#/$defs/facet_slot"
+        },
+        "D06.F12": {
+          "$ref": "#/$defs/facet_slot"
+        }
+      }
+    }
+  }
+}

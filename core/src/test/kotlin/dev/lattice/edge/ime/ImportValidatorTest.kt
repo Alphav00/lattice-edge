@@ -13,6 +13,7 @@ class ImportValidatorTest {
     @Test fun rejects_bad_inputs() {
         rejected("""{"prompts":[],"extra":1}""")
         rejected("""{"prompts":[{"title":"a","body":"b","color":"red"}]}""")
+        rejected("""{"prompts":[{"title":"a","body":"b","allowCloud":true}]}""")
         rejected("""{"prompts":[],"cloud_rules":[]}""")
         rejected("""{"never_ai_packages":["x"]}""")
         rejected("""{"allow_cloud_everywhere":true}""")
@@ -26,10 +27,9 @@ class ImportValidatorTest {
         assertTrue(ImportValidator.validate(ByteArray(256 * 1024 + 1) { ' '.code.toByte() }) is ImportValidator.Result.Rejected)
     }
 
-    @Test fun allow_cloud_forced_false_and_valid_import_ok() {
-        val r = v("""{"version":1,"prompts":[{"title":"T","body":"B {{text}}","tags":["a"],"pinned":true,"allowCloud":true}],
+    @Test fun valid_import_ok() {
+        val r = v("""{"version":1,"prompts":[{"title":"T","body":"B {{text}}","tags":["a"],"pinned":true}],
             "macros":[{"name":"M","fragment":"F"}]}""") as ImportValidator.Result.Ok
-        assertFalse(r.bundle.prompts.single().allowCloud)
         assertEquals(sha256("F"), r.bundle.macros.single().sourceHash)
         assertTrue(r.bundle.prompts.single().pinned)
     }

@@ -132,6 +132,8 @@ class ImeController(
 
     private var stripRouter: LocalRouter? = null
     private var stripStamp: String? = null
+    /** The (message stamp, decision) the last ime_strip line was written for (#457-6). */
+    private var stripLogged: Pair<String?, String>? = null
     private var stripDecision: RouterDecision? = null
     @Volatile private var stripJob: Job? = null
 
@@ -161,7 +163,13 @@ class ImeController(
             state.replyChips.clear(); state.replyChips.addAll(d.replyChips)
             state.replyAction = ReplyStrip.actionLabel(d.action)
             state.replyActionPayload = if (d.action == RouterDecision.ACTION_DISPATCH_SWARM) d.swarmTask else d.actionPayload
-            graph.debugLog.add("ime_strip", detail = "chips=" + d.replyChips.size + " action=" + d.action)
+            // One line per message: the same decision for the same message is written once (#457-6).
+            // Two messages with the same decision still write two lines, because that count is evidence.
+            val stripDetail = "chips=" + d.replyChips.size + " action=" + d.action
+            if (stripLogged != Pair(stamp, stripDetail)) {
+                stripLogged = Pair(stamp, stripDetail)
+                graph.debugLog.add("ime_strip", detail = stripDetail)
+            }
         }
     }
 

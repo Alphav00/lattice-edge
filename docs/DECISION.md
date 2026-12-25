@@ -14,7 +14,7 @@ Lattice Edge can pick among options or check one condition on the phone, with no
 
 ## The decide tool
 
-`decide` is one of the on-device tools, so Gemma calls it directly and Open WebUI models can call it when Settings > Send phone tools to Open WebUI is on. It needs no confirmation: it reads nothing from the phone and changes nothing.
+`decide` is one of the on-device tools, so Gemma calls it directly. It needs no confirmation: it reads nothing from the phone and changes nothing.
 
 | Argument | Meaning |
 |---|---|

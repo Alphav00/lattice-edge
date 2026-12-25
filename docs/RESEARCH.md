@@ -13,24 +13,19 @@ Target phone: Google Pixel 10. Scope v1: chat + router + always-on + tools/agent
 - Android dep `com.google.ai.edge.litertlm:litertlm-android` (docs use `latest.release`). `Engine(EngineConfig(modelPath, backend = Backend.GPU()))`, `engine.initialize()` (up to ~10 s, off main thread), `createConversation(ConversationConfig(tools = …))`, `sendMessageAsync(...)` Flow. Tools: `ToolSet` + `@Tool`/`@ToolParam`; automatic tool calling by default. GPU needs `<uses-native-library>` libvndksupport.so + libOpenCL.so. — https://developers.google.com/edge/litert-lm/android
 - Gemma 4 "can be run as system-service via Android AICore" for more performance. — https://developers.googleblog.com/en/blazing-fast-on-device-genai-with-litert-lm/
 
-## 3. Remote: Open WebUI over Cloudflare Tunnel + Access
-- Service token auth: send `CF-Access-Client-Id` and `CF-Access-Client-Secret` on every request; app needs a Service Auth (non_identity) policy. — https://developers.cloudflare.com/cloudflare-one/access-controls/service-credentials/service-tokens/
-- Both old and new (2026-08) secret formats use the same headers. — https://developers.cloudflare.com/changelog/post/2026-08-26-service-token-secret-format/
-- OWUI OpenAI-compatible: `GET /api/models`, `POST /api/chat/completions` with `Authorization: Bearer <OWUI API key>` (OWUI docs; verified live for /api/models below).
+## 3. Remote engines (removed)
+- Open WebUI and Chatterbox were removed. No model or voice runs off the phone. This section is kept only as history.
 
 ## 4. Always-on on Android 15+
 - `dataSync`/`mediaProcessing` FGS limited to 6 h per 24 h when backgrounded; `onTimeout` then stop. → use `specialUse` with a declared subtype. — https://developer.android.com/develop/background-work/services/fgs/timeout
 - Android 15 forbids starting some FGS types (camera, mediaPlayback, mediaProjection, phoneCall, …) from BOOT_COMPLETED. — https://developer.android.com/about/versions/15/changes/foreground-service-types · `specialUse` from boot: **unverified**, test on device.
 
-## 5. Live environment (verified 2026-11-30, not assumed)
+## 5. Live environment (historical check, 2026-11-30)
 | Item | Result |
 |---|---|
-| Public host | `webui.pathofphi.com` → 302 to `phi-agents.cloudflareaccess.com` (Access enforced) |
-| Access app | "Open WebUI (webui.pathofphi.com)", session 24h; policies: Allow Chi (email) + non_identity service-token policy (4 tokens) |
-| Tunnel | `cloudflared.service` (tunnel "mcp", token mode) on bld-golden |
-| OWUI | v0.13.5, loopback 127.0.0.1:23002, `/health` 200, `/api/models` → 27 models incl. workspace agents |
 | Build host | Windows bld: JDK 17, no Android SDK → build in GitHub Actions |
-| Pending (needs Chi) | mint `lattice-edge-pixel` service token → Golden Keys → add to non_identity policy |
+
+The old Open WebUI host, tunnel and Access rows were removed with the remote engine.
 
 ## 6. Digital assistant role (2026-12-13)
 - The activity fallback is in place: `MainActivity` carries `ACTION_ASSIST` + `DEFAULT`, is

@@ -206,12 +206,6 @@ class LatticeImeService : InputMethodService() {
                 db.movePinnedPrompt(p.id, delta, now)
             }
         }
-        override fun togglePromptCloud(p: SavedPromptEntity) {
-            val now = System.currentTimeMillis()
-            scope.launch {
-                db.setPromptAllowCloud(p.id, !p.allowCloud, now)
-            }
-        }
         override fun deleteMacro(m: CustomMacroEntity) {
             scope.launch {
                 db.deleteMacro(m.id)

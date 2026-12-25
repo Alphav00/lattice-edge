@@ -10,7 +10,7 @@ import java.nio.ByteBuffer
 import java.nio.charset.CharacterCodingException
 import java.nio.charset.CodingErrorAction
 
-data class ImportedPrompt(val title: String, val body: String, val tags: List<String>, val pinned: Boolean, val allowCloud: Boolean = false)
+data class ImportedPrompt(val title: String, val body: String, val tags: List<String>, val pinned: Boolean)
 data class ImportedMacro(val name: String, val fragment: String) { val sourceHash get() = sha256(fragment) }
 data class ImportBundle(val prompts: List<ImportedPrompt>, val macros: List<ImportedMacro>)
 
@@ -26,7 +26,7 @@ object ImportValidator {
     /** Permission state never travels in a file: rules, the never-AI list and the allow-everywhere flag. */
     private val CLOUD_KEYS = setOf("cloud_rules", "never_ai_packages", "allow_cloud_everywhere", "allowCloudEverywhere", "cloud_everywhere")
     private val TOP = setOf("version", "prompts", "macros")
-    private val PROMPT = setOf("title", "body", "tags", "pinned", "allowCloud")
+    private val PROMPT = setOf("title", "body", "tags", "pinned")
     private val MACRO = setOf("name", "fragment")
 
     sealed interface Result {
@@ -65,7 +65,7 @@ object ImportValidator {
                 (it as? JsonPrimitive)?.takeIf { p -> !p.isString }?.content?.let { c -> when (c) { "true" -> true; "false" -> false; else -> null } }
                     ?: return Result.Rejected("prompts[$i].pinned must be boolean")
             } ?: false
-            ImportedPrompt(title, body, tags, pinned, allowCloud = false) // imports are always default-deny
+            ImportedPrompt(title, body, tags, pinned)
         }
         val ms = macros.mapIndexed { i, e ->
             val o = e as? JsonObject ?: return Result.Rejected("macros[$i] must be an object")
