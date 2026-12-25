@@ -35,9 +35,7 @@ object ScreenTurn {
      */
     fun attach(req: RouteRequest, blocks: ScreenContextBlocks): RouteRequest = req.copy(
         // Scale the screen block to the turn's window (#483): the reduced rung keeps at most 2,400 chars.
-        screen = if (req.contextTokens != null && req.contextTokens <= ContextBudget.REDUCED_WINDOW_TOKENS) {
-            blocks.capped(ScreenContext.REDUCED_MAX_CHARS)
-        } else blocks,
+        screen = if (ContextBudget.isReduced(req.contextTokens)) blocks.capped(ScreenContext.REDUCED_MAX_CHARS) else blocks,
         private = true,
         toolsEnabled = false,
         ephemeral = true,
