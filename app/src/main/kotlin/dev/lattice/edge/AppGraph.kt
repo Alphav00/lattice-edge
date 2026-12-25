@@ -1,1 +1,1 @@
-placeholder
+package dev.lattice.edge
