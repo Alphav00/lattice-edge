@@ -84,16 +84,15 @@ object KeyboardPrompt {
         chipName(spec)?.let { keyboard.chip(it) } ?: ChipSettings()
 
     /**
-     * True when the run uses [PromptSettings]: a saved prompt run with no refine chip, no macros,
-     * no tone/length override, and not a Translate run.
-     * Tone, Length, Macro, CustomMacro, chip, and Translate runs stay on [PromptBuilder.HEADER]
-     * and [KeyboardSettings.applyResultsRightAway].
+     * True when the run uses [PromptSettings]: a saved prompt run (including a macro or custom-macro
+     * run carrying a saved prompt body) with no refine chip, no tone/length override, and not a
+     * Translate run.
+     * Plain Macro, CustomMacro, Tone, Length, chip, and Translate runs without a saved prompt body
+     * stay on [PromptBuilder.HEADER] and [KeyboardSettings.applyResultsRightAway].
      */
     fun isPromptRun(spec: PromptBuilder.Spec): Boolean =
         chipName(spec) == null &&
             spec.translateTo == null &&
-            spec.macros.isEmpty() &&
-            spec.custom.isEmpty() &&
             spec.tone == Tone.NEUTRAL &&
             spec.length == Length.SAME &&
             spec.savedBody != null
