@@ -49,11 +49,17 @@ object ScreenPicture {
      * [blocks] (null when the screen had no readable text) with the picture line added to the Nano and
      * on-device blocks, each within its cap: the text part is cut to make room, so the line always fits whole.
      */
-    fun withPicture(blocks: ScreenContextBlocks?, appLabel: String?, description: String, source: ScreenSource = ScreenSource.ASSIST): ScreenContextBlocks {
+    fun withPicture(
+        blocks: ScreenContextBlocks?,
+        appLabel: String?,
+        description: String,
+        source: ScreenSource = ScreenSource.ASSIST,
+        maxCharsLocal: Int = ScreenContext.LOCAL_MAX_CHARS,
+    ): ScreenContextBlocks {
         val line = LINE_PREFIX + description
         return ScreenContextBlocks(
             nano = add(blocks?.nano, appLabel, line, ScreenContext.NANO_MAX_CHARS),
-            local = add(blocks?.local, appLabel, line, ScreenContext.LOCAL_MAX_CHARS),
+            local = add(blocks?.local, appLabel, line, maxCharsLocal),
             source = blocks?.source ?: source,
         )
     }

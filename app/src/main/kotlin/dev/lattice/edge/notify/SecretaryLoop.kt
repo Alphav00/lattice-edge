@@ -19,6 +19,7 @@ import dev.lattice.edge.context.ReplyCooldownGate
 import dev.lattice.edge.context.SecretaryDeliveryMode
 import dev.lattice.edge.context.SecretaryReplyFormatter
 import dev.lattice.edge.engine.ChatEngine
+import dev.lattice.edge.engine.ContextBudget
 import dev.lattice.edge.graph
 import dev.lattice.edge.model.ChatEvent
 import dev.lattice.edge.model.ChatMsg
@@ -30,17 +31,28 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
-/** [LocalLlmSession] over an on-device [ChatEngine] (Gemma): one user turn, no tools, tokens joined. Errors come back as "". */
+/**
+ * [LocalLlmSession] over an on-device [ChatEngine] (Gemma): one SYSTEM instruction and one USER prompt,
+ * fitted to the engine window, no tools, tokens joined. Errors come back as "".
+ */
 class EngineLlmSession(private val engine: ChatEngine, private val timeoutMs: Long = 45_000L) : LocalLlmSession {
-    override suspend fun generate(prompt: String): String {
+    override suspend fun generate(system: String, user: String): String {
         if (!engine.available()) return ""
+        val history = fitted(listOf(ChatMsg(Role.SYSTEM, system), ChatMsg(Role.USER, user)))
         val out = StringBuilder()
         withTimeoutOrNull(timeoutMs) {
-            engine.stream(listOf(ChatMsg(Role.USER, prompt)), emptyList()).collect { ev ->
-                if (ev is ChatEvent.Token) out.append(ev.text)
-            }
+            engine.stream(history, emptyList()).collect { ev -> if (ev is ChatEvent.Token) out.append(ev.text) }
         }
         return out.toString()
+    }
+
+    /** [history] fitted to [engine]'s window; unchanged when the engine has no window. Estimates on counter failure. */
+    private suspend fun fitted(history: List<ChatMsg>): List<ChatMsg> {
+        runCatching { engine.prepareContextWindow() }
+        val window = engine.contextTokens ?: return history
+        val w = ContextBudget.windowFor(window, engine.replyTokens)
+        val counter: (String) -> Int? = { text -> runCatching { engine.countTokens(text) }.getOrNull() }
+        return ContextBudget.fit(history, w, tokenCounter = counter).history
     }
 }
 

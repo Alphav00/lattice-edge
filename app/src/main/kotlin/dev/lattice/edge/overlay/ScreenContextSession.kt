@@ -1,8 +1,10 @@
 package dev.lattice.edge.overlay
 
 import android.content.Context
+import dev.lattice.edge.engine.ContextBudget
 import dev.lattice.edge.graph
 import dev.lattice.edge.ime.data.ImeDatabase
+import dev.lattice.edge.screen.ScreenContext
 import dev.lattice.edge.screen.ScreenContextBlocks
 import dev.lattice.edge.screen.ScreenDenyList
 import dev.lattice.edge.screen.ScreenPrep
@@ -72,7 +74,9 @@ internal suspend fun screenAsk(ctx: Context, snap: ScreenSnapshot): ScreenAsk {
     val s = ctx.graph.settings.snapshot()
     val neverAi = withContext(Dispatchers.IO) { ImeDatabase.get(ctx).dao().neverAi().toSet() }
     val deny = s.screenDenyList?.let { ScreenDenyList.parse(it) } ?: ScreenDenyList.DEFAULT
-    return when (val p = ScreenTurn.prepare(snap, neverAi, ctx.packageName, deny)) {
+    val window = ContextBudget.effectiveWindow(s.genDefaults.contextTokens, ctx.graph.localWindowTokens)
+    val maxCharsLocal = ScreenContext.localMaxChars(window)
+    return when (val p = ScreenTurn.prepare(snap, neverAi, ctx.packageName, deny, maxCharsLocal)) {
         is ScreenPrep.Refused -> ScreenAsk(null, refusedStatus(p.reason))
         is ScreenPrep.Ready -> {
             if (p.blocks.local.isEmpty) ScreenAsk(null, "Nothing readable on this screen.", pictureAllowed = true, host = snap.hostPackage)

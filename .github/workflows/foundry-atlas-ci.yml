@@ -32,15 +32,13 @@ jobs:
           if [ -f docs/foundry-atlas/requirements.txt ]; then
             python3 -m pip install --quiet -r docs/foundry-atlas/requirements.txt
           fi
-          tests="$(find docs/foundry-atlas -name 'test_*.py' -print)"
-          if [ -n "$tests" ]; then
-            python3 -m unittest discover -s docs/foundry-atlas -p "test_*.py"
-          else
-            echo "No test_*.py files under docs/foundry-atlas; skipping unit tests."
+          if ! find docs/foundry-atlas -name 'test_*.py' -print -quit | grep -q .; then
+            echo "No test_*.py files under docs/foundry-atlas; cannot run unit tests." >&2
+            exit 1
           fi
-          verify="$(find docs/foundry-atlas -name 'verify_phase0a.py' -print -quit)"
-          if [ -n "$verify" ]; then
-            python3 "$verify"
-          else
-            echo "verify_phase0a.py is absent under docs/foundry-atlas; skipping."
+          python3 -m unittest discover -s docs/foundry-atlas -p "test_*.py"
+          if [ ! -f docs/foundry-atlas/verify_phase0a.py ]; then
+            echo "docs/foundry-atlas/verify_phase0a.py is missing." >&2
+            exit 1
           fi
+          python3 docs/foundry-atlas/verify_phase0a.py

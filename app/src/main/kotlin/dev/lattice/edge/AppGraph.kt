@@ -623,12 +623,16 @@ class AppGraph(val app: Application) {
     /** Hex Pilot spike (HP-01): the hash-chained record of every pilot attempt; opened on first use, so nothing is touched with the pilot off. */
     val pilotWitness: dev.lattice.edge.pilot.WitnessLog by lazy { dev.lattice.edge.pilot.WitnessLog(File(app.filesDir, "witness-pilot.log")) }
 
+    /** The loaded on-device engine window that caps turn context, or null when none is loaded. */
+    val localWindowTokens: Int? get() = if (gemma.isLoaded) gemma.contextTokens else if (gguf.isLoaded) gguf.contextTokens else null
+
     val chat = ChatRepository(
         db.messageDao(), db.sessionDao(), router, settings, debugLog,
         gemmaOnCpuFallback = { gemma.onCpuFallback },
         dreamLease = dreamLease,
         loadMsOf = ::engineLoadMs,
         engineLoaded = { id -> when (id) { EngineId.GEMMA -> gemma.isLoaded; EngineId.GGUF -> gguf.isLoaded; else -> true } },
+        localWindowTokens = { localWindowTokens },
         frameJson = { decisions.frameJson() },
         mcpServerOf = mcpRegistry::serverNameOf,
         // Memory formation in the gap after each turn (proposals only; Chi keeps or dismisses them).
