@@ -111,4 +111,12 @@ class JournalTest {
         log.add("route", atMillis = 1)
         assertEquals(1, log.events.value.size)
     }
+
+    @Test
+    fun a_cut_journal_value_is_marked() {
+        val e = DebugEvent(1L, "error", detail = "x".repeat(JournalFormat.MAX_TEXT * 2))
+        val back = JournalFormat.decode(JournalFormat.encode(session, e))!!
+        assertEquals(JournalFormat.MAX_TEXT, back.event.detail.length)
+        assertTrue(back.event.detail.endsWith("…"))
+    }
 }

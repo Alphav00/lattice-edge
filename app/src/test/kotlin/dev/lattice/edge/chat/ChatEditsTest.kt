@@ -63,4 +63,11 @@ class ChatEditsTest {
     @Test fun deleting_a_missing_row_is_refused() {
         assertEquals(ChatEdits.NOT_FOUND, refused(ChatEdits.delete(rows, 99)))
     }
+
+    @Test fun the_plan_names_the_rule_that_chose_the_rows() {
+        assertEquals(ChatEdits.RULE_NEWEST_REPLY, go(ChatEdits.regenerate(rows, 6)).rule)
+        assertEquals(ChatEdits.RULE_QUESTION_AND_AFTER, go(ChatEdits.edit(rows, 3, "new words")).rule)
+        assertEquals(ChatEdits.RULE_REPLY_ALONE, go(ChatEdits.delete(rows, 2)).rule)
+        assertEquals(ChatEdits.RULE_QUESTION_AND_REPLIES, go(ChatEdits.delete(rows, 3)).rule)
+    }
 }

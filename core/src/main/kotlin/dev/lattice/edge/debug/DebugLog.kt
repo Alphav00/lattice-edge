@@ -48,7 +48,7 @@ class DebugLog(
     val events: StateFlow<List<DebugEvent>> = _events.asStateFlow()
 
     fun add(kind: String, engine: String? = null, durationMs: Long? = null, detail: String = "", atMillis: Long = clock()) {
-        val event = DebugEvent(atMillis, clean(kind), engine?.let { clean(it) }, durationMs, clean(detail).take(MAX_DETAIL))
+        val event = DebugEvent(atMillis, clean(kind), engine?.let { clean(it) }, durationMs, cut(clean(detail), MAX_DETAIL))
         synchronized(lock) {
             val current = _events.value
             // Events nearly always arrive newest last, so the list stays sorted with the new one in front;
@@ -90,6 +90,14 @@ class DebugLog(
         const val MAX_DETAIL = 300
 
         private fun clean(s: String): String = s.replace('\t', ' ').replace('\n', ' ').replace('\r', ' ').trim()
+
+        /**
+         * Cuts [text] to [limit] characters and marks the cut, so a reader never takes a partial line
+         * for the whole one: a cut line ends with "…". The Debug log is Chi's evidence surface, so a
+         * silent cut is a defect, not a saving (#457).
+         */
+        fun cut(text: String, limit: Int): String =
+            if (limit <= 0) "" else if (text.length <= limit) text else text.take(limit - 1) + "…"
 
         /** One event per line: atMillis, kind, engine, durationMs, detail, separated by tabs. */
         fun encode(events: List<DebugEvent>): String = events.joinToString("\n") { e ->
@@ -162,7 +170,7 @@ class TurnRecorder(
                 log.add("route", engine, detail = ev.decision.order.joinToString(" > ") { it.name })
             }
             is RouterEvent.FellBack -> {
-                log.add("fallback", ev.from.name, elapsed(), "to ${ev.to.name}: ${ev.reason.take(maxErrorChars)}")
+                log.add("fallback", ev.from.name, elapsed(), "to ${ev.to.name}: ${DebugLog.cut(ev.reason, maxErrorChars)}")
                 start(ev.to.name, ev.prompt)
             }
             is RouterEvent.ContextTrimmed -> log.add("trimmed", ev.engine.name, detail = "${ev.turns} messages left out or cut")
@@ -180,7 +188,7 @@ class TurnRecorder(
                     thinkingChars += e.text.length
                     if (firstOutputMs == null) firstOutputMs = elapsed()
                 }
-                is ChatEvent.Error -> log.add("error", engine, elapsed(), e.message.take(maxErrorChars))
+                is ChatEvent.Error -> log.add("error", engine, elapsed(), DebugLog.cut(e.message, maxErrorChars))
                 ChatEvent.Done -> {
                     val total = elapsed()
                     log.add("done", engine, total)
