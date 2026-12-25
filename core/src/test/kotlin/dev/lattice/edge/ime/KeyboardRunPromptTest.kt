@@ -165,7 +165,7 @@ class KeyboardRunPromptTest {
 
     // ---- PromptSettings & applyResultsRightAway ----
 
-    @Test fun prompt_runs_only_match_plain_saved_prompts() {
+    @Test fun prompt_runs_match_saved_prompts_and_macros_with_prompt_config() {
         assertFalse(KeyboardPrompt.isPromptRun(tighten()))
         assertFalse(KeyboardPrompt.isPromptRun(polish()))
         assertFalse(KeyboardPrompt.isPromptRun(deconstruct()))
@@ -175,7 +175,10 @@ class KeyboardRunPromptTest {
         assertFalse(KeyboardPrompt.isPromptRun(PromptBuilder.Spec(tone = Tone.FORMAL)))
         assertFalse(KeyboardPrompt.isPromptRun(PromptBuilder.Spec(length = Length.SHORTER)))
         assertFalse(KeyboardPrompt.isPromptRun(PromptBuilder.Spec(custom = listOf(CustomMacro("c1", "Custom", "Do x.", 0)))))
-        assertFalse(KeyboardPrompt.isPromptRun(PromptBuilder.Spec(savedBody = "Summarize. {{text}}", macros = setOf(Macro.AUDIT))))
+        // Macro or custom-macro runs carrying a saved prompt body qualify for PromptSettings (unless a chip/override wins).
+        assertTrue(KeyboardPrompt.isPromptRun(PromptBuilder.Spec(savedBody = "Summarize. {{text}}", macros = setOf(Macro.AUDIT))))
+        assertTrue(KeyboardPrompt.isPromptRun(PromptBuilder.Spec(savedBody = "Summarize. {{text}}", custom = listOf(CustomMacro("c1", "Custom", "Do x.", 0)))))
+        assertFalse(KeyboardPrompt.isPromptRun(PromptBuilder.Spec(savedBody = "Summarize. {{text}}", macros = setOf(Macro.DECONSTRUCT))))
         assertTrue(KeyboardPrompt.isPromptRun(saved("Summarize this. {{text}}")))
     }
 
@@ -247,6 +250,50 @@ class KeyboardRunPromptTest {
         assertEquals(0.9, requireNotNull(sharedOpts.topP), 0.0001)
         assertEquals(false, sharedReq.thinking)
         assertEquals(kShared.options(null), KeyboardPrompt.options(saved("Explain. {{text}}"), kShared))
+    }
+
+    @Test fun macro_with_prompt_config_applies_prompt_settings_while_plain_macro_stays_unchanged() {
+        val own = KeyboardSampling(temperature = 0.8, topK = 48, topP = 0.93, maxOutputMultiplier = 1.0, maxOutputFloor = 384)
+        val customSystem = "Use terse audit bullets."
+        val k = KeyboardSettings(
+            sampling = KeyboardSampling(temperature = 0.2, topK = 40, topP = 0.9, maxOutputMultiplier = 1.5, maxOutputFloor = 128),
+            thinking = false,
+            prompt = PromptSettings(
+                systemPrompt = customSystem,
+                useKeyboardDefaults = false,
+                sampling = own,
+                thinking = true,
+            ),
+        )
+
+        // (a) Macro run carrying prompt configuration applies system, sampling, and thinking settings.
+        val macroWithPrompt = PromptBuilder.Spec(savedBody = "Audit this. {{text}}", macros = setOf(Macro.AUDIT))
+        val macroPromptReq = session().request(run(macroWithPrompt, k), text)
+        assertTrue(systemOf(macroPromptReq).startsWith(customSystem))
+        val macroPromptOpts = requireNotNull(macroPromptReq.options)
+        assertEquals(0.8, requireNotNull(macroPromptOpts.temperature), 0.0001)
+        assertEquals(48, macroPromptOpts.topK)
+        assertEquals(0.93, requireNotNull(macroPromptOpts.topP), 0.0001)
+        assertEquals(true, macroPromptReq.thinking)
+        assertEquals(own.toOptions(), KeyboardPrompt.options(macroWithPrompt, k))
+
+        // (b) Plain macro without prompt configuration stays on keyboard defaults and PromptBuilder.HEADER.
+        val plainMacro = macro(Macro.AUDIT)
+        val plainMacroReq = session().request(run(plainMacro, k), text)
+        assertTrue(systemOf(plainMacroReq).startsWith(PromptBuilder.HEADER))
+        val plainMacroOpts = requireNotNull(plainMacroReq.options)
+        assertEquals(0.2, requireNotNull(plainMacroOpts.temperature), 0.0001)
+        assertEquals(40, plainMacroOpts.topK)
+        assertEquals(0.9, requireNotNull(plainMacroOpts.topP), 0.0001)
+        assertEquals(false, plainMacroReq.thinking)
+        assertEquals(k.options(null), KeyboardPrompt.options(plainMacro, k))
+
+        // (c) Direct prompt run remains unchanged (applies system, sampling, and thinking settings).
+        val directPrompt = saved("Explain. {{text}}")
+        val directReq = session().request(run(directPrompt, k), text)
+        assertTrue(systemOf(directReq).startsWith(customSystem))
+        assertEquals(own.toOptions(), directReq.options)
+        assertEquals(true, directReq.thinking)
     }
 
     @Test fun auto_apply_follows_prompt_result_mode_for_prompt_runs_and_global_toggle_otherwise() {
