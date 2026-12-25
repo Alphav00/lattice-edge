@@ -5,6 +5,7 @@ import dev.lattice.edge.data.MessageDao
 import dev.lattice.edge.data.SessionDao
 import dev.lattice.edge.data.SessionEntity
 import dev.lattice.edge.data.SessionSummary
+import dev.lattice.edge.engine.ContextBudget
 import dev.lattice.edge.engine.TurnStats
 import dev.lattice.edge.router.FallbackPolicy
 import dev.lattice.edge.router.FirstTokenTimes
@@ -134,6 +135,8 @@ class ChatRepository(
     private val loadMsOf: (String) -> Long? = { null },
     /** Whether the engine's model is loaded now (#274: a cold engine's wait includes its load time). */
     private val engineLoaded: (EngineId) -> Boolean = { true },
+    /** The loaded on-device engine window that caps turn context, or null when none is loaded. */
+    private val localWindowTokens: () -> Int? = { null },
     /** The open decision frame as stored JSON, or null; read fresh on every turn. */
     private val frameJson: suspend () -> String? = { null },
     /** The MCP server name for a qualified tool name, or null for a local tool. */
@@ -240,7 +243,7 @@ class ChatRepository(
         if (plan is ChatEdits.Plan.Refused) throw EditRefused(plan.reason)
         plan as ChatEdits.Plan.Go
         val user = requireNotNull(plan.user)
-        applyEdit(session, "regenerate", plan.deleteIds, plan.rule)
+        applyEdit(session, "regenerate", plan.deleteIds)
         val s = settings.snapshot()
         runTurn(session, s, user.id, user.content, null, null, keepsPrivate(user, s))
     }
@@ -255,7 +258,7 @@ class ChatRepository(
         if (plan is ChatEdits.Plan.Refused) throw EditRefused(plan.reason)
         plan as ChatEdits.Plan.Go
         val old = requireNotNull(plan.user)
-        applyEdit(session, "edit", plan.deleteIds, plan.rule)
+        applyEdit(session, "edit", plan.deleteIds)
         val s = settings.snapshot()
         val private = keepsPrivate(old, s)
         val userId = dao.insert(MessageEntity(
@@ -269,22 +272,21 @@ class ChatRepository(
 
     /**
      * Delete (UI.2): a reply goes alone; a USER message goes with its replies. Returns the rows removed.
-     * Waits for a running turn to finish (the UI offers Delete only when nothing streams). Throws [EditRefused].
+     * Waits for a running turn to finish (the UI offers Delete only when nothing streams). Throws [EditRefused] when [ChatEdits] refuses.
      */
     suspend fun deleteMessage(id: Long): Int = oneAtATime.withLock {
         val session = ensureSession()
         val plan = ChatEdits.delete(dao.sessionRows(session), id)
         if (plan is ChatEdits.Plan.Refused) throw EditRefused(plan.reason)
         plan as ChatEdits.Plan.Go
-        applyEdit(session, "delete", plan.deleteIds, plan.rule)
+        applyEdit(session, "delete", plan.deleteIds)
         plan.deleteIds.size
     }
 
-    private suspend fun applyEdit(session: Long, what: String, ids: List<Long>, rule: String) {
+    private suspend fun applyEdit(session: Long, what: String, ids: List<Long>) {
         dao.deleteMessages(ids)
         onHistoryChanged(session)
-        // The rule that chose the rows is named, so the log says why rows went (#457). Never their text.
-        debugLog?.add("history", detail = "$what: ${ids.size} rows removed; rule=$rule")
+        debugLog?.add("history", detail = "$what: ${ids.size} rows removed")
     }
 
     /** A question asked privately or marked on-device only stays private when answered again. */
@@ -301,17 +303,18 @@ class ChatRepository(
         // is the Decision helper, or the message points at the same decision (two points, not one word).
         val now = System.currentTimeMillis()
         val gen = s.genDefaults.overriddenBy(s.chatGenOptions[session])
+        val window = ContextBudget.effectiveWindow(gen.contextTokens, localWindowTokens())
         val openFrame = DecisionFrame.decode(frameJson())
             ?.takeIf { it.isFresh(now) && (s.chatPresets[session] == ChatPreset.DECISION || it.relevantTo(text)) }
         // #483: bound systemPrompt plus AGENTS.md to the window so the current user turn is not starved.
-        val systemHeader = dev.lattice.edge.engine.ContextBudget.capSystemHeader(
+        val systemHeader = ContextBudget.capSystemHeader(
             listOfNotNull(
                 s.systemPrompt.trim().takeIf { it.isNotEmpty() },
                 s.agentsMd.trim().takeIf { it.isNotEmpty() }?.let { "AGENTS.md:\n$it" },
                 s.chatPresets[session]?.instruction,
                 systemExtra?.trim()?.takeIf { it.isNotEmpty() },
             ).joinToString("\n\n"),
-            dev.lattice.edge.engine.ContextBudget.systemHeaderMaxChars(gen.contextTokens),
+            ContextBudget.systemHeaderMaxChars(window),
         )
         val rows = dao.recentForHistory(session, HISTORY_LIMIT)
         val historyHadMarked = rows.any { LocalOnlyRows.isMarked(it.routeReason) }
@@ -348,7 +351,7 @@ class ChatRepository(
                 conversationId = "chat:$session", toolsWanted = s.chatPresets[session] == ChatPreset.DECISION,
                 frame = openFrame?.render(now),
                 // The context size the user set for this chat; the Router fits the history to it.
-                contextTokens = gen.contextTokens)
+                contextTokens = window)
             val withMemory = memory?.attach(base, s.memoryInChat) ?: base
             val req = if (screen == null) withMemory else {
                 debugLog?.add("screen", detail = screen.logWords())
