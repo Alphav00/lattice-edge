@@ -27,16 +27,26 @@ EOF
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --strict-main) STRICT_MAIN=1; shift ;;
-    --repo) REPO="$2"; shift 2 ;;
-    --tag) TAG="$2"; shift 2 ;;
-    --pinned-sha) PINNED_SHA="$2"; shift 2 ;;
-    --release-id) RELEASE_ID="$2"; shift 2 ;;
+    --repo|--tag|--pinned-sha|--release-id)
+      if [ "$#" -lt 2 ] || [ -z "$2" ]; then
+        echo "Missing value for $1" >&2
+        usage >&2
+        exit 2
+      fi
+      case "$1" in
+        --repo) REPO="$2" ;;
+        --tag) TAG="$2" ;;
+        --pinned-sha) PINNED_SHA="$2" ;;
+        --release-id) RELEASE_ID="$2" ;;
+      esac
+      shift 2
+      ;;
     -h|--help) usage; exit 0 ;;
     *) echo "Unknown argument: $1" >&2; usage >&2; exit 2 ;;
   esac
 done
 
-for tool in bash curl jq sha256sum unzip git; do
+for tool in bash curl jq sha256sum unzip; do
   if ! command -v "$tool" >/dev/null 2>&1; then
     echo "Missing required tool: $tool" >&2
     exit 1
@@ -60,9 +70,9 @@ api_get() {
 }
 
 # 1. Live main check.
-LIVE_MAIN="$(git ls-remote "https://github.com/${REPO}" refs/heads/main | awk '{print $1}' | head -n 1)"
+LIVE_MAIN="$(api_get "${API}/git/ref/heads/main" | jq -r '.object.sha // empty')"
 if [ -z "$LIVE_MAIN" ]; then
-  echo "Could not resolve refs/heads/main on https://github.com/${REPO}" >&2
+  echo "Could not resolve refs/heads/main for ${REPO}" >&2
   exit 1
 fi
 if [ "$LIVE_MAIN" != "$PINNED_SHA" ]; then
@@ -170,7 +180,11 @@ if [ "$ASSET_SHA256" != "$ARTIFACT_SHA256" ]; then
   echo "SHA256 mismatch: release asset ${ASSET_SHA256} != artifact ${ARTIFACT_SHA256}" >&2
   exit 1
 fi
-if [ -n "$ASSET_DIGEST" ] && [ "$ASSET_DIGEST" != "sha256:${ARTIFACT_SHA256}" ]; then
+if [ -z "$ASSET_DIGEST" ]; then
+  echo "Release asset has no digest; cannot verify digest." >&2
+  exit 1
+fi
+if [ "$ASSET_DIGEST" != "sha256:${ARTIFACT_SHA256}" ]; then
   echo "Release asset digest mismatch: ${ASSET_DIGEST} != sha256:${ARTIFACT_SHA256}" >&2
   exit 1
 fi
