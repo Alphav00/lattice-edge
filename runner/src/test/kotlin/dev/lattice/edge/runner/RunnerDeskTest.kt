@@ -2,6 +2,12 @@ package dev.lattice.edge.runner
 
 import java.io.File
 import java.nio.file.Files
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -262,6 +268,7 @@ class RunnerDeskTest {
         assertEquals("timeout", receipt.status)
         assertEquals(100L, receipt.timeoutMs)
         assertTrue(receipt.detail!!.contains("timed out"))
+        assertTrue(receipt.detail!!.contains("partial spend unknown"))
     }
 
     @Test fun gemma_seat_error_logs_error_receipt_and_stops_run() {
@@ -276,11 +283,298 @@ class RunnerDeskTest {
         assertTrue(s.status().startsWith("Stopped"))
         val receipt = s.seatReceipts.single()
         assertEquals("error", receipt.status)
-        assertEquals("boom", receipt.detail)
+        assertTrue(receipt.detail!!.contains("boom"))
+        assertTrue(receipt.detail!!.contains("partial spend unknown"))
     }
 
     @Test(expected = IllegalArgumentException::class)
     fun non_positive_seat_timeout_is_rejected() {
         RunnerDesk(dir = dir, seatTimeoutMs = 0L)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun excessive_seat_timeout_is_rejected() {
+        RunnerDesk(dir = dir, seatTimeoutMs = RunnerDesk.MAX_SEAT_TIMEOUT_MS + 1L)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun extra_seats_rejects_disallowed_seat_id() {
+        RunnerDesk(dir = dir, extraSeats = mapOf("cloud" to Seat { _, _ -> SeatResult("nope") }))
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun extra_seats_rejects_duplicate_on_device_binding() {
+        RunnerDesk(
+            dir = dir,
+            gemmaSeat = Seat { _, _ -> SeatResult("a") },
+            extraSeats = mapOf(RunnerDesk.GEMMA_SEAT_ID to Seat { _, _ -> SeatResult("b") }),
+        )
+    }
+
+    @Test fun timed_out_non_interruptible_seat_serializes_next_call() {
+        val active = AtomicInteger(0)
+        val maxConcurrent = AtomicInteger(0)
+        val releaseFirst = CountDownLatch(1)
+        val firstEntered = CountDownLatch(1)
+        val callCount = AtomicInteger(0)
+        val wired = RunnerDesk(
+            dir = dir,
+            clock = { now += 10; now },
+            gemmaSeat = Seat { _, input ->
+                val c = callCount.incrementAndGet()
+                val cur = active.incrementAndGet()
+                maxConcurrent.accumulateAndGet(cur, ::maxOf)
+                try {
+                    if (c == 1) {
+                        firstEntered.countDown()
+                        // Swallow interrupts to simulate a non-interruptible native call.
+                        while (true) {
+                            try {
+                                if (releaseFirst.await(20, TimeUnit.MILLISECONDS)) break
+                            } catch (_: InterruptedException) {
+                                // keep waiting
+                            }
+                        }
+                    }
+                    SeatResult("ok:$input", tokens = 1, costUsd = 0.0)
+                } finally {
+                    active.decrementAndGet()
+                }
+            },
+            seatTimeoutMs = 80L,
+        )
+        val first = wired.start(onDeviceGraph(), "first")
+        assertTrue(firstEntered.await(1, TimeUnit.SECONDS))
+        assertFalse(first.active)
+        assertEquals("timeout", first.seatReceipts.single().status)
+
+        val secondThread = Thread { wired.start(onDeviceGraph(), "second") }
+        secondThread.start()
+        Thread.sleep(50L)
+        assertEquals("Second call must wait for timed-out first call to exit", 1, callCount.get())
+        releaseFirst.countDown()
+        secondThread.join(2_000L)
+        assertFalse(secondThread.isAlive)
+        assertEquals(1, maxConcurrent.get())
+    }
+
+    @Test fun seat_receives_graph_dispatch_caps_not_max_value() {
+        val seenCaps = AtomicReference<Caps?>()
+        val wired = RunnerDesk(
+            dir = dir,
+            clock = { now += 10; now },
+            gemmaSeat = object : Seat {
+                override fun run(node: RunnerNode, input: String): SeatResult =
+                    error("two-arg path must not be called")
+
+                override fun run(node: RunnerNode, input: String, caps: Caps): SeatResult {
+                    seenCaps.set(caps)
+                    return SeatResult("capped:$input", tokens = 5, costUsd = 0.0)
+                }
+            },
+            seatTimeoutMs = 500L,
+        )
+        val s = wired.start(onDeviceGraph(), "hello")
+        assertNull(s.problem)
+        val caps = requireNotNull(seenCaps.get())
+        assertTrue("Expected finite token cap, got ${caps.tokens}", caps.tokens < Long.MAX_VALUE)
+        assertTrue("Expected finite cost cap, got ${caps.costMicro}", caps.costMicro < Long.MAX_VALUE)
+    }
+
+    @Test fun negative_tokens_and_nan_cost_become_error_receipts() {
+        val negTokens = RunnerDesk(
+            dir = dir,
+            clock = { now += 10; now },
+            gemmaSeat = Seat { _, _ -> SeatResult("bad", tokens = -3, costUsd = 0.0) },
+            seatTimeoutMs = 500L,
+        )
+        val s1 = negTokens.start(onDeviceGraph(), "neg")
+        assertFalse(s1.active)
+        assertEquals("error", s1.seatReceipts.last().status)
+        assertEquals(0L, s1.seatReceipts.last().tokens)
+        assertTrue(s1.seatReceipts.last().detail!!.contains("invalid spend"))
+
+        val nanDir = File(Files.createTempDirectory("desk-nan").toFile(), "runner")
+        val nanCost = RunnerDesk(
+            dir = nanDir,
+            clock = { now += 10; now },
+            gemmaSeat = Seat { _, _ -> SeatResult("bad", tokens = 1, costUsd = Double.NaN) },
+            seatTimeoutMs = 500L,
+        )
+        val s2 = nanCost.start(onDeviceGraph(), "nan")
+        assertFalse(s2.active)
+        assertEquals("error", s2.seatReceipts.last().status)
+        assertEquals(0.0, s2.seatReceipts.last().costUsd, 0.0)
+        assertTrue(s2.seatReceipts.last().detail!!.contains("invalid spend"))
+    }
+
+    @Test fun seat_receipt_io_failure_does_not_fail_completed_seat_call() {
+        dir.mkdirs()
+        // Replace seat-receipts.jsonl with a directory to force IOException on FileOutputStream open.
+        File(dir, "seat-receipts.jsonl").mkdirs()
+        val wired = RunnerDesk(
+            dir = dir,
+            clock = { now += 10; now },
+            gemmaSeat = Seat { _, input -> SeatResult("survived:$input", tokens = 7, costUsd = 0.0) },
+            seatTimeoutMs = 500L,
+        )
+        val s = wired.start(onDeviceGraph(), "ok")
+        assertNull(s.problem)
+        assertEquals("Finished", s.status())
+        assertEquals("survived:ok", s.result!!.text)
+    }
+
+    @Test fun error_detail_is_scrubbed_and_capped() {
+        val huge = "line1\nline2\t" + "x".repeat(500)
+        val wired = RunnerDesk(
+            dir = dir,
+            clock = { now += 10; now },
+            gemmaSeat = Seat { _, _ -> throw IllegalStateException(huge) },
+            seatTimeoutMs = 500L,
+        )
+        val s = wired.start(onDeviceGraph(), "bad")
+        val detail = requireNotNull(s.seatReceipts.single().detail)
+        assertTrue("Detail exceeded cap: ${detail.length}", detail.length <= RunnerDesk.MAX_SEAT_DETAIL_CHARS)
+        assertFalse(detail.contains('\n'))
+        assertFalse(detail.contains('\t'))
+        assertTrue(detail.endsWith("..."))
+    }
+
+    @Test fun interrupted_caller_restores_interrupt_flag_and_records_receipt() {
+        val started = CountDownLatch(1)
+        val wired = RunnerDesk(
+            dir = dir,
+            clock = { now += 10; now },
+            gemmaSeat = Seat { _, _ ->
+                started.countDown()
+                Thread.sleep(2_000L)
+                SeatResult("late")
+            },
+            seatTimeoutMs = 5_000L,
+        )
+        val flagRestored = AtomicReference<Boolean?>(null)
+        val caller = Thread {
+            wired.start(onDeviceGraph(), "interrupt-me")
+            flagRestored.set(Thread.currentThread().isInterrupted)
+        }
+        caller.start()
+        assertTrue(started.await(1, TimeUnit.SECONDS))
+        caller.interrupt()
+        caller.join(2_000L)
+        assertFalse(caller.isAlive)
+        assertEquals(true, flagRestored.get())
+        // Clear interrupt on test thread just in case, then read receipt.
+        Thread.interrupted()
+        val receipts = wired.load().seatReceipts
+        assertEquals("interrupted", receipts.single().status)
+        assertTrue(receipts.single().detail!!.contains("partial spend unknown"))
+    }
+
+    @Test fun elapsed_ms_uses_monotonic_nano_clock_not_wall_clock() {
+        var wall = 5_000L
+        var mono = 10_000_000_000L
+        val wired = RunnerDesk(
+            dir = dir,
+            clock = {
+                // Jump wall clock backwards between calls to prove elapsedMs ignores it.
+                val v = wall
+                wall -= 2_000L
+                v
+            },
+            nanoClock = {
+                val v = mono
+                mono += 250_000_000L // +250ms per read
+                v
+            },
+            gemmaSeat = Seat { _, input -> SeatResult("mono:$input", tokens = 2, costUsd = 0.0) },
+            seatTimeoutMs = 500L,
+        )
+        val s = wired.start(onDeviceGraph(), "hello")
+        val receipt = s.seatReceipts.single()
+        assertEquals(250L, receipt.elapsedMs)
+    }
+
+    @Test fun corrupt_seat_receipt_lines_including_json_array_are_skipped() {
+        val wired = RunnerDesk(
+            dir = dir,
+            clock = { now += 10; now },
+            gemmaSeat = Seat { _, input -> SeatResult("clean:$input", tokens = 3, costUsd = 0.0) },
+            seatTimeoutMs = 500L,
+        )
+        val s = wired.start(onDeviceGraph(), "hello")
+        val receiptFile = File(dir, "seat-receipts.jsonl")
+        receiptFile.appendText("not-json\n[1,2,3]\n\"primitive\"\n{\"thread\":\"x\",\"elapsedMs\":-1}\n")
+        val reloaded = wired.load().seatReceipts
+        assertEquals(1, reloaded.size)
+        assertEquals(s.seatReceipts.single(), reloaded.single())
+    }
+
+    @Test fun seat_receipts_return_empty_when_no_run_open_and_rotate_oversized_file() {
+        dir.mkdirs()
+        val receiptFile = File(dir, "seat-receipts.jsonl")
+        receiptFile.writeText("x".repeat(RunnerDesk.MAX_SEAT_RECEIPTS_FILE_BYTES.toInt() + 10) + "\n")
+        val wired = RunnerDesk(
+            dir = dir,
+            clock = { now += 10; now },
+            gemmaSeat = Seat { _, input -> SeatResult("rot:$input", tokens = 1, costUsd = 0.0) },
+            seatTimeoutMs = 500L,
+        )
+        assertTrue(wired.load().seatReceipts.isEmpty())
+        val s = wired.start(onDeviceGraph(), "hello")
+        assertTrue(File(dir, "seat-receipts.jsonl.1").isFile)
+        assertEquals(1, s.seatReceipts.size)
+    }
+
+    @Test fun concurrent_seat_receipt_appends_produce_valid_jsonl() {
+        val sharedDir = File(Files.createTempDirectory("desk-conc").toFile(), "runner")
+        val desks = (0 until 4).map {
+            val dDir = sharedDir
+            RunnerDesk(
+                dir = dDir,
+                clock = { now += 10; now },
+                gemmaSeat = Seat { _, input -> SeatResult("c:$input", tokens = 1, costUsd = 0.0) },
+                seatTimeoutMs = 500L,
+            )
+        }
+        val threads = desks.mapIndexed { idx, deskInst ->
+            Thread {
+                val g = onDeviceGraph()
+                deskInst.start(g, "msg-$idx")
+            }
+        }
+        threads.forEach { it.start() }
+        threads.forEach { it.join(3_000L) }
+        val file = File(sharedDir, "seat-receipts.jsonl")
+        assertTrue(file.isFile)
+        val lines = file.readLines().filter { it.isNotBlank() }
+        assertTrue("Expected at least 1 receipt line, got ${lines.size}", lines.isNotEmpty())
+        lines.forEach { line ->
+            val obj = Json.parseToJsonElement(line).jsonObject
+            assertNotNull(obj["thread"])
+            assertNotNull(obj["status"])
+        }
+    }
+
+    @Test fun node_id_is_sanitized_in_worker_thread_name() {
+        val observedThread = AtomicReference<String>()
+        val weirdGraph = graphJson(
+            """$ENDS, { "id": "work bad/id", "kind": "model", "mode": "transmit", "seat": "on_device" }""",
+            """{ "from": "in", "to": "work bad/id" }, { "from": "work bad/id", "to": "out" }""",
+        )
+        val wired = RunnerDesk(
+            dir = dir,
+            clock = { now += 10; now },
+            gemmaSeat = Seat { _, input ->
+                observedThread.set(Thread.currentThread().name)
+                SeatResult("ok:$input", tokens = 1, costUsd = 0.0)
+            },
+            seatTimeoutMs = 500L,
+        )
+        val s = wired.start(weirdGraph, "hi")
+        assertNull(s.problem)
+        val name = requireNotNull(observedThread.get())
+        assertTrue("Expected sanitized thread name, got '$name'", name.matches(Regex("runner-seat-[A-Za-z0-9._-]+")))
+        assertFalse(name.contains(' '))
+        assertFalse(name.contains('/'))
     }
 }
