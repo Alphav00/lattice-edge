@@ -126,7 +126,7 @@ object MemoryContext {
 
     /** The local memory block cap for [contextTokens]: 1,200 reduced, 2,400 full. */
     fun localMaxChars(contextTokens: Int?): Int =
-        if (contextTokens != null && contextTokens <= ContextBudget.REDUCED_WINDOW_TOKENS) LOCAL_REDUCED_MAX_CHARS else LOCAL_MAX_CHARS
+        if (ContextBudget.isReduced(contextTokens)) LOCAL_REDUCED_MAX_CHARS else LOCAL_MAX_CHARS
     val DEFAULT_NAMESPACES = listOf("user")
     const val LEXICON_PREFIX = "Chi's reactions: "
     /** The lexicon line, prefix included, stays within this many characters. */
@@ -308,7 +308,6 @@ object MemoryContext {
         .filter { it.namespace == EmojiLexicon.NAMESPACE && !hasTag(it, TAG_NO_AI) }
         .mapNotNull { EmojiLexicon.entryOf(it) }
         .filter { it.emoji.isNotEmpty() && it.meaning.isNotBlank() }
-        .distinctBy { it.emoji }
 
     private fun lexiconRender(
         records: List<MemoryRecord>,
