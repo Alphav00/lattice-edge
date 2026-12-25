@@ -372,7 +372,7 @@ fun AppRoot(
         SavePromptDialog(
             initialBody = textToSave,
             onDismiss = onConsumeIncomingSavePrompt,
-            onSave = { title, body, tags, allowCloud ->
+            onSave = { title, body, tags ->
                 val now = System.currentTimeMillis()
                 scope.launch(Dispatchers.IO) {
                     graph.imeDb.dao().upsertPrompt(
@@ -381,7 +381,6 @@ fun AppRoot(
                             title = title,
                             body = body,
                             tags = tags,
-                            allowCloud = allowCloud,
                             createdAt = now,
                             updatedAt = now,
                             sourceHash = sha256(body),

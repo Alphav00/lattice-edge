@@ -50,7 +50,8 @@ data class ConfirmationOutcome(
 )
 
 /**
- * Bridges "a tool with side effects wants to run" to the in-app confirm dialog.
+ * Bridges "a tool with side effects wants to run" to the in-app confirm dialog, or to a notification
+ * confirmation when the app screen is not visible and the assistant service provides that surface.
  *
  * Hardened invariants:
  * 1. Explicit pre-approved / non-interactive bypass flag with structured [AuditReceipt] logging.
@@ -98,6 +99,7 @@ class ConfirmationBroker(
 
     private val ids = AtomicLong()
     private val visibleScreens = AtomicInteger()
+    private val externalConfirmationsAvailable = AtomicBoolean(false)
 
     private val queued = ConcurrentHashMap<Long, Request>()
     private val inflightByKey = ConcurrentHashMap<String, Request>()
@@ -115,8 +117,25 @@ class ConfirmationBroker(
     private val _auditLog = MutableStateFlow<List<AuditReceipt>>(emptyList())
     val auditLog: StateFlow<List<AuditReceipt>> = _auditLog.asStateFlow()
 
+    private val _uiShown = MutableStateFlow(false)
+    /** True while at least one app screen is visible, so the in-app dialog can show. */
+    val uiShown: StateFlow<Boolean> = _uiShown.asStateFlow()
+
     fun uiVisible(visible: Boolean) {
-        if (visible) visibleScreens.incrementAndGet() else visibleScreens.updateAndGet { maxOf(0, it - 1) }
+        if (visible) {
+            visibleScreens.incrementAndGet()
+            _uiShown.value = true
+        } else {
+            _uiShown.value = visibleScreens.updateAndGet { maxOf(0, it - 1) } > 0
+        }
+    }
+
+    /**
+     * The assistant service can show a confirmation notification and route its Allow/Deny actions
+     * back to [answer]. Without this surface, a request with no visible app screen still gets NO_UI.
+     */
+    fun setExternalConfirmationAvailable(available: Boolean) {
+        externalConfirmationsAvailable.set(available)
     }
 
     /** Legacy boolean API: waits up to [timeoutMs] for interactive confirmation. */
@@ -185,9 +204,9 @@ class ConfirmationBroker(
             return ConfirmationOutcome(allowed = true, status = ConfirmationStatus.CACHED_GRANT, receipt = receipt)
         }
 
-        // 3. Non-interactive UI check (unless a matching request is already queued)
+        // 3. Non-interactive UI check (unless a matching request is already queued or a notification surface exists)
         val existing = inflightByKey[callKey]
-        if (existing == null && visibleScreens.get() == 0) {
+        if (existing == null && visibleScreens.get() == 0 && !externalConfirmationsAvailable.get()) {
             val receipt = recordReceipt(
                 sessionId = normSession,
                 tool = tool,

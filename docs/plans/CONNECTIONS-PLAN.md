@@ -48,7 +48,6 @@
 - `core/.../tools/ToolBinding.kt`: `ToolCallBudget` (call cap per turn).
 - `core/.../tools/ToolCallApprovals.kt` and `app/.../tools/ConfirmationBroker.kt`: the "ask before side effect" dialog. Write tools must go through it.
 - `app/.../tools/AndroidToolRunner.kt` and `GemmaToolSet.kt`: how tools reach the engines.
-- `core/.../engine/OwuiEngine.kt:80-86`: sending phone tools hides OWUI's server tools. Keep the existing default.
 - `app/.../data/SecretStore.kt`: encrypted secrets. Every token goes here, nowhere else.
 - `core/.../debug/DebugLog.kt`: the activity log, the source for D.
 - `app/.../assist/HexCoreAssist.kt`: `HexCoreVoiceService`, already declared with `VoiceInteractionService` and the `ASSIST` intent in the manifest (lines 59 and 211). C only adds the entry point and the status display.

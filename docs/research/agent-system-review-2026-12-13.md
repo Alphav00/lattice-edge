@@ -1,6 +1,8 @@
 # Agent System Review: OpenClaw and Android Peers
 
 Status: draft research with guardrail code. Base: `main` at `d2374ec` (2026-12-13).
+
+**Historical note:** Open WebUI and Chatterbox were later removed. Mentions of the Open WebUI remote path below are history; the app is local-only now.
 Method: source review and public documentation. No device or emulator was used. OpenClaw was not
 decompiled; its public docs and repository are cited below.
 
@@ -148,7 +150,7 @@ the raw pieces (AGENTS.md, notes, dream) but no rule for what is always injected
 
 **P2. No node or gateway role.** The phone hosts the agent. Adding a remote node surface would need
 device pairing, a command allowlist and a transport review. That is a product decision, not a quick
-patch. The Open WebUI client path is the current remote surface.
+patch. At the time of this review, the Open WebUI client path was the remote surface; it has since been removed.
 
 ## 6. What this change adds
 

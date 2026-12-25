@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Checks the three strike-back AppFunctions on an Android 16+ Pixel.
+# Checks the two strike-back AppFunctions on an Android 16+ Pixel.
 #
 #   scripts/appfunctions-check.sh                    # opt-in is on: expect the calls to run
 #   scripts/appfunctions-check.sh --expect-disabled  # opt-in is off: expect the Disabled error
@@ -36,7 +36,7 @@ adb shell cmd app_function help >/dev/null 2>&1 || {
 echo "== Registered functions =="
 list=$(adb shell cmd app_function list-app-functions --package "$PKG")
 echo "$list"
-for name in blockAppFromAi closeCloudAccess stopCurrentRun; do
+for name in blockAppFromAi stopCurrentRun; do
   echo "$list" | grep -q "$name" || { echo "Missing function: $name"; exit 1; }
 done
 
@@ -51,7 +51,7 @@ call() {
 }
 
 if [ "$expect_disabled" -eq 1 ]; then
-  for name in blockAppFromAi closeCloudAccess stopCurrentRun; do
+  for name in blockAppFromAi stopCurrentRun; do
     # A valid parameter, so the platform's own check cannot hide the app's Disabled error.
     if [ "$name" = blockAppFromAi ]; then
       params="{\"hostPackage\":\"$HOST\"}"
@@ -66,14 +66,13 @@ if [ "$expect_disabled" -eq 1 ]; then
     fi
   done
   echo
-  echo "PASS: the opt-in is off and all three calls are Disabled."
+  echo "PASS: the opt-in is off and both calls are Disabled."
   exit 0
 fi
 
 call blockAppFromAi "{\"hostPackage\":\"$HOST\"}"
-call closeCloudAccess '{}'
 call stopCurrentRun '{}'
 
 echo
 echo "Read each result: applied is true, except stopCurrentRun when no run is open."
-echo "Debug panel: defense done:block-host, done:close-cloud, done:stop-run."
+echo "Debug panel: defense done:block-host, done:stop-run."

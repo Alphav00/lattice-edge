@@ -3,12 +3,12 @@
 ## What it does
 
 Chat memory used to give the model the newest records until the block was full (2,400 characters on
-device, 800 for Gemini Nano, 4,000 for Open WebUI). An old record that answered the question was left
+device, 800 for Gemini Nano). An old record that answered the question was left
 out once newer ones filled the block.
 
 With memory search, records that match the question move ahead of the newest-first order. Pinned
 records still come first. Nothing else about the block changes: the same records are eligible, the same
-caps apply, and `local-only` records still never reach Open WebUI.
+caps apply, and `local-only` records never leave the phone.
 
 ## How it works
 

@@ -34,7 +34,7 @@ has a name.** Google does not trust the model to behave. It trusts the boundary 
 - Each function maps to one fixed plan in `StrikeBack`. The same threat always gives the same answer.
 - A refusal is a typed `AppFunctionDisabledException` with a sentence the agent can report.
 - The metadata says what the function does, not how the agent should behave.
-- The surface stays small: block a host, close the cloud, stop the run.
+- The surface stays small: block a host, stop the run.
 
 ## What Lattice Edge rejects
 

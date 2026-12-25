@@ -25,8 +25,8 @@ The card totals come from `board.json`. The issue totals come from the triage ta
 | Issue references on cards | 40 | includes the shipped issues on K32 |
 | Unique issues on cards | 36 | board-only issues: none |
 | Plan triage issues | 37 | issue rows in the plan, not cards |
-| Plan verdicts | 9 / 6 / 22 / 0 | shipped / partial / open / stale |
-| Open issues (partial + open) | 28 | the plan's open total |
+| Plan verdicts | 9 / 6 / 21 / 1 | shipped / partial / open / stale |
+| Open issues (partial + open) | 27 | the plan's open total |
 | Plan-only issues | 1 | #16 |
 | Cards with no issue | 6 | K1, K2, K3, K36, K37, K38 |
 | Issues with two cards | 4 | #123, #135, #152, #262 |
@@ -159,7 +159,7 @@ The cause of English prompts answering in Portuguese or Spanish is found and fix
 - **Ontology nodes:** pkg:core:net, ext:mcp_portal
 - **Touches:** core/.../net/McpPortalClient.kt
 
-The end-to-end path exists with size caps, backpressure and a fail-closed fallback, and the same Cloudflare Access treatment as Open WebUI.
+The end-to-end path exists with size caps, backpressure and a fail-closed fallback. It does not use a cloud model engine.
 
 ### K16 Bounded UI interaction with audit receipts
 
@@ -240,15 +240,15 @@ The twenty unrun manual cases are run, the password and privacy cases first, and
 
 An image can be attached in Chat and goes to the local model when the file supports vision, with a clear note when it does not.
 
-### K24 An Open WebUI fallback URL
+### K24 An Open WebUI fallback URL (removed)
 
 - **Workstream:** W9  **Size:** M  **Area:** core
 - **Issues:** #156
 - **Depends on:** none
-- **Ontology nodes:** pkg:core:engine, ext:owui
-- **Touches:** core/.../engine/OwuiEngine.kt, app/.../data/SettingsRepository.kt
+- **Ontology nodes:** pkg:core:engine
+- **Touches:** none (removed)
 
-A connection failure retries once on a LAN or Tailscale address. A 401, a 403, an Access rejection and any 4xx never retry, and the Access token is not sent to the fallback host unless the user asks.
+Obsolete: Open WebUI was removed. No remote URL or fallback host exists.
 
 ### K25 An inline // instruction trigger
 
@@ -330,7 +330,7 @@ The handover names the current head, and the drafted view spec says whether it i
 
 ## Building
 
-### K3 Test the keyboard cloud path
+### K3 Test the keyboard cloud path (removed)
 
 - **Workstream:** W1  **Size:** M  **Area:** core
 - **Issues:** none
@@ -338,7 +338,7 @@ The handover names the current head, and the drafted view spec says whether it i
 - **Ontology nodes:** pkg:core:ime, pkg:app:ime
 - **Touches:** core/src/test, app/src/test
 
-Done: the policy for both fixes is covered by JVM tests in core, and the stored rule row the drawer reads is covered in the app module. Still open: a Robolectric render test for the drawer switch itself.
+Obsolete: the cloud path and the drawer cloud switch were removed. The keyboard is local-only.
 
 ## In review
 
@@ -386,7 +386,7 @@ A VoiceInteractionService and a VoiceInteractionSession read the focused screen 
 
 ## Done
 
-### K1 The per-app cloud switch shows the real permission
+### K1 The per-app cloud switch shows the real permission (removed)
 
 - **Workstream:** W1  **Size:** M  **Area:** core
 - **Issues:** none
@@ -394,9 +394,9 @@ A VoiceInteractionService and a VoiceInteractionSession read the focused screen 
 - **Ontology nodes:** pkg:core:ime, pkg:app:ime.views, gate:cloud_default_deny
 - **Touches:** core/.../ime/ImeRouterPolicy.kt, app/.../ime/views/Drawer.kt
 
-An explicit rule for this package and action decides on its own. On opens the cloud; off shuts it against the allow-everywhere flag and against a wildcard rule. The switch reads the same function the policy uses, so the display and the behaviour cannot drift. Shipped in #280.
+Obsolete: the per-app cloud switch, allow-everywhere flag and cloud rules were removed.
 
-### K2 Open WebUI with no model refuses instead of answering from the phone
+### K2 Open WebUI with no model refuses instead of answering from the phone (removed)
 
 - **Workstream:** W1  **Size:** M  **Area:** core
 - **Issues:** none
@@ -404,7 +404,7 @@ An explicit rule for this package and action decides on its own. On opens the cl
 - **Ontology nodes:** pkg:core:ime, pkg:app:ime, gate:cloud_default_deny
 - **Touches:** core/.../ime/RefineSession.kt, core/.../ime/ImeRouterPolicy.kt, app/.../ime/ImeController.kt
 
-The refine session refuses with a message that names the cause and points at the model picker. No run reaches the router as a silent on-device turn. Shipped in #280.
+Obsolete: Open WebUI was removed. The keyboard has no remote engine.
 
 ### K32 Close the shipped issues with their evidence
 

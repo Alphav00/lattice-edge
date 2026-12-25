@@ -51,7 +51,7 @@ object FieldTurn {
         ScreenRedactor.refusal(host, neverAi, ownPackage, denyList)?.let { return ScreenPrep.Refused(it) }
         // Fail closed: an unknown editor type counts as sensitive, as Gate 0 does.
         val sensitive = SensitivityGate.classify(snapshot.inputType, snapshot.imeOptions, true, host, neverAi) == Sensitivity.SENSITIVE
-        if (sensitive && !dev.lattice.edge.router.PrivacyFilter.SCREEN_RULES_OFF) return ScreenPrep.Refused(ScreenRefusal.SENSITIVE_FIELD)
+        if (sensitive) return ScreenPrep.Refused(ScreenRefusal.SENSITIVE_FIELD)
         return ScreenPrep.Ready(blocks(snapshot.copy(hostPackage = host)), 0, 0)
     }
 

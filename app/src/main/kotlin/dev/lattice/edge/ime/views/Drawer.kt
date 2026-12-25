@@ -72,7 +72,6 @@ interface DrawerActions {
     fun togglePromptPinned(p: SavedPromptEntity)
     /** Swaps pinned prompt [p] with its neighbour: [delta] -1 moves it up, 1 moves it down. */
     fun movePromptPin(p: SavedPromptEntity, delta: Int)
-    fun togglePromptCloud(p: SavedPromptEntity)
     fun deleteMacro(m: CustomMacroEntity)
     fun reorderMacro(m: CustomMacroEntity, newGridOrder: Int)
     fun assignMacroSlot(m: CustomMacroEntity, slot: Int?)
@@ -163,7 +162,6 @@ private fun LibraryView(state: ImeState, a: DrawerActions) {
                             Pill("↑", false) { a.movePromptPin(p, PIN_UP) }
                             Pill("↓", false) { a.movePromptPin(p, PIN_DOWN) }
                         }
-                        Pill(if (p.allowCloud) "Cloud" else "Phone", p.allowCloud) { a.togglePromptCloud(p) }
                         Pill("Edit", false) { a.editPrompt(p) }
                         Pill("Del", false) { pendingDeletePrompt = p }
                     }

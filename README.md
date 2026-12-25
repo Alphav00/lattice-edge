@@ -1,17 +1,16 @@
 # Lattice Edge
 
-Always-on personal AI for one person on a Google Pixel 10. It answers from on-device models when it can and from your home Open WebUI (OWUI) when it should, and keeps one shared chat history.
+Always-on personal AI for one person on a Google Pixel 10. It answers from on-device models on the phone and keeps one shared chat history.
 
-- **On-device:** Gemini Nano (ML Kit GenAI Prompt API, via AICore) and Gemma 4 E2B (LiteRT-LM, with native tool calling).
-- **Remote:** OWUI through Cloudflare Tunnel, protected by Cloudflare Access with a service token.
-- **Tools:** `get_time`, `battery_status`, `set_timer`, `open_url`, `remember`, `recall`, `decide`. They run on the phone for both Gemma and OWUI models. Tools with side effects (`set_timer`, `open_url`, `remember`) need an in-app confirmation first.
+- **On-device:** Gemini Nano (ML Kit GenAI Prompt API, via AICore) and Gemma 4 E2B (LiteRT-LM, with native tool calling). No cloud AI is used.
+- **Tools:** `get_time`, `battery_status`, `set_timer`, `open_url`, `remember`, `recall`, `decide`. They run on the phone for Gemma. Tools with side effects (`set_timer`, `open_url`, `remember`) need a confirmation in the app or in a notification first.
 - **Home-screen widget:** a Glance widget that shows whether the assistant is on, with an **Ask** button that opens Chat.
 - **Always-on:** a `specialUse` foreground service keeps Gemma loaded. Its notification has an inline reply box, there is a Quick Settings tile, and the service restarts after reboot.
 - **Digital assistant:** HexCore holds the `ASSISTANT` role. The voice interaction session reads the focused screen once under the privacy rules and opens a panel; `MainActivity` stays the `ACTION_ASSIST` fallback. The reply is read aloud only when "Read replies aloud" is on. The API 34 AVD check passed for the role and the fallback; the Pixel 10 picker, gesture and session are still unverified. See [ASSISTANT.md](docs/research/android-edge-ai-kb-2026-12-13/ASSISTANT.md).
 - **On-device GGUF:** a llama.cpp engine (`app/src/main/cpp/lattice_gguf.cpp`) runs GGUF models on the CPU as another local engine behind the same router.
-- **Keyboard:** an input method with refine pills (Tighten, Polish, Deconstruct), Tone and Translate views, a 12-key macro pad, a Prompt Library drawer and a diff view before any text is replaced. On-device by default; Open WebUI only when you pick it and cloud is allowed (a per-app rule or Allow cloud everywhere). See [docs/KEYBOARD_SPEC.md](docs/KEYBOARD_SPEC.md).
+- **Keyboard:** an input method with refine pills (Tighten, Polish, Deconstruct), Tone and Translate views, a 12-key macro pad, a Prompt Library drawer and a diff view before any text is replaced. It runs on the phone only. See [docs/KEYBOARD_SPEC.md](docs/KEYBOARD_SPEC.md).
 - **Val:** an opt-in avatar that floats over every app and answers through the same chat path (off by default). Its "Roam on screen" switch lets the bubble move inside the safe area by itself. See [docs/VAL_OVERLAY.md](docs/VAL_OVERLAY.md) and [docs/avatar-roam.md](docs/avatar-roam.md).
-- **Voice:** replies can be spoken in Chat and Val with the system text-to-speech engine, the on-device neural voice or a Chatterbox server. Chatterbox is never used in private mode, offline or for a reply built on screen text or an image, and the neural voice, then the system voice, take over when it is slow, down or blocked.
+- **Voice:** replies can be spoken in Chat and Val with the system text-to-speech engine or the on-device neural voice. No voice runs off the phone.
 - **Memory Store:** Settings > Memory lists, adds, edits, deletes and restores saved memories behind a validation gate, with backup and import.
 - **Decision model:** MediaPipe Decision Maker with EmbeddingGemma 2 740M (about 485 MB, downloaded or imported in Settings > Models) picks the best of several options or checks one yes or no condition, on the phone, in a single pass. Agents reach it with the `decide` tool; Chat has a Decide switch that adds a decision-helper instruction. See [docs/DECISION.md](docs/DECISION.md).
 
@@ -19,35 +18,7 @@ Docs: [docs/SPEC.md](docs/SPEC.md) (requirements and acceptance tests) · [docs/
 
 ## Setup
 
-### 1. Cloudflare Access service token
-
-1. In Zero Trust go to **Access controls > Service credentials > Service Tokens > Create Service Token**. Name it `lattice-edge-pixel`.
-2. Copy the **Client ID** and **Client Secret** right away (the secret is shown only once). Store them in your key vault.
-3. Open the Access application for the OWUI host (`webui.pathofphi.com`). Add the token to a policy whose action is **Service Auth** (decision `non_identity`). The existing service-token policy works; add the new token to its Include rule.
-4. Check it from a shell. You should get HTTP 200 with JSON. A 302 to `*.cloudflareaccess.com` means Access rejected the token.
-   ```sh
-   curl -s -o /dev/null -w '%{http_code}\n' \
-     -H "CF-Access-Client-Id: $CF_ID" -H "CF-Access-Client-Secret: $CF_SECRET" \
-     -H "Authorization: Bearer $OWUI_KEY" https://webui.pathofphi.com/api/models
-   ```
-
-### 2. OWUI API key
-
-In OWUI go to **Settings > Account > API keys** and create a key. An admin may need to turn on API keys under **Admin > Settings > General**.
-
-### 3. Enter the values in the app
-
-Open **Settings** in the app:
-
-- **Base URL** is pre-filled with `https://webui.pathofphi.com`.
-- Fill in **CF-Access-Client-Id**, **CF-Access-Client-Secret** and **OWUI API key**, then tap **Save**. Secret fields are never shown again. They read "saved".
-- Tap **Test connection**. It shows the HTTP status:
-  - `200 OK` means it works.
-  - `Access rejected: check service token` means Access redirected the request to its login page.
-  - `401` means the OWUI key is wrong.
-- In **Chat**, open the model menu and pick an OWUI model. This sets the default remote model. Workspace agents such as `rex-casino` are listed too.
-
-### 4. Gemma 4 E2B model (~2.58 GB, never bundled)
+### 1. Gemma 4 E2B model (~2.58 GB, never bundled)
 
 You can load the model either way:
 
@@ -56,11 +27,11 @@ You can load the model either way:
 
 Then pick a backend: **GPU** (default) or **NPU** (gets a longer first-reply wait, 60 s). CPU is no longer offered; a stored CPU setting reads as GPU.
 
-### 5. Gemini Nano
+### 2. Gemini Nano
 
 In Settings, under Gemini Nano, tap **Download / update Gemini Nano** if the status is `DOWNLOADABLE`. AICore manages the model.
 
-### 6. Always-on
+### 3. Always-on
 
 1. On **Status**, turn on **Always-on service** and allow notifications.
 2. Add the **Lattice Edge** Quick Settings tile.
@@ -80,7 +51,7 @@ Expected result: `BUILD SUCCESSFUL`, and `adb` prints `Success`. Common failures
 - `SDK location not found`: set `ANDROID_HOME` or create `local.properties` with `sdk.dir=...`.
 - `INSTALL_FAILED_UPDATE_INCOMPATIBLE`: a build signed with a different key is installed. Run `adb uninstall dev.lattice.edge` first. This also deletes the chat history and secrets.
 
-Without an Android SDK you can still run the router and OWUI tests:
+Without an Android SDK you can still run the router tests:
 
 ```sh
 ./gradlew -PcoreOnly=true :core:test
@@ -116,7 +87,7 @@ GitHub Actions tags (`checkout@v4`, `setup-java@v4`, `gradle/actions/setup-gradl
 
 ## Build status (honest)
 
-- `:core` (router, OWUI client, tool schemas): compiled locally and all unit tests pass, including the 36-scenario offline harness in [docs/SLM_HARNESS.md](docs/SLM_HARNESS.md).
+- `:core` (router, tool schemas): compiled locally and all unit tests pass, including the offline harness in [docs/SLM_HARNESS.md](docs/SLM_HARNESS.md).
 - `:app` (Android): compiled locally and the JVM unit tests pass. Device behaviour, native model loading and the Pixel 10 checks are still unverified. See "Unverified" in [docs/DESIGN.md](docs/DESIGN.md#unverified).
 
 ## Design tokens and fonts

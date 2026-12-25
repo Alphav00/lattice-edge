@@ -10,7 +10,9 @@
 
 Gate for IME-M1: OK only when zero artboards remain UNVERIFIED and zero OWUI paths remain.
 Status: **zero UNVERIFIED artboards** (all four unpacked, hashed, rendered, no page errors).
-OWUI paths: **zero live paths** (see §6).
+OWUI paths: **zero live paths** (see §7).
+
+Historical note: Open WebUI and Chatterbox were removed. The OWUI references below record that verification and are history.
 
 ---
 
@@ -134,7 +136,7 @@ Controls, exactly as drawn:
 3. `AppGraph.kt:211`/`:230`/`:235` hand the keyboard the open chat's sampling, so a rewrite can run
    at temperature 1.0.
 
-## 7. OWUI paths
+## 7. OWUI paths (historical: zero live paths)
 
 Zero live Open WebUI paths remain:
 

@@ -57,10 +57,6 @@ abstract class DefenseAppFunctions : AppFunctionService() {
     private fun center() = DefenseCenter(
         // The keyboard watches the table, so an open one refuses the new block from the next field.
         blockHost = { pkg -> dao.addNeverAi(NeverAiEntity(pkg)) },
-        closeCloud = {
-            // No model or voice runs off the phone any more, so there is nothing to close.
-            DefenseBridge.closeCloud()
-        },
         stopRun = { DefenseBridge.stopRun() },
         log = { code -> graph.debugLog.add("defense", detail = "appfn:" + code) },
     )
@@ -87,25 +83,6 @@ abstract class DefenseAppFunctions : AppFunctionService() {
             StrikeResult(
                 applied = applied,
                 outcome = if (applied) "$pkg is blocked from AI." else "Could not block $pkg.",
-            )
-        }
-    }
-
-    /**
-     * Turns off "Allow cloud everywhere".
-     *
-     * Retired with Open WebUI (N1): every keyboard run is already on the phone, so there is nothing to turn off.
-     *
-     * @return Whether cloud access is off, and one short sentence for the agent.
-     */
-    @AppFunctionDeclaration(isDescribedByKDoc = true)
-    suspend fun closeCloudAccess(): StrikeResult {
-        requireOptIn()
-        return withContext(Dispatchers.Main.immediate) {
-            val applied = Strike.CloseCloud in center().strike(Threat.CLOUD_LEAK, running = false, cloudOpen = true)
-            StrikeResult(
-                applied = applied,
-                outcome = "Cloud access is off. Each app needs its own rule now.",
             )
         }
     }
