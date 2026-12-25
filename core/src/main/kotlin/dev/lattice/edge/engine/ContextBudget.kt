@@ -65,9 +65,11 @@ object ContextBudget {
         val overBudget: Boolean = false,
         /** Measured tool-schema tokens subtracted from the input budget before the fit (#483). */
         val toolTokens: Int = 0,
+        /** Measured tokens for engine-added system text not in [history] (identity line, tool rule). */
+        val systemTokens: Int = 0,
     ) {
-        /** The whole assembled prompt: kept messages plus the active tool schemas. */
-        val totalTokens: Int get() = estTokens + toolTokens
+        /** The whole assembled prompt: kept messages, active tool schemas and engine-added system text. */
+        val totalTokens: Int get() = estTokens + toolTokens + systemTokens
         val trimmed: Boolean get() = droppedTurns > 0 || trimmedTurns > 0
         /** The N of the "trimmed: N" route-reason note. */
         val noticeCount: Int get() = droppedTurns + trimmedTurns
@@ -88,12 +90,26 @@ object ContextBudget {
     /** True on the reduced window rung (4,096 tokens) or smaller. */
     fun isReduced(window: Window): Boolean = window.totalTokens <= REDUCED_WINDOW_TOKENS
 
+    /** True when [contextTokens] is on the reduced window rung (4,096 tokens) or smaller. */
+    fun isReduced(contextTokens: Int?): Boolean = contextTokens != null && contextTokens <= REDUCED_WINDOW_TOKENS
+
     /** Rolling summary character cap for [window]: 1,600 reduced, 2,400 full. */
     fun summaryMaxChars(window: Window): Int = if (isReduced(window)) SUMMARY_MAX_CHARS_REDUCED else SUMMARY_MAX_CHARS_FULL
 
     /** systemPrompt plus AGENTS.md character cap for [contextTokens]: 2,000 reduced, 4,000 full. */
     fun systemHeaderMaxChars(contextTokens: Int?): Int =
-        if (contextTokens != null && contextTokens <= REDUCED_WINDOW_TOKENS) SYSTEM_HEADER_MAX_CHARS_REDUCED else SYSTEM_HEADER_MAX_CHARS_FULL
+        if (isReduced(contextTokens)) SYSTEM_HEADER_MAX_CHARS_REDUCED else SYSTEM_HEADER_MAX_CHARS_FULL
+
+    /**
+     * The window a local turn fits to: the user cap applied to the loaded engine window.
+     * Null when neither is known. Values <= 0 are treated as unknown.
+     */
+    fun effectiveWindow(contextTokens: Int?, engineWindow: Int?): Int? =
+        listOfNotNull(contextTokens?.takeIf { it > 0 }, engineWindow?.takeIf { it > 0 }).minOrNull()
+
+    /** The smallest positive window of the loaded engines ([window] to loaded); null when none is loaded. */
+    fun loadedLocalWindow(windows: List<Pair<Int?, Boolean>>): Int? =
+        windows.filter { it.second }.mapNotNull { (window, _) -> window?.takeIf { it > 0 } }.minOrNull()
 
     /** [text] cut to [maxChars] characters (never splitting a surrogate pair), ending in an ellipsis when cut. */
     fun capChars(text: String, maxChars: Int): String {
@@ -179,14 +195,20 @@ object ContextBudget {
          * pinned and counted inside the remaining budget; the bounds on them are set by their callers.
          */
         toolTokens: Int = 0,
+        /**
+         * #483: measured tokens for engine-added system text not in [history] (identity line, tool rule).
+         * Subtracted from the input budget before the fit, like [toolTokens].
+         */
+        systemTokens: Int = 0,
     ): Fit {
         // With a real tokenizer every size below is a token count, not an estimate (#301).
         fun est(text: String): Int = tokenCounter(text) ?: estimate(text)
         fun estMsg(m: ChatMsg): Int = estimate(m, perMessageOverhead, tokenCounter)
         val fixedToolTokens = toolTokens.coerceAtLeast(0)
-        val budget = (window.inputBudget - fixedToolTokens).coerceAtLeast(0)
+        val fixedSystemTokens = systemTokens.coerceAtLeast(0)
+        val budget = (window.inputBudget - fixedToolTokens - fixedSystemTokens).coerceAtLeast(0)
         val total = estimate(history, perMessageOverhead, tokenCounter)
-        if (total <= budget) return Fit(history, 0, 0, 0, total, toolTokens = fixedToolTokens)
+        if (total <= budget) return Fit(history, 0, 0, 0, total, toolTokens = fixedToolTokens, systemTokens = fixedSystemTokens)
 
         val lastUser = history.indexOfLast { it.role == Role.USER }
         // Pinned: every SYSTEM message, the last USER message and anything after it.
@@ -339,7 +361,10 @@ object ContextBudget {
         val result = out.filterIndexed { i, _ -> keep[i] }
         val dropped = out.size - result.size
         val finalEst = estimate(result, perMessageOverhead, tokenCounter)
-        return Fit(result, dropped, trimmedTurns, trimmedChars, finalEst, overBudget = finalEst > budget, toolTokens = fixedToolTokens)
+        return Fit(
+            result, dropped, trimmedTurns, trimmedChars, finalEst,
+            overBudget = finalEst > budget, toolTokens = fixedToolTokens, systemTokens = fixedSystemTokens,
+        )
     }
 
     /** The longest tail of [text] whose estimate is at most [tokens]. */

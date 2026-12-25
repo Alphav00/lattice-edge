@@ -20,9 +20,16 @@ object LocalPrompt {
     /** The identity line on-device engines use when Settings has none stored (AppSettings.identityLine). */
     const val DEFAULT_IDENTITY = "You are Lattice Edge, Chi's concise personal assistant."
 
+    /** The plain (non-context, non-blank) SYSTEM messages in [history]. */
+    private fun plainSystem(history: List<ChatMsg>): List<ChatMsg> =
+        history.filter { it.role == Role.SYSTEM && !it.isContextBlock && it.content.isNotBlank() }
+
+    /** The identity line [system] adds when [history] has no plain SYSTEM message; else "". */
+    fun defaultSystem(history: List<ChatMsg>, default: String): String =
+        if (plainSystem(history).isEmpty()) default.trim() else ""
+
     fun system(history: List<ChatMsg>, default: String): String {
-        val base = history.filter { it.role == Role.SYSTEM && !it.isContextBlock && it.content.isNotBlank() }
-            .joinToString("\n\n") { it.content }.ifBlank { default.trim() }
+        val base = plainSystem(history).joinToString("\n\n") { it.content }.ifBlank { default.trim() }
         val memory = history.filter { it.role == Role.SYSTEM && it.isContextBlock && it.content.isNotBlank() }
             .joinToString("\n\n") { it.content }
         return when {

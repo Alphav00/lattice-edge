@@ -64,6 +64,13 @@ interface ChatEngine {
     /** Input + output tokens the engine's context window holds; null = the Router fits nothing (#143). */
     val contextTokens: Int? get() = null
 
+    /**
+     * System text this engine adds after the Router's fit: the identity line when [history] has no
+     * non-blank plain SYSTEM message, and any tool rule when [tools] is not empty. The fit counts
+     * this text as fixed overhead. Empty by default.
+     */
+    fun systemOverhead(history: List<ChatMsg>, tools: List<ToolSpec>): String = ""
+
     /** Exact token count from the engine's real tokenizer, or null to fall back to [ContextBudget.estimate]. */
     fun countTokens(text: String): Int? = null
 
