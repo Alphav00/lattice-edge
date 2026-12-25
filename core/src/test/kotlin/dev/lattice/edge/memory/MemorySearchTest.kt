@@ -75,12 +75,12 @@ class MemorySearchTest {
         val picked = listOf(pinned, newest, middle, oldest)
         val isPinned = { r: MemoryRecord -> "pinned" in r.tags }
         val scores = mapOf(pinned.recordId to 0.1f, newest.recordId to 0.2f, middle.recordId to 0.5f, oldest.recordId to 0.9f)
-        assertEquals(listOf(pinned, oldest, middle, newest), MemorySearch.rerank(picked, scores, isPinned))
+        // #483: MIN_SCORE is a hard floor; below-threshold and unscored records are not backfilled.
+        assertEquals(listOf(pinned, oldest, middle), MemorySearch.rerank(picked, scores, isPinned))
         assertSame(picked, MemorySearch.rerank(picked, null, isPinned))
         assertSame(picked, MemorySearch.rerank(picked, emptyMap(), isPinned))
-        assertSame(picked, MemorySearch.rerank(picked, mapOf(newest.recordId to 0.29f), isPinned))
-        // A record with no vector yet keeps its place behind the matches.
-        assertEquals(listOf(pinned, oldest, newest, middle), MemorySearch.rerank(picked, mapOf(oldest.recordId to 0.4f), isPinned))
+        assertEquals(listOf(pinned), MemorySearch.rerank(picked, mapOf(newest.recordId to 0.29f), isPinned))
+        assertEquals(listOf(pinned, oldest), MemorySearch.rerank(picked, mapOf(oldest.recordId to 0.4f), isPinned))
     }
 
     @Test fun the_block_shows_the_matching_record_when_the_cap_would_drop_it() {

@@ -12,7 +12,7 @@ class LocalRouterTest {
 
     @Test fun swarm_prefix_skips_the_model() = runTest {
         var called = false
-        val d = LocalRouter { called = true; "{}" }.route(env("/swarm fix the login bug"))
+        val d = LocalRouter { _, _ -> called = true; "{}" }.route(env("/swarm fix the login bug"))
         assertFalse(called)
         assertTrue(d.escalateToSwarm)
         assertEquals("fix the login bug", d.swarmTask)

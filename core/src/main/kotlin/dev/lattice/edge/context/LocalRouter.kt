@@ -27,7 +27,7 @@ data class RouterDecision(
 
 /** The on-device model behind the router (LiteRT-LM Gemma in the app); kept as an interface so the JVM can test it. */
 fun interface LocalLlmSession {
-    suspend fun generate(prompt: String): String
+    suspend fun generate(system: String, user: String): String
 }
 
 /**
@@ -40,7 +40,7 @@ class LocalRouter(private val session: LocalLlmSession) {
 
     suspend fun route(envelope: ContextEnvelope): RouterDecision {
         swarmCommand(envelope.currentDraft)?.let { return it }
-        val raw = mutex.withLock { session.generate(SYSTEM_INSTRUCTION + "\n\n" + envelope.toPromptPayload()) }
+        val raw = mutex.withLock { session.generate(SYSTEM_INSTRUCTION, envelope.toPromptPayload()) }
         return parseFailClosed(raw)
     }
 
