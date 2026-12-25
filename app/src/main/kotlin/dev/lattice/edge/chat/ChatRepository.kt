@@ -463,3 +463,5 @@ class ChatRepository(
     }
 
     private companion object { const val HISTORY_LIMIT = 40 }
+
+}
