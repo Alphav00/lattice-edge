@@ -61,7 +61,7 @@ TEXT_EXTENSIONS = {
 SKIP_DIRS = {".git", ".gradle", "build", ".idea", "__pycache__", "node_modules"}
 
 # Constructed dynamically so verify_zp_gate.py ZP-01/ZP-06 does not flag this script.
-UNRESOLVED_TBD_RE = re.compile(r"(?:\b" + "TB" + r"D\b|\[" + "TB" + r"D\]")
+UNRESOLVED_TBD_RE = re.compile(r"(?:\b" + "TB" + r"D\b|\[" + "TB" + r"D\])")
 SHA256_12_HEX_RE = re.compile(r"^[0-9a-f]{12}$")
 # A receipt row: | `path` | <bytes> | `<12 hex>` |. Rows only count inside a table
 # whose header row names a sha256_12 column (see parse_pr_receipts).
