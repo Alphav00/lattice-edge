@@ -7,7 +7,7 @@ import dev.lattice.edge.ime.ImeController
  * while the keyboard exists and takes it away when it goes. No field text and no secret is held
  * here, only the controller that already owns them.
  *
- * Call [stopRun] and [closeCloud] on the main thread: they change Compose state.
+ * Call [stopRun] on the main thread: it changes Compose state.
  */
 object DefenseBridge {
     @Volatile private var controller: ImeController? = null
@@ -23,7 +23,4 @@ object DefenseBridge {
     fun stopRun() {
         controller?.stopRunByDefense()
     }
-
-    /** Nothing leaves the phone any more, so there is no cloud to close. True when the keyboard is open. */
-    fun closeCloud(): Boolean = controller != null
 }

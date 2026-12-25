@@ -25,7 +25,7 @@ Include:
 
 ## Security Invariants
 
-- **Fail-closed IME sensitivity gate:** Password, OTP, and never-AI fields must never be read, buffered, or transmitted to local or cloud models.
-- **Ephemeral keyboard cloud requests:** Keyboard mode requests to Open WebUI must remain ephemeral with server-side chat persistence and tools disabled.
+- **Fail-closed IME sensitivity gate:** Password, OTP, and never-AI fields must never be read, buffered, or transmitted to any model.
+- **On-device keyboard:** Keyboard AI requests stay on the phone. No keyboard text is sent to a remote server.
 - **Cryptographic macro bundle verification:** Macro bundles are verified against pinned Ed25519 public keys (`k1`, `k2`); private signing keys are never stored in this repository.
 - **No plaintext secrets or tenant IDs:** API tokens, keystores, and OIDC federation identifiers must be stored in GitHub Actions secrets/variables or encrypted local keystores, never in tracked source files.

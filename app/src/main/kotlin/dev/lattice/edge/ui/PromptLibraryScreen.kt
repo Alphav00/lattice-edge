@@ -148,8 +148,6 @@ fun PromptLibraryScreen(
                                     title = p.title,
                                     body = p.body,
                                     tags = p.tags.joinToString(","),
-                                    // Imported files stay default-deny (ImportValidator); the Edit dialog can open them.
-                                    allowCloud = p.allowCloud,
                                     pinned = p.pinned,
                                     createdAt = now,
                                     updatedAt = now,
@@ -330,7 +328,7 @@ fun PromptLibraryScreen(
         SavePromptDialog(
             initialBody = "",
             onDismiss = { showNewPrompt = false },
-            onSave = { title, body, tags, allowCloud ->
+            onSave = { title, body, tags ->
                 val now = System.currentTimeMillis()
                 scope.launch {
                     dao.upsertPrompt(
@@ -339,7 +337,6 @@ fun PromptLibraryScreen(
                             title = title,
                             body = body,
                             tags = tags,
-                            allowCloud = allowCloud,
                             createdAt = now,
                             updatedAt = now,
                             sourceHash = sha256(body),
@@ -356,12 +353,11 @@ fun PromptLibraryScreen(
             initialBody = p.body,
             initialTitle = p.title,
             initialTags = p.tags,
-            initialAllowCloud = p.allowCloud,
             dialogTitle = "Edit prompt",
             onDismiss = { editingPrompt = null },
-            onSave = { title, body, tags, allowCloud ->
+            onSave = { title, body, tags ->
                 scope.launch {
-                    dao.upsertPrompt(p.edited(title, body, tags, System.currentTimeMillis(), allowCloud))
+                    dao.upsertPrompt(p.edited(title, body, tags, System.currentTimeMillis()))
                     editingPrompt = null
                 }
             },
@@ -454,11 +450,9 @@ private fun MacroDialog(
 fun SavePromptDialog(
     initialBody: String,
     onDismiss: () -> Unit,
-    onSave: (title: String, body: String, tags: String, allowCloud: Boolean) -> Unit,
+    onSave: (title: String, body: String, tags: String) -> Unit,
     initialTitle: String? = null,
     initialTags: String = "",
-    /** Retired flag: kept so saved prompts and backups round-trip; nothing reads it, every prompt runs on the phone. */
-    initialAllowCloud: Boolean = true,
     dialogTitle: String = "Save to Prompt Library",
 ) {
     var title by remember(initialBody, initialTitle) {
@@ -495,7 +489,7 @@ fun SavePromptDialog(
         confirmButton = {
             TextButton(
                 enabled = title.isNotBlank() && body.isNotBlank(),
-                onClick = { onSave(title.trim(), body.trim(), tags.trim(), initialAllowCloud) },
+                onClick = { onSave(title.trim(), body.trim(), tags.trim()) },
             ) { Text("Save") }
         },
         dismissButton = {

@@ -12,12 +12,10 @@ flowchart LR
   R{"Router"}
   NANO["NanoEngine<br/>ML Kit / AICore"]
   GEMMA["GemmaEngine<br/>LiteRT-LM"]
-  OWUI["OwuiEngine<br/>OkHttp + SSE"]
+  GGUF["GgufEngine<br/>llama.cpp"]
   TOOLS["AndroidToolRunner"]
-  CONF["ConfirmationBroker<br/>(in-app dialog)"]
+  CONF["ConfirmationBroker<br/>(app dialog or notification)"]
   SEC[("SecretStore<br/>DataStore + Tink + Keystore")]
-  CF["Cloudflare Access<br/>+ Tunnel"]
-  SRV["Open WebUI<br/>(home server)"]
 
   UI -- "send(text)" --> CHAT
   NOTIF -- "RemoteInput text" --> SVC
@@ -26,23 +24,23 @@ flowchart LR
   CHAT -- "store / read history" --> DB
   CHAT -- "RouteRequest" --> R
   R -- "short plain chat" --> NANO
-  R -- "tools needed / Nano missing" --> GEMMA
-  R -- "long context / cloud model / Remote" --> OWUI
+  R -- "tools needed / Nano missing / larger chat" --> GEMMA
+  R -- "GGUF model picked" --> GGUF
   GEMMA -- "@Tool call" --> TOOLS
-  OWUI -- "tool_calls" --> TOOLS
+  GGUF -- "@Tool call" --> TOOLS
   TOOLS -- "side effect? ask" --> CONF
-  CONF -- "Allow / Deny" --> UI
+  CONF -- "Allow / Deny in app" --> UI
+  CONF -- "Allow / Deny notification" --> SVC
   TOOLS -- "remember / recall" --> DB
-  OWUI -- "reads CF id, secret, OWUI key" --> SEC
-  OWUI -- "HTTPS + CF-Access-* + Bearer" --> CF
-  CF -- "tunnel" --> SRV
+  UI -- "secrets" --> SEC
+  SVC -- "secrets" --> SEC
 ```
 
-**Legend:** rectangles are Kotlin components, cylinders are on-device storage, the diamond is the routing decision. Arrow labels name what flows across. Everything left of `Cloudflare Access` runs on the phone.
+**Legend:** rectangles are Kotlin components, cylinders are on-device storage, the diamond is the routing decision. Everything runs on the phone.
 
-**ELI5:** your message goes to a traffic cop (the Router). The cop sends it to the small phone brain, the bigger phone brain, or the home computer, and if one of them gets stuck, the next one finishes the answer.
+**ELI5:** your message goes to a traffic cop (the Router). The cop sends it to a small phone brain or a bigger phone brain on the phone, and if one gets stuck, the next one finishes the answer.
 
-Code map: `core/` holds the pure-Kotlin parts (models, `ChatEngine`, `Router`, `OwuiEngine`, tool schemas) and its tests. `app/` holds the Android parts (Nano and Gemma engines, tools, Room, secrets, service, UI).
+Code map: `core/` holds the pure-Kotlin parts (models, `ChatEngine`, `Router`, tool schemas) and its tests. `app/` holds the Android parts (Nano, Gemma and GGUF engines, tools, Room, secrets, service, UI).
 
 ## Digital assistant entry point
 
@@ -69,44 +67,34 @@ so this measures the activity fallback. The focus check proves the activity, not
 
 ## Routing table
 
-Steps are checked from top to bottom. "Local chain" means the on-device engines that are ready, in the order listed.
+Steps are checked from top to bottom. "Local chain" means the on-device engines that are ready, in the order listed. No cloud engine exists.
 
 | # | Condition | Order tried | Reason shown |
 |---|---|---|---|
 | 1 | Private on | local chain only | `private: on-device only` |
 | 2 | Mode Local, or a local model picked | local chain only | `user override: Local` |
-| 3 | Mode Remote, online, OWUI healthy | OWUI > local chain | `user override: Remote` |
-| 3b | Mode Remote, but offline or health fails | local chain | `Remote picked but ...` |
-| 4 | Auto, offline | local chain | `offline` |
-| 5 | Auto, cloud model picked or ~tokens > 3000 | OWUI > local chain (if healthy), else local | `cloud model picked` / `long context` |
-| 6 | Auto, otherwise | local chain > OWUI | `short plain chat` / `tools needed: Gemma` |
-| 7 | Nothing local ready, online, OWUI healthy, not private; never in Mode Local or with a local model picked | OWUI | `no on-device engine ready` |
+| 3 | Tools needed (keyword heuristic and tools enabled) | Gemma > Nano | `tools needed: Gemma` |
+| 4 | Plain chat at or under ~1200 tokens | Nano > Gemma | `short plain chat` |
+| 5 | Larger plain chat | Gemma > Nano | `long context` |
+| 6 | No local engine ready | none | `no on-device engine ready` |
 
-Local chain order:
-
-- Tools needed (keyword heuristic and tools enabled): Gemma > Nano.
-- Plain chat at or under ~1200 tokens: Nano > Gemma.
-- Larger plain chat: Gemma > Nano.
-
-Nano never gets tools. OWUI gets the tool schemas whenever tools are enabled. The OWUI health check is `GET /api/models`, cached for 30 s.
-
-Private beats the Remote override on purpose. With Private on, nothing leaves the phone.
+Nano never gets tools. When Private is on, web tools are not offered.
 
 ## Threat model
 
 | Asset or threat | Control |
 |---|---|
-| CF service token and OWUI key at rest | Tink AES256-GCM, with the record name as associated data. The keyset is wrapped by an Android Keystore key (`android-keystore://lattice_edge_master_key`). Values are stored in a separate DataStore. Backup and device transfer are excluded (`allowBackup=false`, `data_extraction_rules.xml`). |
-| Secrets in logs or UI | The app never logs secrets. `OwuiConfig.toString()` is redacted. Secret fields are never pre-filled and show only "saved". |
+| Secrets (MCP tokens and other stored keys) at rest | Tink AES256-GCM, with the record name as associated data. The keyset is wrapped by an Android Keystore key (`android-keystore://lattice_edge_master_key`). Values are stored in a separate DataStore. Backup and device transfer are excluded (`allowBackup=false`, `data_extraction_rules.xml`). |
+| Secrets in logs or UI | The app never logs secrets. Secret fields are never pre-filled and show only "saved". |
 | Secrets in the repo | No real values anywhere. Tests use dummy strings. `.gitignore` blocks keystores and `.env` files. |
-| OWUI exposure | OWUI is reachable only through Cloudflare Access. Every request carries `CF-Access-Client-Id` and `CF-Access-Client-Secret` plus `Authorization: Bearer`. Only `https://` base URLs are accepted. Redirects are not followed, so an Access login redirect is treated as a rejection, never followed to a login page. |
-| A model triggering real-world actions | Side-effect tools (`set_timer`, `open_url`, `remember`) need an in-app Allow. They are refused with an explanation when no screen is visible or after a 60 s timeout. `open_url` accepts only http(s). The timer is limited to 1 to 86400 s. |
-| Private conversations | The Private toggle forces on-device engines, whatever the override. |
-| Lost phone | The keyset is bound to the Keystore, and app data is in app-specific storage. Revoke the service token in Zero Trust and the OWUI key in OWUI. |
+| Screen text and sensitive fields | Never-AI list, deny list and sensitive-field refusal; password and sensitive nodes are dropped; card, ID and one-time codes are masked. These rules are always on; there is no lab build or debug switch. Screen text goes only to the on-device model. |
+| A model triggering real-world actions | Side-effect tools (`set_timer`, `open_url`, `remember`, MCP writes) need an Allow in the app dialog, or in a notification when the app screen is not visible. Without either surface, or after a 60 s timeout, the tool is refused. `open_url` accepts only http(s). The timer is limited to 1 to 86400 s. |
+| Private conversations | The Private toggle keeps every run on-device and removes web tools. |
+| Lost phone | The keyset is bound to the Keystore, and app data is in app-specific storage. No cloud server or cloud key exists to revoke. |
 
 ## Unverified
 
-- `:app` has not been compiled. The sandbox had no Android SDK, so CI is the first compile.
+- `:app` has not been compiled in this review environment (no Android SDK). Changes need CI or a local build.
 - LiteRT-LM named constructor parameters (`systemInstruction`, `initialMessages`, `tools`, `modelPath`, `backend`, `cacheDir`, `nativeLibraryDir`) were inferred from `javap` getters. The parameter names themselves are not in bytecode.
 - Whether streamed chunks are deltas or cumulative text: Gemma is assumed to send deltas (the docs print each chunk). Nano handles both.
 - Whether `Backend.NPU` works on the Pixel 10 Tensor G5 is unverified. LiteRT-LM 0.20.0 also has a `Backend.GOOGLE_TENSOR` class, which this app does not use yet.

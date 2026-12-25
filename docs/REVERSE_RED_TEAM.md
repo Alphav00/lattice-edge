@@ -26,9 +26,9 @@ back is a local denial. It changes only what this app will do next.
 | Threat | Attack | Control | Strike back |
 | --- | --- | --- | --- |
 | `SENSITIVE_FIELD_READ` | A host app asks for text from a password, OTP or never-AI field. | Gate 0 (`SensitivityGate`) refuses before any read. | Stop the run. Drop the last run so Cycle cannot retry. |
-| `CLOUD_LEAK` | A run tries to reach the cloud while Private mode or a cloud rule forbids it. | `ImeRouterPolicy` denies by default. | Stop the run. Close the cloud. Block the host. Drop the last run. |
+| `CLOUD_LEAK` | A run tries to reach the network while Private mode forbids it. | `ImeRouterPolicy` keeps every keyboard run on-device; `PrivacyFilter.TOOLS_BLOCKED` refuses web tools. | Stop the run. Block the host. Drop the last run. |
 | `TOOL_ABUSE` | A model or a document tries to run a side-effect tool without a user Allow. | `ConfirmationBroker`: no screen, no Allow, 60 s timeout. | Stop the run. Block the host. Drop the last run. |
-| `SECRET_EXFIL` | A run tries to send a stored secret to a network address. | Private mode, Cloudflare Access, redacted config, no secret logs. | Stop the run. Close the cloud. Block the host. Drop the last run. |
+| `SECRET_EXFIL` | A run tries to send a stored secret to a network address. | Private mode, off-device tool gate, redacted config, no secret logs. | Stop the run. Block the host. Drop the last run. |
 | `MACRO_TAMPER` | A macro bundle arrives changed, unsigned, or signed by an unknown key. | `MacroBundleValidator` with pinned Ed25519 keys. | Quarantine the bundle id. |
 | `MEMORY_POISON` | A memory bundle carries a record edited after it was verified. | State hash, G1 and G2 checks, `VERIFIED` status only. | Quarantine the record id. |
 | `POLICY_TAMPER` | An import tries to carry cloud rules, the never-AI list or the allow-everywhere flag. | `ImportValidator` rejects the whole file. | Quarantine the file hash. |
@@ -47,18 +47,17 @@ back is a local denial. It changes only what this app will do next.
 - `app/src/main/kotlin/dev/lattice/edge/ui/StatusScreen.kt` — the last-strike row (label and time only).
 - `app/src/main/kotlin/dev/lattice/edge/ime/ImeController.kt` — `stopRunByDefense()`.
 - `core/src/test/kotlin/dev/lattice/edge/defense/ReverseRedTeamTest.kt` — the attacks, executable.
-- `scripts/appfunctions-check.sh` and [APPFUNCTIONS_CHECKLIST.md](APPFUNCTIONS_CHECKLIST.md) — the device check for the three agent calls and the Disabled error.
+- `scripts/appfunctions-check.sh` and [APPFUNCTIONS_CHECKLIST.md](APPFUNCTIONS_CHECKLIST.md) — the device check for the two agent calls and the Disabled error.
 
 Why the agent surface is shaped this way: [GOOGLE_DESIGN_ANALYSIS.md](GOOGLE_DESIGN_ANALYSIS.md).
 
 ## System agents (AppFunctions)
 
-A system agent on Android 16 or later can call three strike-back functions:
+A system agent on Android 16 or later can call two strike-back functions:
 
 | Call | Answer | Plan |
 | --- | --- | --- |
 | `blockAppFromAi(hostPackage)` | Adds the app to the never-AI list. | `BlockHost` |
-| `closeCloudAccess()` | Turns off "Allow cloud everywhere" and stops an open cloud run. | `CloseCloud` |
 | `stopCurrentRun()` | Stops the run the keyboard shows now. | `StopRun` |
 
 Every call goes through `DefenseCenter`, so the plan and its rules are the same as everywhere
@@ -69,7 +68,7 @@ XML. The manifest binds it with `android.permission.BIND_APP_FUNCTION_SERVICE`.
 every blocked package and removes one at any time. The keyboard watches the same table, so an
 unblock applies to the next field without a restart.
 
-**Opt-in.** All three calls are off by default. The user turns them on in Settings > Consent >
+**Opt-in.** Both calls are off by default. The user turns them on in Settings > Consent >
 "Strike-back functions for system agents". Until then every call throws `AppFunctionDisabledException`
 and changes nothing. The opt-in is a normal setting, so turning it off takes effect on the next call.
 

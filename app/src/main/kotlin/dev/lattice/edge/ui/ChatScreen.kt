@@ -431,7 +431,7 @@ fun ChatScreen(
         prefillInput = prefillInput,
         onConsumedPrefill = onConsumedPrefill,
         localModelError = localModelError,
-        onSaveToLibrary = { title, body, tags, allowCloud ->
+        onSaveToLibrary = { title, body, tags ->
             val now = System.currentTimeMillis()
             scope.launch(Dispatchers.IO) {
                 graph.imeDb.dao().upsertPrompt(
@@ -440,7 +440,6 @@ fun ChatScreen(
                         title = title,
                         body = body,
                         tags = tags,
-                        allowCloud = allowCloud,
                         createdAt = now,
                         updatedAt = now,
                         sourceHash = sha256(body),
@@ -567,7 +566,7 @@ fun ChatContent(
     onAnswerConfirmation: (Long, Boolean) -> Unit = { _, _ -> },
     prefillInput: String? = null,
     onConsumedPrefill: () -> Unit = {},
-    onSaveToLibrary: (title: String, body: String, tags: String, allowCloud: Boolean) -> Unit = { _, _, _, _ -> },
+    onSaveToLibrary: (title: String, body: String, tags: String) -> Unit = { _, _, _ -> },
     localModelError: String? = null,
     gen: ChatGenUi? = null,
     /** Read-aloud state (#112): the reply being read shows Stop instead of Speak. */
@@ -930,8 +929,8 @@ fun ChatContent(
         SavePromptDialog(
             initialBody = body,
             onDismiss = { savePromptDraft = null },
-            onSave = { title, savedBody, tags, allowCloud ->
-                onSaveToLibrary(title, savedBody, tags, allowCloud)
+            onSave = { title, savedBody, tags ->
+                onSaveToLibrary(title, savedBody, tags)
                 savePromptDraft = null
             },
         )

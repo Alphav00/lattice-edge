@@ -93,15 +93,10 @@ class ImeDaoTest {
     }
 
     @Test
-    fun prompts_cloud_toggle_and_delete(): Unit = runBlocking {
-        val p = prompt("p-cloud", title = "Cloud Prompt", pinnedOrder = 0, allowCloud = true)
-        dao.upsertPrompt(p)
-
-        dao.setPromptAllowCloud("p-cloud", allowCloud = false, at = 2000)
-        assertEquals(false, dao.promptById("p-cloud")?.allowCloud)
-
-        dao.deletePrompt("p-cloud")
-        assertNull(dao.promptById("p-cloud"))
+    fun prompt_delete(): Unit = runBlocking {
+        dao.upsertPrompt(prompt("p-delete", title = "Delete Prompt", pinnedOrder = 0))
+        dao.deletePrompt("p-delete")
+        assertNull(dao.promptById("p-delete"))
     }
 
     @Test
@@ -178,7 +173,6 @@ class ImeDaoTest {
         body: String = "Body for $title",
         pinned: Boolean = false,
         pinnedOrder: Int,
-        allowCloud: Boolean = true,
         lastUsedAt: Long = 0L,
     ) = SavedPromptEntity(
         id = id,
@@ -187,7 +181,6 @@ class ImeDaoTest {
         tags = "test",
         pinned = pinned,
         pinnedOrder = pinnedOrder,
-        allowCloud = allowCloud,
         lastUsedAt = lastUsedAt,
         createdAt = 1L,
         updatedAt = 1L,

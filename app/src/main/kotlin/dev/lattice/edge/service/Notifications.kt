@@ -22,7 +22,10 @@ object Notifications {
     const val ID_TAP_TO_START = 3
     const val CH_DREAM = "dream"
     const val ID_DREAM = 4
+    const val ID_CONFIRM = 5
     const val KEY_REPLY = "reply_text"
+    const val EXTRA_CONFIRM_ID = "confirmation_request_id"
+    const val EXTRA_CONFIRM_ALLOW = "confirmation_allow"
 
     fun ensureChannels(ctx: Context) {
         val nm = ctx.getSystemService(NotificationManager::class.java)
@@ -86,6 +89,46 @@ object Notifications {
             .addAction(R.drawable.ic_stat_edge, "Stop", stopPi)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .build()
+    }
+
+    /** Allow/Deny prompt for a side-effect tool while the app screen is not visible. */
+    fun confirmation(ctx: Context, requestId: Long, tool: String, summary: String): Notification {
+        val code = requestId.toInt()
+        val allowPi = PendingIntent.getService(
+            ctx, code,
+            Intent(ctx, AssistantService::class.java)
+                .setAction(AssistantService.ACTION_CONFIRM)
+                .putExtra(EXTRA_CONFIRM_ID, requestId)
+                .putExtra(EXTRA_CONFIRM_ALLOW, true),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val denyPi = PendingIntent.getService(
+            ctx, code + 1_000_000,
+            Intent(ctx, AssistantService::class.java)
+                .setAction(AssistantService.ACTION_CONFIRM)
+                .putExtra(EXTRA_CONFIRM_ID, requestId)
+                .putExtra(EXTRA_CONFIRM_ALLOW, false),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        return NotificationCompat.Builder(ctx, CH_ALERTS)
+            .setSmallIcon(R.drawable.ic_stat_edge)
+            .setContentTitle("Allow $tool?")
+            .setContentText(summary)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(summary))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .setContentIntent(openApp(ctx))
+            .addAction(R.drawable.ic_stat_edge, "Allow", allowPi)
+            .addAction(R.drawable.ic_stat_edge, "Deny", denyPi)
+            .build()
+    }
+
+    fun showConfirmation(ctx: Context, requestId: Long, tool: String, summary: String) {
+        runCatching { NotificationManagerCompat.from(ctx).notify(ID_CONFIRM, confirmation(ctx, requestId, tool, summary)) }
+    }
+
+    fun cancelConfirmation(ctx: Context) {
+        runCatching { NotificationManagerCompat.from(ctx).cancel(ID_CONFIRM) }
     }
 
     fun download(ctx: Context, text: String, progress: Int?): Notification =

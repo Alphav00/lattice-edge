@@ -98,6 +98,27 @@ class ConfirmationBrokerTest {
         assertEquals(ConfirmationStatus.PENDING_QUEUED, afterInvalidate.status)
     }
 
+    @Test fun notification_surface_can_queue_without_ui_and_late_allow_runs_the_next_call() = runTest {
+        val broker = ConfirmationBroker(approvalTtlMs = 60_000L, clock = { 1_000L })
+        broker.setExternalConfirmationAvailable(true)
+        val first = broker.confirmWithOutcome("open_url", "Open https://example.com", "s-1", rpcWaitMs = 5L)
+        assertFalse(first.allowed)
+        assertEquals(ConfirmationStatus.PENDING_QUEUED, first.status)
+        assertNotNull(broker.pending.value)
+
+        broker.answer(first.requestId!!, true)
+        val used = broker.confirmWithOutcome("open_url", "Open https://example.com", "s-1", rpcWaitMs = 5L)
+        assertTrue(used.allowed)
+        assertEquals(ConfirmationStatus.CACHED_GRANT, used.status)
+    }
+
+    @Test fun without_ui_or_notification_surface_a_tool_is_still_refused() = runTest {
+        val broker = ConfirmationBroker()
+        val out = broker.confirmWithOutcome("open_url", "Open https://example.com", "s-1", rpcWaitMs = 5L)
+        assertFalse(out.allowed)
+        assertEquals(ConfirmationStatus.NO_UI, out.status)
+    }
+
     @Test fun a_queued_approval_runs_one_call_and_the_next_identical_call_asks_again() = runTest {
         val broker = ConfirmationBroker(approvalTtlMs = 60_000L, clock = { 1_000L })
         broker.uiVisible(true)

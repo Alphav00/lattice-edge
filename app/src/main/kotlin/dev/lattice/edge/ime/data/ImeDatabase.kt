@@ -88,17 +88,10 @@ interface ImeDao {
         reordered.forEachIndexed { index, pid -> setPromptPinnedOrder(pid, index, at) }
     }
 
-    @Query("UPDATE saved_prompts SET allowCloud = :allowCloud, updatedAt = :at WHERE id = :id")
-    suspend fun setPromptAllowCloud(id: String, allowCloud: Boolean, at: Long)
-
     @Query("SELECT * FROM macro_presets ORDER BY name, id") fun macroPresets(): Flow<List<MacroPresetEntity>>
     @Query("SELECT * FROM macro_presets WHERE id = :id") suspend fun macroPresetById(id: String): MacroPresetEntity?
     @Upsert suspend fun upsertMacroPreset(preset: MacroPresetEntity)
     @Query("DELETE FROM macro_presets WHERE id = :id") suspend fun deleteMacroPreset(id: String)
-
-    @Query("SELECT * FROM cloud_rules") suspend fun cloudRules(): List<CloudRuleEntity>
-    @Query("SELECT * FROM cloud_rules") fun cloudRulesFlow(): Flow<List<CloudRuleEntity>>
-    @Upsert suspend fun upsertRule(r: CloudRuleEntity)
 
     @Query("SELECT hostPackage FROM never_ai_packages") suspend fun neverAi(): List<String>
     /** The same list as a flow, so a block from Settings or an agent reaches an open keyboard. */
@@ -166,29 +159,7 @@ abstract class ImeDatabase : RoomDatabase() {
         fun get(ctx: Context): ImeDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(ctx.applicationContext, ImeDatabase::class.java, "lattice_ime.db")
                 .addMigrations(*IME_MIGRATIONS)
-                .addCallback(SavedPromptCloudUpgrade(ctx.applicationContext))
                 .build().also { instance = it }
         }
-    }
-}
-
-/**
- * One-time data fix, no schema change: every prompt saved before this build was stored with allowCloud = false
- * (each save path hardcoded it and no switch could turn it on), so Library prompts never reached a server. Retired with Open WebUI (N1): the flag is no longer read.
- * On the first open after the upgrade every saved prompt is set to allow the cloud once; nothing uses it. The flag lives in its own prefs file so a reinstall reruns it
- * only on an empty table.
- */
-internal class SavedPromptCloudUpgrade(private val ctx: Context) : RoomDatabase.Callback() {
-    override fun onOpen(db: SupportSQLiteDatabase) {
-        val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        if (prefs.getBoolean(DONE, false)) return
-        db.execSQL("UPDATE saved_prompts SET allowCloud = 1")
-        // commit(), not apply(): a lost write would rerun the flip and undo a later "Keep on phone" choice.
-        prefs.edit().putBoolean(DONE, true).commit()
-    }
-
-    companion object {
-        const val PREFS = "lattice_ime_db_upgrades"
-        const val DONE = "saved_prompts_allow_cloud_v1"
     }
 }

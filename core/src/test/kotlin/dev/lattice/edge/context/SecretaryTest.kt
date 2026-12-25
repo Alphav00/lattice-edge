@@ -41,14 +41,8 @@ class SecretaryTest {
         org.junit.Assert.assertFalse(CoreGatePolicy.allows("", "dev.lattice.edge"))
     }
 
-    @Test fun gate_follows_screen_rules_switch() {
-        val before = dev.lattice.edge.router.PrivacyFilter.SCREEN_RULES_OFF
-        try {
-            dev.lattice.edge.router.PrivacyFilter.setScreenRulesOffForLab(true)
-            org.junit.Assert.assertTrue(CoreGatePolicy.allows("com.whatsapp", "dev.lattice.edge"))
-            dev.lattice.edge.router.PrivacyFilter.setScreenRulesOffForLab(false)
-            org.junit.Assert.assertFalse(CoreGatePolicy.allows("com.whatsapp", "dev.lattice.edge"))
-        } finally { dev.lattice.edge.router.PrivacyFilter.setScreenRulesOffForLab(before) }
+    @Test fun gate_fails_closed_for_external_apps() {
+        org.junit.Assert.assertFalse(CoreGatePolicy.allows("com.whatsapp", "dev.lattice.edge"))
     }
 
     @Test fun self_by_key_then_name() {

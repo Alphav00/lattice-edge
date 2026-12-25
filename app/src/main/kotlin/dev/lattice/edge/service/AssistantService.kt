@@ -29,6 +29,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -58,6 +59,16 @@ class AssistantService : Service() {
     override fun onCreate() {
         super.onCreate()
         Notifications.ensureChannels(this)
+        // When the app screen is not visible (notification reply or Val overlay), confirmations post here.
+        graph.broker.setExternalConfirmationAvailable(true)
+        scope.launch {
+            combine(graph.broker.queuedRequests, graph.broker.uiShown) { requests, uiShown ->
+                requests.firstOrNull()?.takeIf { !uiShown }
+            }.distinctUntilChanged().collect { req ->
+                if (req == null) Notifications.cancelConfirmation(this@AssistantService)
+                else Notifications.showConfirmation(this@AssistantService, req.id, req.tool, req.summary)
+            }
+        }
         ServiceCompat.startForeground(
             this, Notifications.ID_ASSISTANT,
             Notifications.assistant(this, "Ready. Reply here to ask."),
@@ -153,6 +164,12 @@ class AssistantService : Service() {
                 val s = graph.settings.snapshot()
                 graph.settings.setAvatarOverlay(!s.avatarOverlay)
             }
+            ACTION_CONFIRM -> {
+                val id = intent.getLongExtra(Notifications.EXTRA_CONFIRM_ID, -1L)
+                val allow = intent.getBooleanExtra(Notifications.EXTRA_CONFIRM_ALLOW, false)
+                if (id > 0L) graph.broker.answer(id, allow)
+                Notifications.cancelConfirmation(this)
+            }
             ACTION_REPLY -> {
                 val text = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(Notifications.KEY_REPLY)?.toString()
                 if (!text.isNullOrBlank()) answer(text.trim())
@@ -171,6 +188,8 @@ class AssistantService : Service() {
     }
 
     override fun onDestroy() {
+        graph.broker.setExternalConfirmationAvailable(false)
+        Notifications.cancelConfirmation(this)
         graph.speech.stopAll()
         callWatcher?.stop(); callWatcher = null
         overlay?.hide()
@@ -190,6 +209,7 @@ class AssistantService : Service() {
         const val ACTION_STOP = "dev.lattice.edge.action.STOP"
         const val ACTION_REFRESH_OVERLAY = "dev.lattice.edge.action.REFRESH_OVERLAY"
         const val ACTION_TOGGLE_VAL = "dev.lattice.edge.action.TOGGLE_VAL"
+        const val ACTION_CONFIRM = "dev.lattice.edge.action.CONFIRM"
 
         private val _running = MutableStateFlow(false)
         val running: StateFlow<Boolean> = _running.asStateFlow()

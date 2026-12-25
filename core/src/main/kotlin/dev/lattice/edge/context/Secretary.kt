@@ -40,14 +40,11 @@ class ReplyCooldownGate(private val cooldownMs: Long = 15_000L, private val maxT
 enum class SecretaryDeliveryMode { OFF, REQUIRE_USER_TAP, AUTONOMOUS_DISCLOSED }
 
 /**
- * Gate before the Secretary drafts or sends. Testing round (SCREEN_RULES_OFF) allows every app; otherwise it fails closed.
- * Autonomous sends always carry the "[Auto-reply] " prefix ([SecretaryReplyFormatter]), whatever this says.
+ * Gate before the Secretary drafts or sends. It fails closed for every app: the screen-rules-off lab build is gone.
+ * Autonomous sends always carry the "[Auto-reply] " prefix ([SecretaryReplyFormatter]).
  */
 object CoreGatePolicy {
-    fun allows(packageName: String, ownPackage: String): Boolean {
-        if (packageName.isBlank() || packageName == ownPackage) return false
-        return dev.lattice.edge.router.PrivacyFilter.SCREEN_RULES_OFF
-    }
+    fun allows(packageName: String, ownPackage: String): Boolean = false
 }
 
 /** A MessagingStyle message is the user's own when it has no person, or its person matches the style's user by key, else by name. */
