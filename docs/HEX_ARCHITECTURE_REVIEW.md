@@ -4,6 +4,8 @@ This review compares Google's published engineering practice with the code in th
 states what changed. Every Lattice claim names the file or symbol it rests on. Every Google claim
 names the public page it rests on. The last section lists what this review could not verify.
 
+> **Historical review:** This review was written before Open WebUI and Chatterbox were removed. The Open WebUI adapter and remote path named below no longer exist.
+
 Method: read the module build files, the package tree, every `interface` in `:core`, the manual
 dependency graph in `AppGraph.kt`, and the test layout. Nothing here comes from memory of the
 codebase.
@@ -56,7 +58,7 @@ modularization guide expects feature modules to depend on data modules rather th
 composition root. Adapters live in `:app`: `MediaPipeDecisionEngine : DecisionEngine`,
 `AndroidToolRunner : ToolRunner`, `AndroidNetworkMonitor : NetworkMonitor`,
 `FieldPortImpl : RefinePort`, `AndroidTts : SpeechSynthesizer`, `GemmaEngine : ChatEngine`,
-`PersistentOwuiChatStore : OwuiChatStore`, `RoomDreamStore : DreamStore`. One more adapter lives in
+`RoomDreamStore : DreamStore`. One more adapter lives in
 `:core` itself: `DohTxtLookup : TxtLookup` in `horus/HorusDnsBeacon.kt`.
 
 **Finding.** One port has no adapter and no production caller: `UserConfirmationPrompt`

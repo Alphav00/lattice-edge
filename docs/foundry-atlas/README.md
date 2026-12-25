@@ -17,7 +17,7 @@ Status: **`PROPOSED`** (dictionary status **`UNRESOLVED_PENDING_CANONICAL_FOUNDR
   - 72 facet definitions (not invented; preserved as `UNRESOLVED`)
 - **Strict Separation:**
   - Kept strictly separate from `lattice-edge-prompts-foundry-v1.2.1.json`.
-  - Respects `core/src/main/kotlin/dev/lattice/edge/ime/ImportValidator.kt` (`package dev.lattice.edge.ime`, `object ImportValidator`, verified on `main` @ `0ab9678ba665713f97315eaa685c06fdb2545f99`): `MAX_BYTES = 262144`, strict UTF-8, forbidden keys `cloud_rules`, `never_ai_packages`, `allow_cloud_everywhere`, `allowCloudEverywhere`, `cloud_everywhere`.
+  - Respects `core/src/main/kotlin/dev/lattice/edge/ime/ImportValidator.kt` (`package dev.lattice.edge.ime`, `object ImportValidator`, verified on `main` @ `0ab9678ba665713f97315eaa685c06fdb2545f99`): `MAX_BYTES = 262144`, strict UTF-8, forbidden legacy cloud keys `cloud_rules`, `never_ai_packages`, `allow_cloud_everywhere`, `allowCloudEverywhere`, `cloud_everywhere`.
 - **Self-Test Hook Note:**
   - `app/src/debug/kotlin/dev/lattice/edge/selftest/DebugSelfTestBaseline.kt` is held untouched in this pass pending L1 (`#471`) sequencing per Daphne's ruling on `#462#issuecomment-8020149741`.
 

@@ -285,6 +285,14 @@
     "core.context": {
       "layer": "domain",
       "summary": "Pure Android-free context domain: envelope construction, local routing, reply strip, secretary logic and thread context store."
+    },
+    "core.power": {
+      "layer": "domain",
+      "summary": "Device thermal tiers and power policy."
+    },
+    "core.runner.contract": {
+      "layer": "domain",
+      "summary": "Board-shaped execution graph artifact contract and validator."
     }
   },
   "preferences": {
@@ -304,7 +312,7 @@
       "summary": "The user taps a macro or a refinement in the keyboard. Gate 0 runs, the scope is read, the prompt is built, the router picks an engine and the answer streams back as a candidate. Nothing is written to the field until the user applies the diff.",
       "entry": {
         "file": "app/src/main/kotlin/dev/lattice/edge/ime/LatticeImeService.kt",
-        "line": 284,
+        "line": 278,
         "symbol": "override fun onRefine("
       },
       "steps": [
@@ -323,7 +331,7 @@
       "summary": "The single place a field is written. The candidate is diffed against the range that was read, a single-use approval is minted, and the write is refused when the field moved on.",
       "entry": {
         "file": "app/src/main/kotlin/dev/lattice/edge/ime/ImeController.kt",
-        "line": 472,
+        "line": 512,
         "symbol": "fun apply("
       },
       "steps": [
@@ -391,7 +399,7 @@
       "summary": "The user answers Val from the notification. The reply is spoken and sent to the chat, which keeps the same routing and privacy rules as any other turn.",
       "entry": {
         "file": "app/src/main/kotlin/dev/lattice/edge/service/AssistantService.kt",
-        "line": 139,
+        "line": 150,
         "symbol": "override fun onStartCommand("
       },
       "steps": [
@@ -407,7 +415,7 @@
       "summary": "The assist gesture reaches HexCoreVoiceService. HexCoreAssistSession reads the focused app once, applies the screen rules, keeps the gesture's screenshot in memory, and opens HexCoreAssistActivity, which has Gemini Nano describe the picture on the phone and adds it to the screen text for an on-device answer, read aloud when \"Read replies aloud\" is on. MainActivity still accepts ACTION_ASSIST as the activity fallback and opens AppRoot at its default Hub.",
       "entry": {
         "file": "app/src/main/kotlin/dev/lattice/edge/assist/HexCoreAssist.kt",
-        "line": 117,
+        "line": 159,
         "symbol": "class HexCoreAssistSession("
       },
       "steps": [

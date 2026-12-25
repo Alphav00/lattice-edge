@@ -4,6 +4,8 @@
 **Scope:** GGUF as a model container, llama.cpp as its main runtime, Android and Pixel 10 constraints, and the existing Lattice Edge GGUF engine.  
 **Status:** Research note. Format and build facts are from official GGUF and llama.cpp sources. Pixel 10 behavior is marked separately.
 
+**Historical note:** Open WebUI and Chatterbox were later removed. Mentions of them below are history; Lattice Edge has no remote chat path.
+
 ## 1. Bottom line
 
 - **GGUF is a container, not a runtime.** It stores model metadata, tokenizer data, tensor descriptions, and quantized weights. llama.cpp and other GGML-based executors load it.
@@ -290,7 +292,7 @@ But the PC path is not free:
 - it must return model identity and confidence, not just text;
 - the phone must still work when the PC is offline.
 
-For Lattice Edge, the existing Open WebUI path already covers remote chat. A second PC path through `llama-server` is only worth it if a specific GGUF model or a local CUDA box is required. Do not add it just to have another runtime.
+Open WebUI was later removed, so Lattice Edge has no remote chat path. A PC path through `llama-server` is only worth it if a specific GGUF model or a local CUDA box is required. Do not add it just to have another runtime.
 
 ## 7. Security and licensing
 

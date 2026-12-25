@@ -1,6 +1,7 @@
 # lattice-edge — Cold Handover (megaPrompt.Schema.bloK)
 
 > **Update (2026-12-13):** This handover records the 2026-11-30 session and stays as history.
+> **Update:** Open WebUI and Chatterbox were later removed. All mentions below are historical.
 > The canonical DAG, ontology and assistant research now live on
 > `feature/ontology-dag-plan-board` at `origin/main` `72f28067`. The assistant route (voice
 > interaction session plus activity fallback) is documented in
@@ -38,7 +39,7 @@ Open WebUI and Chatterbox are removed. Notes below that mention them are histori
   - Tink/Keystore secrets; a `specialUse` foreground service; QS tile, boot receiver, WorkManager model download, Glance widget;
   - UI in `ui/` (Kit.kt components, Chat/Settings/Status);
   - keyboard in `ime/` (LatticeImeService, KeyWriter/FieldWriter, drawer with 6 views).
-- **Integration node:** Router decides local vs OWUI. Keyboard requests are forced `ephemeral` (never saved as OWUI chats) and `toolsEnabled=false`. The app path sends `tool_ids`/`chat_id`/`id`/`session_id` so OWUI runs a model's own tools.
+- **Integration node:** Router picks an on-device engine only. Keyboard requests use local mode with `private = true` and `toolsEnabled=false`. The Open WebUI integration was removed.
 
 </core_schema>
 

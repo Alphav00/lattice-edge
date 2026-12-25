@@ -7,8 +7,8 @@ Format: Keep a Changelog (Added / Changed / Fixed / Removed / Known issues / Not
 - Status > Event log "tools" line: which tools each reply was offered and why any were held back (Features tools-why). Steps T1-T4, at the top of the next script.
 ### Fixed
 - Screen and Decide pictures are freed only after Gemini Nano is done with them (Features bitmap lease; answers the 7 Gemini findings behind the phase 2 and Decide-why rejections). Regression check: sections G and O.
-### Removed (in progress, Bugs N1 + N2)
-- Open WebUI and Chatterbox. Web search gets its own sign-in setting.
+### Removed (done, Bugs N1 + N2)
+- Open WebUI and Chatterbox are removed. Web search gets its own sign-in setting.
 
 ## [ebb4f25] 2026-12-18
 See CHANGELOG-ebb4f25.md. Hex Pilot slice 2 (plan card, approval code, screen check, Dissent); HexCore bubble see-through with no dot; UI U21 phone fixes.

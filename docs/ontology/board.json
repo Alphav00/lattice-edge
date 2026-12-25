@@ -48,7 +48,7 @@
   "cards": [
     {
       "id": "K1",
-      "title": "The per-app cloud switch shows the real permission",
+      "title": "The per-app cloud switch shows the real permission (removed)",
       "column": "done",
       "workstream": "W1",
       "issues": [],
@@ -60,12 +60,12 @@
         "pkg:app:ime.views",
         "gate:cloud_default_deny"
       ],
-      "acceptance": "An explicit rule for this package and action decides on its own. On opens the cloud; off shuts it against the allow-everywhere flag and against a wildcard rule. The switch reads the same function the policy uses, so the display and the behaviour cannot drift. Shipped in #280.",
+      "acceptance": "Obsolete: the per-app cloud switch, allow-everywhere flag and cloud rules were removed.",
       "touches": "core/.../ime/ImeRouterPolicy.kt, app/.../ime/views/Drawer.kt"
     },
     {
       "id": "K2",
-      "title": "Open WebUI with no model refuses instead of answering from the phone",
+      "title": "Open WebUI with no model refuses instead of answering from the phone (removed)",
       "column": "done",
       "workstream": "W1",
       "issues": [],
@@ -77,12 +77,12 @@
         "pkg:app:ime",
         "gate:cloud_default_deny"
       ],
-      "acceptance": "The refine session refuses with a message that names the cause and points at the model picker. No run reaches the router as a silent on-device turn. Shipped in #280.",
+      "acceptance": "Obsolete: Open WebUI was removed. The keyboard has no remote engine.",
       "touches": "core/.../ime/RefineSession.kt, core/.../ime/ImeRouterPolicy.kt, app/.../ime/ImeController.kt"
     },
     {
       "id": "K3",
-      "title": "Test the keyboard cloud path",
+      "title": "Test the keyboard cloud path (removed)",
       "column": "building",
       "workstream": "W1",
       "issues": [],
@@ -96,7 +96,7 @@
         "pkg:core:ime",
         "pkg:app:ime"
       ],
-      "acceptance": "Done: the policy for both fixes is covered by JVM tests in core, and the stored rule row the drawer reads is covered in the app module. Still open: a Robolectric render test for the drawer switch itself.",
+      "acceptance": "Obsolete: the cloud path and the drawer cloud switch were removed. The keyboard is local-only.",
       "touches": "core/src/test, app/src/test"
     },
     {
@@ -310,7 +310,7 @@
         "pkg:core:net",
         "ext:mcp_portal"
       ],
-      "acceptance": "The end-to-end path exists with size caps, backpressure and a fail-closed fallback, and the same Cloudflare Access treatment as Open WebUI.",
+      "acceptance": "The end-to-end path exists with size caps, backpressure and a fail-closed fallback. It does not use a cloud model engine.",
       "touches": "core/.../net/McpPortalClient.kt"
     },
     {
@@ -455,7 +455,7 @@
     },
     {
       "id": "K24",
-      "title": "An Open WebUI fallback URL",
+      "title": "An Open WebUI fallback URL (removed)",
       "column": "backlog",
       "workstream": "W9",
       "issues": [
@@ -465,11 +465,10 @@
       "area": "core",
       "depends_on": [],
       "ontology_nodes": [
-        "pkg:core:engine",
-        "ext:owui"
+        "pkg:core:engine"
       ],
-      "acceptance": "A connection failure retries once on a LAN or Tailscale address. A 401, a 403, an Access rejection and any 4xx never retry, and the Access token is not sent to the fallback host unless the user asks.",
-      "touches": "core/.../engine/OwuiEngine.kt, app/.../data/SettingsRepository.kt"
+      "acceptance": "Obsolete: Open WebUI was removed. No remote URL or fallback host exists.",
+      "touches": "none (removed)"
     },
     {
       "id": "K25",

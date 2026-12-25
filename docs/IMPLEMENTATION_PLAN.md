@@ -2,6 +2,8 @@
 
 Scope: `Alphav00/lattice-edge` at `origin/main` = `f382d66`. Both Gradle modules, production sources, plus the open GitHub backlog.
 
+**Historical note:** Open WebUI and Chatterbox were later removed. Tasks, cards and rules below that mention the cloud, cloud rules or OWUI are obsolete and kept only as history.
+
 - **Ontology:** `docs/ontology/README.md`, `docs/ontology/ontology.json`
 - **Board:** `docs/PROJECT_BOARD.md`, `docs/ontology/board.json`
 
@@ -54,7 +56,7 @@ The triage table is the `72f28067` snapshot; the verdicts and counts below are t
 | #153 Device self-check in Settings | `OPEN` | Nothing assembles the rows |
 | #154 Keyboard inline `//` instruction | `OPEN` | No trigger in the keyboard |
 | #155 Keyboard clipboard AI chip | `OPEN` | The clipboard is only written, never read back (`ime/ImeController.kt`, `copyResult`) |
-| #156 OWUI fallback URL | `OPEN` | One base URL in `data/SettingsRepository.kt` |
+| #156 OWUI fallback URL | `STALE` | Open WebUI and the cloud path were removed |
 | #157 Configurable engine fallback chain | `SHIPPED` | `app/.../ui/SettingsScreen.kt:203-205` exposes enable, pin and wait |
 | #158 Spoken-reply captions | `OPEN` | No caption surface |
 | #159 Export neural voices as a system TTS engine | `OPEN` | No `TextToSpeechService` |
@@ -70,7 +72,7 @@ The triage table is the `72f28067` snapshot; the verdicts and counts below are t
 | #269 Quick-reply chips in keyboard chat | `OPEN` | No smart-reply integration |
 | #274 Fallback waits from measured first-token times | `OPEN` | `core/.../router/FallbackWaits.kt:12-15` still a constant, marked "first estimate" |
 
-Counts: 37 issue rows; 9 shipped, 6 partial, 22 open, 0 stale. These are issue rows in the triage table, not board cards. The shipped issues are closed. The partial issues stay open, except #135, which was closed before its label sweep was finished. The plan-only partial issue is #16 (Prompt Library CRUD and pinning); it has no board card. The other partial issues have cards. The open issues at the time of the triage were the partial and open rows, and every one of them is real work.
+Counts: 37 issue rows; 9 shipped, 6 partial, 21 open, 1 stale. These are issue rows in the triage table, not board cards. The shipped issues are closed. The partial issues stay open, except #135, which was closed before its label sweep was finished. The plan-only partial issue is #16 (Prompt Library CRUD and pinning); it has no board card. The other partial issues have cards. The open issues at the time of the triage were the partial and open rows, and every one of them is real work. Issue #156 is stale because Open WebUI was removed.
 
 The board is card-level. Its generated reconciliation in `docs/PROJECT_BOARD.md` prints the card total, the issue total, the plan-only issue, the cards without an issue (K1, K2, K3, K36, K37), and the issues that have two cards (#123, #135, #152, #262). K32 carries the shipped issues. The generator checks the triage counts above against the table.
 
@@ -98,15 +100,11 @@ The switch in `app/.../ime/views/Drawer.kt` (the Buffer tab, one row per action)
 *Touches:* `core/.../ime/ImeRouterPolicy.kt`, `app/.../ime/views/Drawer.kt`, `app/.../ime/ImeController.kt`.
 *Gate:* `cloud_default_deny` must still deny by default.
 
-**K2 "Open WebUI" with no model ran on-device without saying so. Fixed, shipped.**
-The keyboard picks a model, or falls back to the app's default. When neither is set, `core/.../engine/OwuiEngine.kt:121` reports the engine unavailable, `core/.../router/Router.kt:216` answers `localOnly("Remote picked but OWUI health check failed")`, and the user saw a reply from the phone. They asked for the cloud.
-*Fix, shipped in #280:* the refine session refuses with a message that names the cause and points at the model picker. The refusal never blames a missing model when the model list simply failed to load, and the header says when Open WebUI was chosen but the answer came from the phone.
-*Touches:* `core/.../ime/RefineSession.kt`, `core/.../ime/ImeRouterPolicy.kt`, `app/.../ime/ImeController.kt`.
+**K2 Open WebUI with no model (historical, removed).**
+Open WebUI was removed, so the keyboard has no remote engine and cannot send a turn to the cloud. This card is history.
 
-**K3 Test the keyboard cloud path. Half done.**
-No app test runs `ImeController` or touches the `lattice_ime_cloud` preferences. The policy is tested in core; the wiring is not.
-*Done so far:* a JVM test covers K1 and K2 at the policy level, and an app test covers the stored rule row the drawer reads.
-*Still open:* a Robolectric render test for the drawer switch itself.
+**K3 Test the keyboard cloud path (historical, removed).**
+The keyboard cloud path and the drawer cloud switch were removed. The keyboard is local-only.
 
 ### W2 Apply correctness
 
@@ -156,7 +154,7 @@ Issue #150. `AppDatabase` holds private conversations, AGENTS.md text and Val as
 
 **K15 Wire the MCP portal client.** Issue #123. `core/.../net/McpPortalClient.kt:72` exists and no app code imports it. The screen-context issue calls for the exact path with size caps, backpressure and a fail-closed fallback.
 **K16 Bounded UI interaction with receipts.** Every side-effecting UI action through `app/.../tools/ConfirmationBroker.kt:70` with a `sha256_12` receipt and a single-use approval.
-*Gate:* `tool_confirmation` and `screen_cloud_rule` must keep denying by default.
+*Gate:* `tool_confirmation` must keep denying by default when no confirmation surface exists.
 
 ### W8 Device operability
 
@@ -170,7 +168,7 @@ Issue #150. `AppDatabase` holds private conversations, AGENTS.md text and Val as
 ### W9 New capability
 
 **K23 Image input for on-device Gemma in Chat.** Issue #149.
-**K24 An OWUI fallback URL.** Issue #156. Retry a LAN or Tailscale address once on a connection failure, never on a 401, a 403 or an Access rejection, and never send the Access token to a LAN host by accident.
+**K24 An OWUI fallback URL (historical, removed).** Issue #156. Open WebUI was removed, so there is no remote URL or fallback host.
 **K25 An inline `//` instruction trigger.** Issue #154.
 **K26 A clipboard AI chip.** Issue #155. Read the clipboard only on a tap.
 **K27 Spoken-reply captions.** Issue #158.
@@ -190,10 +188,10 @@ Issue #150. `AppDatabase` holds private conversations, AGENTS.md text and Val as
 
 ## Part 3: sequencing
 
-**Wave 1, now.** K1, K2, K3, K5, K32, K33. These are small, they close the review findings, and they make the rest of the backlog honest. K1 and K2 shipped in #280; K3 is half done.
+**Wave 1, now.** K1, K2, K3, K5, K32, K33. K1 and K2 shipped in #280 and are historical after the cloud path was removed. K3 is removed.
 **Wave 2, next.** K4, K6, K7, K8, K17, K20, K21, K22, K29, K35. Correctness and operability, all on the phone.
 **Wave 3.** K9, K10, K14, K16, K18, K19, K20, K34. Hardening and polish.
-**Wave 4.** K11, K12, K13, K15, K24, K25, K26, K28.
+**Wave 4.** K11, K12, K13, K15, K25, K26, K28. (K24 is removed.)
 **Wave 5.** K23, K27, K30, K31. The large new surfaces.
 
 The waves are ordered by what unblocks the most. K17 and K8 unblock every device-verified card; K32 to K34 make the next plan cheaper.
@@ -205,18 +203,18 @@ These are the rules the ontology lists as gates. A card that cannot hold one of 
 1. Gate 0 fails closed in `onStartInput` and `onStartInputView`, and every field is sensitive until the never-AI list has loaded.
 2. No field is read on a sensitive field.
 3. A write needs a diff and a single-use approval, minted in the apply handler.
-4. The cloud is denied by default. Private mode beats everything.
-5. Screen text needs a rule naming its own package. No wildcard and no global flag opens it.
-6. Keyboard requests are ephemeral: no Open WebUI chat record, no server-side tool path.
+4. There is no cloud path. Every model run stays on the phone. Private mode beats everything.
+5. Screen text stays on the phone. No screen text leaves the device.
+6. Keyboard requests stay local: `RouteMode.LOCAL`, `private = true`, `toolsEnabled = false`.
 7. The keyboard never gets tools.
 8. No typed text is stored anywhere. The debug log records sizes, never text.
-9. Tools need the confirmation broker, and with no screen visible the answer is deny.
+9. Tools need the confirmation broker. With no screen visible and no notification surface, the answer is deny.
 10. A model file is verified against a pinned size and SHA-256 before it replaces the active model.
 
 ## Part 5: open questions for Chi
 
-1. **The screen-context MCP transport.** Issue #123 names `lattice.pathofphi.com/mcp`. Wiring it means a network path from the phone to that portal. It needs the same Cloudflare Access treatment as Open WebUI, and it needs a decision about whether it may ever carry screen text.
-2. **The fallback URL for Open WebUI.** Issue #156 wants a LAN or Tailscale address. Should the Cloudflare Access token be sent to it? The issue says no by default. Confirm.
+1. **The screen-context MCP transport.** Issue #123 names `lattice.pathofphi.com/mcp`. Wiring it means a network path from the phone to that portal. It needs a decision about whether it may ever carry screen text. No cloud model engine exists.
+2. **The fallback URL for Open WebUI (removed).** Obsolete: Open WebUI was removed.
 3. **The LAN server.** Issue #160 exposes the on-device model to the home network. It is opt-in and token-guarded, but it is the first thing in this app that other devices can reach.
-4. **The keyboard cloud switch.** K1 makes an explicit per-app rule override the global flag. That is a behaviour change for anyone who currently uses "allow everywhere" and expects a per-app switch to be cosmetic.
+4. **The keyboard cloud switch (removed).** Obsolete: the cloud switch and cloud rules were removed.
 5. **Device verification.** No emulator is installed on the build machine. Paparazzi covers the screens it renders, with 73 committed goldens that CI checks, but it cannot run the keyboard inside another app. Every card in wave 2 needs a real Pixel 10 run, so that machine needs an emulator or a phone in the loop.
