@@ -75,7 +75,8 @@ object JournalFormat {
         t = URL_USERINFO.replace(t, "")
         t = URL_QUERY.replace(t, "?[query]")
         t = EMAIL.replace(t, "[email]")
-        return ScreenRedactor.mask(t).take(MAX_TEXT)
+        // A cut value is marked, so a reader never takes a masked-and-cut value for the whole one (#457).
+        return DebugLog.cut(ScreenRedactor.mask(t), MAX_TEXT)
     }
 
     private fun quote(s: String): String = buildString {

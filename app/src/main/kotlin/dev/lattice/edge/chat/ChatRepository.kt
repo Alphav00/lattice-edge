@@ -240,7 +240,7 @@ class ChatRepository(
         if (plan is ChatEdits.Plan.Refused) throw EditRefused(plan.reason)
         plan as ChatEdits.Plan.Go
         val user = requireNotNull(plan.user)
-        applyEdit(session, "regenerate", plan.deleteIds)
+        applyEdit(session, "regenerate", plan.deleteIds, plan.rule)
         val s = settings.snapshot()
         runTurn(session, s, user.id, user.content, null, null, keepsPrivate(user, s))
     }
@@ -255,7 +255,7 @@ class ChatRepository(
         if (plan is ChatEdits.Plan.Refused) throw EditRefused(plan.reason)
         plan as ChatEdits.Plan.Go
         val old = requireNotNull(plan.user)
-        applyEdit(session, "edit", plan.deleteIds)
+        applyEdit(session, "edit", plan.deleteIds, plan.rule)
         val s = settings.snapshot()
         val private = keepsPrivate(old, s)
         val userId = dao.insert(MessageEntity(
@@ -276,14 +276,15 @@ class ChatRepository(
         val plan = ChatEdits.delete(dao.sessionRows(session), id)
         if (plan is ChatEdits.Plan.Refused) throw EditRefused(plan.reason)
         plan as ChatEdits.Plan.Go
-        applyEdit(session, "delete", plan.deleteIds)
+        applyEdit(session, "delete", plan.deleteIds, plan.rule)
         plan.deleteIds.size
     }
 
-    private suspend fun applyEdit(session: Long, what: String, ids: List<Long>) {
+    private suspend fun applyEdit(session: Long, what: String, ids: List<Long>, rule: String) {
         dao.deleteMessages(ids)
         onHistoryChanged(session)
-        debugLog?.add("history", detail = "$what: ${ids.size} rows removed")
+        // The rule that chose the rows is named, so the log says why rows went (#457). Never their text.
+        debugLog?.add("history", detail = "$what: ${ids.size} rows removed; rule=$rule")
     }
 
     /** A question asked privately or marked on-device only stays private when answered again. */

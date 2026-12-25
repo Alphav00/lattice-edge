@@ -528,7 +528,7 @@ class AppGraph(val app: Application) {
         onProbe = { engine, ms, timedOut ->
             debugLog.add("route_wait", engine.name, durationMs = ms, detail = if (timedOut) "timeout, skipped 60 s" else "slow")
         },
-        onLateFailure = { engine, msg -> debugLog.add("error", engine.name, detail = "after hand-over: " + msg.take(80)) },
+        onLateFailure = { engine, msg -> debugLog.add("error", engine.name, detail = "after hand-over: " + DebugLog.cut(msg, 80)) },
         gemmaSupportsTools = { LiteRtModels.supportsTools(activeLitertlmFile().name) },
         // CC.1/CC.2 prune, on-device embeddings only. No embedding model ready = no pruning, newest-first as before.
         pruneEmbed = { text -> if (memoryEmbedder.signature() == null) null else memoryEmbedder.embed(text, title = null) },
