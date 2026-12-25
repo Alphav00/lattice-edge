@@ -21,6 +21,41 @@ Scores from an independent review pass:
 | Correctness | 5/10 | Task 1 does not compile as specified; seed labels contradict the label guide; venvs are not ignored; several commands are tool/vendor dependent. |
 | Quality | 6/10 | Good task order, but the Review Focus claims tests that the tasks do not contain and some steps are vague. |
 
+## Revision status (2026-12-25, after plan revision)
+
+Closed by the plan revision:
+
+- **Blocking 1, Task 1 compile gap** — closed. `LiteRtlmBundle` now lists `MAGIC`,
+  `MIN_BYTES` and `invalidReason(length, first, minBytes, what)`; `validate` and
+  `notPublished` call with `what`; `DecisionModels` keeps every member and message.
+- **Blocking 2, contradictory seed labels** — closed. Task 4 now says every seed row follows
+  `questions.json` and `LABELS.md`, lists the contradicting built-in tiles (`Offer/locked`,
+  `Hold/wait`, `3 Inputs/open`), and requires them to be relabeled or left out.
+- **Blocking 3, small held-out split** — closed. `MIN_ROWS_PER_LABEL` is 60, the seed needs
+  at least 300 rows, Task 5 checks rows per label in `train.jsonl` and `heldout.jsonl`, and
+  any label with fewer than 3 held-out rows needs more seed rows before tuning.
+
+Still open (not changed by this revision):
+
+- Significant 4: non-text 740M sections are not checked against the base bundle.
+- Significant 5: Gate 3 runs on the reference model, not the shipped int4 bundle; `STS`
+  prompt presence is not checked.
+- Significant 6: `BoardStateText` duplicates `PhiShadowMath.tileText`.
+- Significant 7: no tokenizer-length check for the 128-token window in `build_dataset.py`.
+- Significant 8: venvs are created at the repo root and are not ignored.
+- Significant 9: bare `litetune` and `hf` commands; `hf` CLI install is missing.
+- Significant 10: private `_splice` API and 740M layout are assumed; no preflight.
+- Significant 11: `batch.ps1` is Windows-only, its `ship` opens a non-draft PR, and the
+  one-open-agent-PR rule still conflicts with open PR #428.
+- Significant 12: tests parse Kotlin source with regexes.
+- Review Focus overclaims import-card routing tests that Task 9 does not contain.
+- Task 6 CLI refusal paths are untested.
+- Vague steps remain in Task 4 (the sentence about checking `tile_text` from a row) and
+  Task 7 (no README template for measured numbers).
+- Recommended-change rows for Tasks 2, 6, 7, 8-9 and Global are open; Task 5 is partly
+  open (row target fixed; venv location and `hf` CLI install still open); Tasks 3-4 are
+  partly open (seed labels and count fixed; tokenizer-length check still open).
+
 ## Method and limits
 
 Reviewed the plan and spec against the repository files they name (`DecisionModels.kt`,

@@ -29,7 +29,7 @@ Decision Maker path.
   units, one line. The training rows use the same text.
 - **Options:** ids and descriptions in `tools/board-state/questions.json`. The five ids are
   the `PhiState` names without `YOU`.
-- **Training data:** at least 20 rows per label in `tools/board-state/data/seed.jsonl`.
+- **Training data:** at least 60 rows per label in `tools/board-state/data/seed.jsonl`. Every row follows the label rules in `tools/board-state/questions.json` and `LABELS.md`, even when a built-in board tile shows a different state.
   Optional `extra_rows.jsonl` in the same schema is merged before prepare.
 - **Acceptance gates:**
   1. `litetune prepare`, `tune`, `convert` and `verify` exit 0.
@@ -56,8 +56,9 @@ Decision Maker path.
   is produced by splicing that verified text tower into Google's 740M file with litetune's
   splice machinery. If the splice refuses (a section layout it cannot read back), the build
   stops; no unverified bundle ships.
-- litetune refuses any option with fewer than ten training rows. The seed file asks for 20
-  per label so the 10-shot decider and the held-out split are not starved.
+- litetune refuses any option with fewer than ten training rows. The seed file asks for 60
+  per label so the 10-shot decider and the held-out split are not starved; Task 5 checks
+  that each label has at least 3 held-out rows before tuning.
 - MediaPipe Decision Maker anchors a choice on the option description text, not on 10
   examples per option. The description-anchor evaluation in this spec covers that path.
 - The bundle is a build artifact. It is not committed to git.

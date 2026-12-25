@@ -32,7 +32,7 @@
 - A surrogate pair (emoji) on the 400-unit cut: the cut drops the pair whole and never leaves half a pair. Tested in Task 2 and Task 3 (Kotlin and Python use UTF-16 code units).
 - A renamed, truncated or tampered custom bundle in `models/board/`: `installed`, `validate` and `checksumProblem` refuse it. Tested in Task 9.
 - The custom bundle placed in `models/decision/` or picked on the chat/decision import card: `DecisionModels` still pins the stock 740M file and `BoardStateModels` reads only `models/board/`. Tested in Task 9.
-- A label outside the five states, a label with fewer than 20 rows, or one prompt carrying two labels: the dataset builder fails before any training runs. Tested in Task 3 and Task 4.
+- A label outside the five states, a label with fewer than 60 rows, or one prompt carrying two labels: the dataset builder fails before any training runs. Tested in Task 3 and Task 4.
 
 ---
 
@@ -45,16 +45,18 @@
 
 **Interfaces:**
 - Produces `internal object LiteRtlmBundle` in package `dev.lattice.edge.decision`:
-  - `const val MAGIC = "LITERTLM"`
+  - `const val MAGIC = "LITERTLM"` (the 8 ASCII header bytes)
+  - `const val MIN_BYTES = 100_000_000L`
   - `fun dir(root: File, sub: String): File`
   - `fun installed(root: File, sub: String, fileName: String, minBytes: Long): File?`
-  - `fun invalidReason(length: Long, first: Int, what: String): String?`
+  - `fun invalidReason(length: Long, first: Int, minBytes: Long, what: String): String?`
   - `fun headerReason(header: ByteArray): String?`
   - `fun validate(file: File, fileName: String, bytes: Long, what: String): String?`
   - `fun sha256(file: File): String`
   - `fun checksumProblem(file: File, bytes: Long, sha256: String): String?`
   - `fun notPublished(length: Long, fileName: String, bytes: Long, what: String): String`
-- `DecisionModels` keeps every existing member and message; each delegates to `LiteRtlmBundle` with `what = "decision model"`.
+- Every message uses `what` for the model name: `"File is not a $what (looks like HTML or JSON)"` and `"Not the published $what ($length bytes; $fileName is $bytes bytes)"`. The size and checksum messages keep their generic wording and do not name the model.
+- `DecisionModels` keeps every existing member and message; each delegates to `LiteRtlmBundle` with `what = "decision model"`. `DecisionModels.MIN_BYTES` stays and equals `LiteRtlmBundle.MIN_BYTES`.
 
 - [ ] **Step 1: Record the green baseline**
 
@@ -63,8 +65,16 @@ Expected: `BUILD SUCCESSFUL`.
 
 - [ ] **Step 2: Extract `LiteRtlmBundle` and delegate `DecisionModels`**
 
-Move the body of `dir`, `installed`, `invalidReason`, `headerReason`, `validate`, `sha256`, `checksumProblem` and `notPublished` from `DecisionModels.kt` into `LiteRtlmBundle.kt` unchanged, with the parameter names above. Keep the exact messages, for example `"File is not a $what (looks like HTML or JSON)"` and `"Not the published $what ($length bytes; $fileName is $bytes bytes)"`. In `DecisionModels.kt` each function becomes a one-line call, e.g.:
-`fun validate(file: File): String? = LiteRtlmBundle.validate(file, FILE_NAME, BYTES, "decision model")`.
+Create `LiteRtlmBundle.kt` with the two constants and all eight helpers from the interface list. The moved code must be self-contained; it may not reference members of `DecisionModels`:
+
+- `MAGIC` is the String `"LITERTLM"`. In `headerReason` compare the first `MAGIC.length` bytes against `MAGIC.toByteArray(Charsets.US_ASCII)`; in `validate` read exactly `MAGIC.length` bytes.
+- `MIN_BYTES` is `100_000_000L`. `installed` keeps its `minBytes` parameter and callers pass `MIN_BYTES` or a smaller value.
+- `invalidReason(length, first, minBytes, what)` keeps the two messages, with `$what` in the HTML/JSON message. `validate` calls it with `file.length()`, `first`, `MIN_BYTES` and `what`.
+- `validate` ends with `invalidReason(...) ?: headerReason(header) ?: notPublished(file.length(), fileName, bytes, what).takeIf { file.length() != bytes }`.
+- `notPublished(length, fileName, bytes, what)` returns `"Not the published $what ($length bytes; $fileName is $bytes bytes)"`.
+- `checksumProblem(file, bytes, sha256)` uses the passed `bytes` and `sha256` in the existing two messages, with no model name.
+
+In `DecisionModels.kt` each function becomes a one-line call with `what = "decision model"`, e.g. `fun validate(file: File): String? = LiteRtlmBundle.validate(file, FILE_NAME, BYTES, "decision model")` and `fun notPublished(length: Long): String = LiteRtlmBundle.notPublished(length, FILE_NAME, BYTES, "decision model")`. Keep `const val MIN_BYTES = LiteRtlmBundle.MIN_BYTES`, keep the public signatures and keep the exact old messages so `DecisionModelsTest` stays green.
 
 - [ ] **Step 3: Run the check**
 
@@ -153,11 +163,11 @@ git commit -m "feat(board-state): add tile text format"
 **Interfaces:**
 - Produces in `tools/board-state/boardstate.py`:
   - `LABELS = ("DONE", "GATE", "WAIT", "TRAP", "FOG")`
-  - `MAX_CHARS = 400`, `MIN_ROWS_PER_LABEL = 20`
+  - `MAX_CHARS = 400`, `MIN_ROWS_PER_LABEL = 60`
   - `cut_text(text: str) -> str`, `tile_text(title: str, sub: str, note: str) -> str` (must match `BoardStateText`)
   - `read_rows(path: Path) -> list[dict]`
   - `validate_rows(rows: list[dict]) -> list[str]` (empty list means valid)
-- Valid rows: only keys `prompt`, `label`, optional `group`; prompt is a non-blank string, at most 400 UTF-16 code units, no leading or trailing whitespace; label is in `LABELS`; group, when present, is a non-blank string; each label has at least 20 rows; no prompt is repeated.
+- Valid rows: only keys `prompt`, `label`, optional `group`; prompt is a non-blank string, at most 400 UTF-16 code units, no leading or trailing whitespace; label is in `LABELS`; group, when present, is a non-blank string; each label has at least 60 rows; no prompt is repeated.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -165,8 +175,8 @@ git commit -m "feat(board-state): add tile text format"
 - `test_golden_text_matches_kotlin_fixture`: read `core/src/test/resources/boardstate/golden_text.json` (repo root is `Path(__file__).resolve().parents[2]`) and assert `tile_text(title, sub, note) == expected` for each case.
 - `test_cut_uses_utf16_code_units`: `tile_text("a" * 399 + "😀", "", "") == "a" * 399` and `tile_text("a" * 398 + "😀", "", "") == "a" * 398 + "😀"`.
 - `test_labels_match_board_draft_states`: read `app/src/main/kotlin/dev/lattice/edge/ui/PhiBoardDraft.kt` (same repo root), extract the `setOf(...)` in `PhiDraftStates`, and assert the set equals `set(LABELS)`.
-- `test_validate_rows_accepts_a_complete_dataset`: build 20 rows per label with `tile_text(...)` prompts; errors are empty.
-- `test_validate_rows_refuses_bad_rows`: cases for a label `"YOU"`, fewer than 20 rows for one label, blank prompt, 401-unit prompt, duplicate prompt, and same prompt with two labels; each returns a non-empty error list naming the problem.
+- `test_validate_rows_accepts_a_complete_dataset`: build 60 rows per label with `tile_text(...)` prompts; errors are empty.
+- `test_validate_rows_refuses_bad_rows`: cases for a label `"YOU"`, fewer than 60 rows for one label, blank prompt, 401-unit prompt, duplicate prompt, and same prompt with two labels; each returns a non-empty error list naming the problem.
 
 - [ ] **Step 2: Run the tests and confirm they fail**
 
@@ -219,17 +229,20 @@ git commit -m "feat(board-state): add label and row checks"
 
 - `build_dataset.py` CLI: `python3 tools/board-state/build_dataset.py --seed PATH [--extra PATH ...] --questions PATH --out PATH`.
   It reads `questions.json` (type `choice`, option ids in `LABELS` order), reads every input file, checks the rows with `validate_rows` (prompt must equal `tile_text` output is not knowable from a row; the validator checks the row rules), writes JSONL with keys `prompt`, `label`, optional `group` to `--out`, prints one summary line `wrote N rows: DONE=a GATE=b WAIT=c TRAP=d FOG=e`, and returns 0. On any error it prints each error and returns 1 without writing `--out`.
-- `data/seed.jsonl`: at least 20 rows per label (100 rows or more). Include the 27 built-in tiles from `PhiLanes` in `PhiBoardScreen.kt` (all except `YOU`) with their title, sub, current state and an empty note. Each row has `prompt` in `BoardStateText` shape (`"<title> — <sub> note: <note>"` or shorter), `label`, and a unique `group` such as `"seed-done-1"`. Add the remaining rows from the Phi board vocabulary: lanes Phone, Runner, Revenue, Candy, Hex s3, /memory, Relay; tile words such as Spec, Patch, Fix, Audit, Studio, Offer, Import, Theme, Chute, Build, No Rcpt, Down, Quota, Ack; and notes such as locked, wait, check, tests ok, open, 3 fail, 03:00Z.
+- `data/seed.jsonl`: at least 60 rows per label (300 rows or more). Every row must follow the rule in `LABELS.md` and the descriptions in `questions.json`; the tile's current state on the board is not ground truth when it contradicts the guide.
+  - Built-in tiles from `PhiLanes` in `PhiBoardScreen.kt` may be used only when their current state matches the guide (for example `Spec / ok` DONE, `Fix #1 / locked` GATE, `Audit / wait` WAIT, `Chute / 3 fail` TRAP, `Studio / open` FOG).
+  - A built-in tile whose board state contradicts the guide must be relabeled to the guide's answer or left out. Known cases: `Offer / locked` is FOG on the board but means GATE; `Hold / wait` is FOG on the board but means WAIT; `3 Inputs / open` is TRAP on the board but means FOG.
+  - Each row has `prompt` in `BoardStateText` shape (`"<title> — <sub> note: <note>"` or shorter), `label`, and a unique `group` such as `"seed-done-1"`. Fill the rest of the 300 rows from the Phi board vocabulary: lanes Phone, Runner, Revenue, Candy, Hex s3, /memory, Relay; tile words such as Spec, Patch, Fix, Audit, Studio, Offer, Import, Theme, Chute, Build, No Rcpt, Down, Quota, Ack; and notes such as locked, wait, check, tests ok, open, 3 fail, 03:00Z. Use only combinations that fit one rule, and add at least 60 rows for each label.
 - `LABELS.md`: one short paragraph and three examples per state, using the rules in `questions.json` (Done = finished and checked; Gate = locked on approval or dependency; Waiting = waiting on a person or review; Trap = failure, broken check or risk; Fog = open, unclear or not started).
 
 - [ ] **Step 1: Write the seed file, guide and questions**
 
-Add `seed.jsonl` with at least 100 valid rows and the two JSON/Markdown files above.
+Add `seed.jsonl` with at least 300 valid rows (at least 60 per label) and the two JSON/Markdown files above.
 
 - [ ] **Step 2: Add failing tests to `test_boardstate.py`**
 
 - `test_questions_are_a_choice_with_the_five_labels`: load `questions.json`; `type == "choice"`, option ids equal `LABELS`, every option has a non-blank description.
-- `test_seed_has_twenty_rows_per_label`: read `data/seed.jsonl`; `validate_rows` returns no errors; print the count per label.
+- `test_seed_has_sixty_rows_per_label`: read `data/seed.jsonl`; `validate_rows` returns no errors; print the count per label.
 - `test_build_dataset_writes_rows_and_refuses_bad_input`: call `build_dataset.main([...])` with temporary files; a valid seed writes `rows.jsonl` with the same row count and returns 0; a seed with label `YOU` returns 1 and writes no output file.
 
 - [ ] **Step 3: Run the tests and confirm they fail**
@@ -244,7 +257,7 @@ Expected: FAIL; `questions.json`, `data/seed.jsonl` or `build_dataset` missing.
 Run: `python3 -m unittest discover -s tools/board-state -p 'test_*.py' -v`
 Expected: OK.
 Run: `python3 tools/board-state/build_dataset.py --seed tools/board-state/data/seed.jsonl --questions tools/board-state/questions.json --out tools/board-state/build/rows.jsonl`
-Expected: prints `wrote N rows: ...` with every label at least 20, exit 0.
+Expected: prints `wrote N rows: ...` with every label at least 60 and N at least 300, exit 0.
 
 - [ ] **Step 6: Commit**
 
@@ -283,7 +296,7 @@ litetune prepare --data tools/board-state/build/rows.jsonl \
   --tokenizer-revision 914f7f89142e33e77833254d9c9b90c3cef7303b
 ```
 
-Expected: exit 0; `build/data/train.jsonl`, `heldout.jsonl`, `calibration.jsonl`, `decision.json` and `prepare.json` exist. If litetune names an option with fewer than ten training rows, add rows to `data/seed.jsonl`, rerun Task 4's builder and repeat this step.
+Expected: exit 0; `build/data/train.jsonl`, `heldout.jsonl`, `calibration.jsonl`, `decision.json` and `prepare.json` exist. Check the rows per label in `train.jsonl` and `heldout.jsonl`. If litetune refuses an option (fewer than ten training rows) or any label has fewer than 3 held-out rows, add rows for that label to `data/seed.jsonl` (target 60 per label or more), rerun Task 4's builder and repeat this step. Record the held-out count per label in `README.md`.
 
 - [ ] **Step 3: Tune**
 
@@ -314,7 +327,7 @@ litetune verify --model tools/board-state/build/artifacts/int4/model.litertlm \
   --with-base --json > tools/board-state/build/manifest-270m.json
 ```
 
-Expected: exit 0 and `"status": "passed"` in the manifest. An `inconclusive` or `failed_gate` result stops the plan; add rows and retrain.
+Expected: exit 0 and `"status": "passed"` in the manifest. An `inconclusive` or `failed_gate` result stops the plan; add rows to the weak label (at least 20 more), rerun Task 4's builder and prepare, then retrain.
 
 - [ ] **Step 6: Document and commit**
 
