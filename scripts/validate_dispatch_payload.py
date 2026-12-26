@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Pre-send JSON Schema Draft 2020-12 gate for agent-dispatch-contracts.v2.1."""
+"""Pre-send JSON Schema Draft 2020-12 gate for agent-dispatch-contracts.v2.2."""
 
 from __future__ import annotations
 
@@ -9,8 +9,8 @@ import sys
 from pathlib import Path
 from typing import Any
 
-SCHEMA_VERSION = "agent-dispatch-contracts.v2.1"
-DEFAULT_SCHEMA_PATH = Path(__file__).resolve().parent.parent / "schemas" / "agent-dispatch-handoff.v2.1.json"
+SCHEMA_VERSION = "agent-dispatch-contracts.v2.2"
+DEFAULT_SCHEMA_PATH = Path(__file__).resolve().parent.parent / "schemas" / "agent-dispatch-handoff.v2.2.json"
 INVISIBLE_CHARS = {
     "\u200b": "U+200B",
     "\u200c": "U+200C",
@@ -41,7 +41,7 @@ def validate_payload(
     *,
     signed: bool = False,
 ) -> tuple[dict[str, Any], dict[str, int]]:
-    """Validate raw JSON text against v2.1 contract. Raises ValueError on any failure."""
+    """Validate raw JSON text against v2.2 contract. Raises ValueError on any failure."""
     cleaned, stripped = apply_unicode_hygiene(raw, signed=signed)
     try:
         payload = json.loads(cleaned)
@@ -88,7 +88,7 @@ def _base_valid_payload() -> dict[str, Any]:
         "traveling_summary": "Staged handoff at full 40-hex commit SHA; awaiting independent Loop-2 audit.",
         "winning_strategy": "Verify exact tool bindings before dispatch and ship only receipts backed by live disk or API output.",
         "lead_gaining_move": "Fail closed on missing tools immediately instead of burning turns in an unequipped session.",
-        "gangster_style_move": "Lock every fence with machine-verifiable SHA-256 receipts, reject silent downgrades with explicit MISSING_TOOL reports, and enforce single-agent ownership.",
+        "bold_move": "Lock every fence with machine-verifiable SHA-256 receipts, reject silent downgrades with explicit MISSING_TOOL reports, and enforce single-agent ownership.",
         "key_entities": ["Alphav00/lattice-edge", "desktop-commander", "github"],
         "winning_messages": {
             "S2_BUILDER": "Preflight passed: tools bound and payload holds at HOLD pending Loop-2.",
@@ -122,8 +122,9 @@ def run_self_test() -> int:
 
     # Signed payload rejects invisible Unicode
     _expect_fail("signed_zwsp", "\u200b" + json.dumps(valid), "FAIL_CLOSED", signed=True)
-    # Wrong schema_version -> UNKNOWN_SCHEMA
+    # Wrong schema_version (including retired v2.1) -> UNKNOWN_SCHEMA
     _expect_fail("unknown_schema", json.dumps(dict(valid, schema_version="v1")), "UNKNOWN_SCHEMA")
+    _expect_fail("retired_v21_schema", json.dumps(dict(valid, schema_version="agent-dispatch-contracts.v2.1")), "UNKNOWN_SCHEMA")
     # Short 8-hex commit SHA rejected
     _expect_fail("short_sha", json.dumps(dict(valid, commit_sha="0d9b1d56")), "SCHEMA_VIOLATION")
     # Anonymous key agent_a rejected
@@ -133,12 +134,12 @@ def run_self_test() -> int:
     _expect_fail("self_cert", json.dumps(bad_pass), "SELF_CERT")
     # Whitespace-only traveling_summary rejected
     _expect_fail("whitespace_bypass", json.dumps(dict(valid, traveling_summary="   \t  ")), "SCHEMA_VIOLATION")
-    print("SELF_TEST_OK cases=9")
+    print("SELF_TEST_OK cases=10")
     return 0
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Pre-send JSON Schema v2.1 gate")
+    parser = argparse.ArgumentParser(description="Pre-send JSON Schema v2.2 gate")
     src = parser.add_mutually_exclusive_group()
     src.add_argument("--file", type=Path, help="Path to JSON payload file")
     src.add_argument("--stdin", action="store_true", help="Read JSON payload from stdin")

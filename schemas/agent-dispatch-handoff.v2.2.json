@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://lattice.local/schemas/agent-dispatch-handoff.v2.1.json",
-  "title": "Agent Dispatch Handoff Contract v2.1 (Double-Loop DAG)",
+  "$id": "https://lattice.local/schemas/agent-dispatch-handoff.v2.2.json",
+  "title": "Agent Dispatch Handoff Contract v2.2 (Double-Loop DAG)",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -17,13 +17,13 @@
     "traveling_summary",
     "winning_strategy",
     "lead_gaining_move",
-    "gangster_style_move",
+    "bold_move",
     "key_entities",
     "winning_messages"
   ],
   "properties": {
     "schema_version": {
-      "const": "agent-dispatch-contracts.v2.1"
+      "const": "agent-dispatch-contracts.v2.2"
     },
     "loop_stage": {
       "type": "string",
@@ -118,11 +118,6 @@
       "minLength": 42,
       "pattern": ".*\\S.*"
     },
-    "gangster_style_move": {
-      "type": "string",
-      "minLength": 99,
-      "pattern": ".*\\S.*"
-    },
     "key_entities": {
       "type": "array",
       "minItems": 1,
@@ -174,6 +169,11 @@
           "pattern": ".*\\S.*"
         }
       }
+    },
+    "bold_move": {
+      "type": "string",
+      "minLength": 99,
+      "pattern": ".*\\S.*"
     }
   },
   "if": {
@@ -192,5 +192,6 @@
       "timestamp",
       "auditor_id"
     ]
-  }
+  },
+  "description": "Canonical single-schema dispatch contract (agent-dispatch-contracts.v2.2). Namespace note: Board spots (Builder, Debugger, Researcher, Auditor, Weaver, Orchestrator) are a separate namespace from dispatch seat roles (S1_ARCHITECT..S6_SCRIBE, HUMAN_AUTHORITY); do not merge them. S4_AUDITOR/Auditor and S5_WEAVER/Weaver align in both; HUMAN_AUTHORITY is Chi in both."
 }

@@ -9,7 +9,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.intOrNull
 
 /**
- * Pure-Kotlin enforcement boundary for `agent-dispatch-contracts.v2.1` JSON payloads carried
+ * Pure-Kotlin enforcement boundary for `agent-dispatch-contracts.v2.2` JSON payloads carried
  * inside notification or agent text streams.
  *
  * Performs pre-parse invisible-Unicode ingest hygiene on untrusted wrapper text (stripping
@@ -24,13 +24,20 @@ import kotlinx.serialization.json.intOrNull
  * schema violations yield [EnforcementResult.Invalid] with exact failing fields and reasons.
  */
 object StructuredDispatchEnforcer {
-    const val SCHEMA_VERSION = "agent-dispatch-contracts.v2.1"
+    const val SCHEMA_VERSION = "agent-dispatch-contracts.v2.2"
+    const val LEGACY_SCHEMA_VERSION_V21 = "agent-dispatch-contracts.v2.1"
+    const val LEGACY_GANGSTER_STYLE_MOVE_KEY = "gangster_style_move"
+    val LEGACY_AGENT_KEY_MAP: Map<String, String> = linkedMapOf(
+        "agent_a" to "S1_ARCHITECT",
+        "agent_b" to "S2_BUILDER",
+        "agent_c" to "S4_AUDITOR",
+    )
     const val UNKNOWN_SCHEMA_CODE = "UNKNOWN_SCHEMA"
     const val SELF_CERTIFICATION_CODE = "SELF_CERTIFICATION"
 
     const val MIN_WINNING_STRATEGY_LEN = 45
     const val MIN_LEAD_GAINING_MOVE_LEN = 42
-    const val MIN_GANGSTER_STYLE_MOVE_LEN = 99
+    const val MIN_BOLD_MOVE_LEN = 99
     const val MIN_MAX_RETRIES = 0
     const val MAX_MAX_RETRIES = 3
 
@@ -74,7 +81,7 @@ object StructuredDispatchEnforcer {
         "traveling_summary",
         "winning_strategy",
         "lead_gaining_move",
-        "gangster_style_move",
+        "bold_move",
         "key_entities",
         "winning_messages",
     )
@@ -151,7 +158,7 @@ object StructuredDispatchEnforcer {
         val travelingSummary: String,
         val winningStrategy: String,
         val leadGainingMove: String,
-        val gangsterStyleMove: String,
+        val boldMove: String,
         val keyEntities: List<String>,
         val winningMessages: Map<String, String>,
         val dagMetadata: DagMetadata,
@@ -186,6 +193,7 @@ object StructuredDispatchEnforcer {
             val payload: StructuredDispatchPayload,
             val packets: List<AgentHandoffPacket>,
             override val strippedUnicode: StrippedUnicodeMetadata = payload.strippedUnicode,
+            val legacyHits: List<String> = emptyList(),
         ) : EnforcementResult() {
             override val status: EnforcementStatus = EnforcementStatus.VALID
         }
@@ -245,7 +253,7 @@ object StructuredDispatchEnforcer {
 
     /**
      * Inspects an incoming notification or agent text payload for a structured
-     * `agent-dispatch-contracts.v2.1` envelope.
+     * `agent-dispatch-contracts.v2.2` envelope.
      *
      * When [isSignedPayload] is true, invisible Unicode is never silently mutated; any
      * detected invisible character fails closed as [EnforcementResult.Invalid].
@@ -255,6 +263,7 @@ object StructuredDispatchEnforcer {
         rawText: String,
         receivedAtMs: Long,
         isSignedPayload: Boolean = false,
+        onLegacyHit: (String) -> Unit = { System.err.println("LEGACY_DISPATCH_HIT: $it") },
     ): EnforcementResult {
         val (sanitizedText, strippedMeta) = stripInvisibleUnicode(rawText)
         if (isSignedPayload && strippedMeta.strippedCount > 0) {
@@ -360,12 +369,12 @@ object StructuredDispatchEnforcer {
             return EnforcementResult.Ignored(
                 sourcePackage = sourcePackage,
                 receivedAtMs = receivedAtMs,
-                reason = "JSON object does not match agent-dispatch-contracts.v2.1 envelope",
+                reason = "JSON object does not match agent-dispatch-contracts.v2.2 envelope",
                 strippedUnicode = strippedMeta,
             )
         }
 
-        return validateEnvelope(sourcePackage, receivedAtMs, element, strippedMeta)
+        return validateEnvelope(sourcePackage, receivedAtMs, element, strippedMeta, onLegacyHit)
     }
 
     private sealed class Extraction {
@@ -435,61 +444,103 @@ object StructuredDispatchEnforcer {
         receivedAtMs: Long,
         obj: JsonObject,
         strippedUnicode: StrippedUnicodeMetadata,
+        onLegacyHit: (String) -> Unit,
     ): EnforcementResult {
         val violations = mutableListOf<ValidationViolation>()
+        val legacyHits = mutableListOf<String>()
+
+        // One-transition-cycle legacy normalizer: accept v2.1/legacy shapes, normalize to v2.2, log every hit.
+        val normalizedMap = LinkedHashMap<String, JsonElement>(obj.size + 1)
+        for ((k, v) in obj) {
+            if (k == LEGACY_GANGSTER_STYLE_MOVE_KEY) {
+                legacyHits += "field:gangster_style_move->bold_move"
+                if ("bold_move" !in obj) {
+                    normalizedMap["bold_move"] = v
+                } else {
+                    normalizedMap[k] = v
+                }
+            } else if (k == "schema_version" && v is JsonPrimitive && v.isString && v.content == LEGACY_SCHEMA_VERSION_V21) {
+                legacyHits += "schema_version:v2.1->v2.2"
+                normalizedMap[k] = JsonPrimitive(SCHEMA_VERSION)
+            } else if (k == "key_entities" && v is JsonObject) {
+                legacyHits += "type:key_entities:object->array"
+                val entries = v.entries.mapNotNull { (ek, ev) ->
+                    val ekClean = ek.trim()
+                    val evClean = if (ev is JsonPrimitive && ev.isString) ev.content.trim() else ev.toString().trim()
+                    if (ekClean.isEmpty()) null
+                    else JsonPrimitive(if (evClean.isEmpty()) ekClean else "$ekClean:$evClean")
+                }
+                normalizedMap[k] = JsonArray(entries)
+            } else if (k == "winning_messages" && v is JsonObject) {
+                val remapped = LinkedHashMap<String, JsonElement>(v.size)
+                for ((mk, mv) in v) {
+                    val mappedSeat = LEGACY_AGENT_KEY_MAP[mk]
+                    if (mappedSeat != null) {
+                        legacyHits += "keys:winning_messages:$mk->$mappedSeat"
+                        remapped.putIfAbsent(mappedSeat, mv)
+                    } else {
+                        remapped[mk] = mv
+                    }
+                }
+                normalizedMap[k] = JsonObject(remapped)
+            } else {
+                normalizedMap[k] = v
+            }
+        }
+        val normObj = JsonObject(normalizedMap)
 
         // 1. additionalProperties: false on root
-        for (unknownKey in (obj.keys - ALLOWED_TOP_LEVEL_KEYS).sorted()) {
+        for (unknownKey in (normObj.keys - ALLOWED_TOP_LEVEL_KEYS).sorted()) {
             violations += ValidationViolation(
                 field = unknownKey,
                 reason = "unknown top-level key (additionalProperties: false)",
             )
         }
 
-        // 2. schema_version locked to v2.1 (fail closed as UNKNOWN_SCHEMA)
-        val schemaVersion = validateSchemaVersion(obj["schema_version"], violations)
+        // 2. schema_version locked to v2.2 (fail closed as UNKNOWN_SCHEMA)
+        val schemaVersion = validateSchemaVersion(normObj["schema_version"], violations)
 
         // 3. required top-level keys (excluding schema_version, already reported with UNKNOWN_SCHEMA)
-        for (missingKey in (REQUIRED_TOP_LEVEL_KEYS - obj.keys - "schema_version").sorted()) {
+        for (missingKey in (REQUIRED_TOP_LEVEL_KEYS - normObj.keys - "schema_version").sorted()) {
             violations += ValidationViolation(missingKey, "missing required field")
         }
 
         // 4. DAG metadata & hashes
-        val loopStage = validateEnumString(obj["loop_stage"], "loop_stage", VALID_LOOP_STAGES, violations)
-        val dagNode = validateNonBlankString(obj["dag_node"], "dag_node", violations)
+        val loopStage = validateEnumString(normObj["loop_stage"], "loop_stage", VALID_LOOP_STAGES, violations)
+        val dagNode = validateNonBlankString(normObj["dag_node"], "dag_node", violations)
         val commitSha = validateRegexString(
-            obj["commit_sha"],
+            normObj["commit_sha"],
             "commit_sha",
             commitShaRegex,
             "must be a full 40-character lowercase hex Git commit SHA",
             violations,
         )
         val parentTraceSha256 = validateRegexString(
-            obj["parent_trace_sha256"],
+            normObj["parent_trace_sha256"],
             "parent_trace_sha256",
             sha256Regex,
             "must be a full 64-character lowercase hex SHA-256 digest",
             violations,
         )
-        val verdict = validateEnumString(obj["verdict"], "verdict", VALID_VERDICTS, violations)
-        val maxRetries = validateBoundedInt(obj["max_retries"], "max_retries", MIN_MAX_RETRIES, MAX_MAX_RETRIES, violations)
+        val verdict = validateEnumString(normObj["verdict"], "verdict", VALID_VERDICTS, violations)
+        val maxRetries = validateBoundedInt(normObj["max_retries"], "max_retries", MIN_MAX_RETRIES, MAX_MAX_RETRIES, violations)
 
         // 5. issued_tools and key_entities (both unique non-empty arrays of non-blank strings)
-        val issuedTools = validateUniqueStringArray(obj["issued_tools"], "issued_tools", violations)
-        val keyEntities = validateUniqueStringArray(obj["key_entities"], "key_entities", violations)
+        val issuedTools = validateUniqueStringArray(normObj["issued_tools"], "issued_tools", violations)
+        val keyEntities = validateUniqueStringArray(normObj["key_entities"], "key_entities", violations)
 
         // 6. agent_role (canonical seat enum)
-        val agentRole = validateCanonicalSeat(obj["agent_role"], "agent_role", violations)
+        val agentRole = validateCanonicalSeat(normObj["agent_role"], "agent_role", violations)
 
         // 7. conditional PASS receipt fields & optional format checks when present
-        val receiptId = if ("receipt_id" in obj) {
-            validateNonBlankString(obj["receipt_id"], "receipt_id", violations)
+        val receiptId = if ("receipt_id" in normObj) {
+            validateNonBlankString(normObj["receipt_id"], "receipt_id", violations)
         } else {
             null
         }
-        val timestamp = if ("timestamp" in obj) {
+        val timestamp = if ("timestamp" in normObj) {
             validateRegexString(
-                obj["timestamp"],
+                normObj["timestamp"],
                 "timestamp",
                 isoUtcTimestampRegex,
                 "must be an ISO-8601 UTC timestamp ending in Z",
@@ -498,20 +549,20 @@ object StructuredDispatchEnforcer {
         } else {
             null
         }
-        val auditorId = if ("auditor_id" in obj) {
-            validateCanonicalSeat(obj["auditor_id"], "auditor_id", violations)
+        val auditorId = if ("auditor_id" in normObj) {
+            validateCanonicalSeat(normObj["auditor_id"], "auditor_id", violations)
         } else {
             null
         }
 
         if (verdict == "PASS") {
-            if ("receipt_id" !in obj) {
+            if ("receipt_id" !in normObj) {
                 violations += ValidationViolation("receipt_id", "required when verdict is PASS")
             }
-            if ("timestamp" !in obj) {
+            if ("timestamp" !in normObj) {
                 violations += ValidationViolation("timestamp", "required when verdict is PASS")
             }
-            if ("auditor_id" !in obj) {
+            if ("auditor_id" !in normObj) {
                 violations += ValidationViolation("auditor_id", "required when verdict is PASS")
             }
             if (auditorId != null && agentRole != null && auditorId == agentRole) {
@@ -524,28 +575,28 @@ object StructuredDispatchEnforcer {
         }
 
         // 8. required text fields & minLength boundaries
-        val travelingSummary = validateNonBlankString(obj["traveling_summary"], "traveling_summary", violations)
+        val travelingSummary = validateNonBlankString(normObj["traveling_summary"], "traveling_summary", violations)
         val winningStrategy = validateMinLengthString(
-            obj["winning_strategy"],
+            normObj["winning_strategy"],
             "winning_strategy",
             MIN_WINNING_STRATEGY_LEN,
             violations,
         )
         val leadGainingMove = validateMinLengthString(
-            obj["lead_gaining_move"],
+            normObj["lead_gaining_move"],
             "lead_gaining_move",
             MIN_LEAD_GAINING_MOVE_LEN,
             violations,
         )
-        val gangsterStyleMove = validateMinLengthString(
-            obj["gangster_style_move"],
-            "gangster_style_move",
-            MIN_GANGSTER_STYLE_MOVE_LEN,
+        val boldMove = validateMinLengthString(
+            normObj["bold_move"],
+            "bold_move",
+            MIN_BOLD_MOVE_LEN,
             violations,
         )
 
         // 9. winning_messages: non-empty map of canonical seat IDs -> non-blank strings
-        val winningMessages = validateWinningMessages(obj["winning_messages"], violations)
+        val winningMessages = validateWinningMessages(normObj["winning_messages"], violations)
 
         if (violations.isNotEmpty()) {
             return EnforcementResult.Invalid(
@@ -585,7 +636,7 @@ object StructuredDispatchEnforcer {
             travelingSummary = travelingSummary!!,
             winningStrategy = winningStrategy!!,
             leadGainingMove = leadGainingMove!!,
-            gangsterStyleMove = gangsterStyleMove!!,
+            boldMove = boldMove!!,
             keyEntities = keyEntities!!,
             winningMessages = winningMessages!!,
             dagMetadata = dagMetadata,
@@ -610,12 +661,14 @@ object StructuredDispatchEnforcer {
             )
         }
 
+        legacyHits.forEach(onLegacyHit)
         return EnforcementResult.Valid(
             sourcePackage = sourcePackage,
             receivedAtMs = receivedAtMs,
             payload = payload,
             packets = packets,
             strippedUnicode = strippedUnicode,
+            legacyHits = legacyHits.toList(),
         )
     }
 

@@ -27,7 +27,7 @@ class StructuredDispatchEnforcerTest {
         travelingSummary: String = "Verified base commit $fullCommitSha with zero out-of-fence edits.",
         winningStrategy: String = "a".repeat(45),
         leadGainingMove: String = "b".repeat(42),
-        gangsterStyleMove: String = "c".repeat(99),
+        boldMove: String = "c".repeat(99),
         keyEntities: String = """["Alphav00/lattice-edge","PR-497"]""",
         winningMessages: String = """{"S2_BUILDER":"Preflight passed.","S4_AUDITOR":"Queued for Loop-2 audit."}""",
         extraTopLevel: String = "",
@@ -48,7 +48,7 @@ class StructuredDispatchEnforcerTest {
             "traveling_summary": "$travelingSummary",
             "winning_strategy": "$winningStrategy",
             "lead_gaining_move": "$leadGainingMove",
-            "gangster_style_move": "$gangsterStyleMove",
+            "bold_move": "$boldMove",
             "key_entities": $keyEntities,
             "winning_messages": $winningMessages$tail
         }""".trimIndent()
@@ -167,10 +167,10 @@ class StructuredDispatchEnforcerTest {
 
     @Test
     fun anonymous_agent_key_and_free_text_agent_role_are_rejected() {
-        val anon = validJson(winningMessages = """{"agent_a":"Anonymous payload."}""")
+        val anon = validJson(winningMessages = """{"agent_z":"Unknown key payload."}""")
         val rAnon = StructuredDispatchEnforcer.inspectNotification(sourcePkg, anon, ts)
         assertTrue(rAnon is EnforcementResult.Invalid)
-        assertTrue((rAnon as EnforcementResult.Invalid).violations.any { it.field == "winning_messages.agent_a" })
+        assertTrue((rAnon as EnforcementResult.Invalid).violations.any { it.field == "winning_messages.agent_z" })
 
         val freeRole = validJson(agentRole = "Builder (fenced branch)")
         val rRole = StructuredDispatchEnforcer.inspectNotification(sourcePkg, freeRole, ts)
@@ -220,10 +220,10 @@ class StructuredDispatchEnforcerTest {
         assertTrue(StructuredDispatchEnforcer.inspectNotification(sourcePkg, validJson(leadGainingMove = "b".repeat(42)), ts) is EnforcementResult.Valid)
 
         // 98 / 99
-        val failGs = StructuredDispatchEnforcer.inspectNotification(sourcePkg, validJson(gangsterStyleMove = "c".repeat(98)), ts)
+        val failGs = StructuredDispatchEnforcer.inspectNotification(sourcePkg, validJson(boldMove = "c".repeat(98)), ts)
         assertTrue(failGs is EnforcementResult.Invalid)
-        assertTrue((failGs as EnforcementResult.Invalid).violations.any { it.field == "gangster_style_move" })
-        assertTrue(StructuredDispatchEnforcer.inspectNotification(sourcePkg, validJson(gangsterStyleMove = "c".repeat(99)), ts) is EnforcementResult.Valid)
+        assertTrue((failGs as EnforcementResult.Invalid).violations.any { it.field == "bold_move" })
+        assertTrue(StructuredDispatchEnforcer.inspectNotification(sourcePkg, validJson(boldMove = "c".repeat(99)), ts) is EnforcementResult.Valid)
     }
 
     @Test
@@ -239,9 +239,13 @@ class StructuredDispatchEnforcerTest {
         assertTrue((rEntities as EnforcementResult.Invalid).violations.any { it.field == "key_entities[1]" })
 
         val objectEntities = validJson(keyEntities = """{"repo":"Alphav00/lattice-edge"}""")
-        val rObj = StructuredDispatchEnforcer.inspectNotification(sourcePkg, objectEntities, ts)
-        assertTrue(rObj is EnforcementResult.Invalid)
-        assertTrue((rObj as EnforcementResult.Invalid).violations.any { it.field == "key_entities" })
+        val hits = mutableListOf<String>()
+        val rObj = StructuredDispatchEnforcer.inspectNotification(sourcePkg, objectEntities, ts, onLegacyHit = { hits += it })
+        assertTrue("Expected dual-validation normalization for legacy key_entities object", rObj is EnforcementResult.Valid)
+        val validObj = rObj as EnforcementResult.Valid
+        assertEquals(listOf("repo:Alphav00/lattice-edge"), validObj.payload.keyEntities)
+        assertTrue(validObj.legacyHits.contains("type:key_entities:object->array"))
+        assertTrue(hits.contains("type:key_entities:object->array"))
     }
 
     @Test
@@ -266,7 +270,49 @@ class StructuredDispatchEnforcerTest {
         val ignored = StructuredDispatchEnforcer.inspectNotification(sourcePkg, "Build finished with 0 warnings.", ts)
         assertEquals(EnforcementStatus.IGNORED, ignored.status)
 
-        val malformed = StructuredDispatchEnforcer.inspectNotification(sourcePkg, """{"schema_version":"agent-dispatch-contracts.v2.1","dag_node":"L1""", ts)
+        val malformed = StructuredDispatchEnforcer.inspectNotification(sourcePkg, """{"schema_version":"agent-dispatch-contracts.v2.2","dag_node":"L1""", ts)
         assertEquals(EnforcementStatus.MALFORMED, malformed.status)
+    }
+
+    @Test
+    fun legacy_v21_payload_emits_normalized_v22_and_logs_every_legacy_hit() {
+        val loggedHits = mutableListOf<String>()
+        val legacyPayload = """{
+            "schema_version": "agent-dispatch-contracts.v2.1",
+            "loop_stage": "loop1_build",
+            "dag_node": "L1-LEGACY-MIGRATE",
+            "commit_sha": "$fullCommitSha",
+            "parent_trace_sha256": "$fullTraceSha256",
+            "verdict": "HOLD",
+            "max_retries": 2,
+            "issued_tools": ["github:pull_request_read"],
+            "agent_role": "S2_BUILDER",
+            "traveling_summary": "Transition cycle legacy payload.",
+            "winning_strategy": "${"a".repeat(45)}",
+            "lead_gaining_move": "${"b".repeat(42)}",
+            "gangster_style_move": "${"c".repeat(99)}",
+            "key_entities": {"repo": "Alphav00/lattice-edge", "pr": "497"},
+            "winning_messages": {"agent_a": "Architect note", "agent_b": "Builder note", "agent_c": "Auditor note"}
+        }""".trimIndent()
+
+        val result = StructuredDispatchEnforcer.inspectNotification(
+            sourcePackage = sourcePkg,
+            rawText = legacyPayload,
+            receivedAtMs = ts,
+            onLegacyHit = { loggedHits += it },
+        )
+        assertTrue("Expected Valid normalized v2.2 result, got $result", result is EnforcementResult.Valid)
+        val valid = result as EnforcementResult.Valid
+        assertEquals(StructuredDispatchEnforcer.SCHEMA_VERSION, valid.payload.schemaVersion)
+        assertEquals("c".repeat(99), valid.payload.boldMove)
+        assertEquals(listOf("repo:Alphav00/lattice-edge", "pr:497"), valid.payload.keyEntities)
+        assertEquals(setOf("S1_ARCHITECT", "S2_BUILDER", "S4_AUDITOR"), valid.payload.winningMessages.keys)
+        assertTrue(valid.legacyHits.contains("schema_version:v2.1->v2.2"))
+        assertTrue(valid.legacyHits.contains("field:gangster_style_move->bold_move"))
+        assertTrue(valid.legacyHits.contains("type:key_entities:object->array"))
+        assertTrue(valid.legacyHits.contains("keys:winning_messages:agent_a->S1_ARCHITECT"))
+        assertTrue(valid.legacyHits.contains("keys:winning_messages:agent_b->S2_BUILDER"))
+        assertTrue(valid.legacyHits.contains("keys:winning_messages:agent_c->S4_AUDITOR"))
+        assertEquals(valid.legacyHits, loggedHits)
     }
 }
