@@ -170,7 +170,7 @@ object SecretaryLoop {
                 val draft = d.autoReplyDraft.trim()
                 android.util.Log.i(TAG, "pkg=$pkg action=${d.action} draft=${draft.length} chips=${d.replyChips.size}")
                 if (draft.isEmpty()) { cooldown.release(key); return@launch }
-                val severity = if (d.action.name.contains("URGENT", ignoreCase = true)) {
+                val severity = if (d.action.contains("URGENT", ignoreCase = true)) {
                     JudgeSeverity.P0_BLOCKER
                 } else {
                     JudgeSeverity.P2_REVIEW
