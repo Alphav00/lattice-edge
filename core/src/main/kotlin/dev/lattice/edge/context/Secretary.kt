@@ -69,6 +69,14 @@ enum class AgentLaneState(val priorityRank: Int, val label: String) {
     QUIET(4, "QUIET"),
 }
 
+/** Severity / blast-radius tier within a lane so P0 blockers always outrank cosmetic asks. */
+enum class JudgeSeverity(val rank: Int, val label: String) {
+    P0_BLOCKER(0, "P0"),
+    P1_SHIP(1, "P1"),
+    P2_REVIEW(2, "P2"),
+    P3_INFO(3, "P3"),
+}
+
 /** Latest deduplicated state of one agent/source tracked by [JudgeAgentRollupScheduler]. */
 data class AgentPulse(
     val agentId: String,
@@ -82,6 +90,10 @@ data class AgentPulse(
     val actionText: String? = null,
     val actionPkg: String? = null,
     val burstCount: Int = 1,
+    val severity: JudgeSeverity = JudgeSeverity.P2_REVIEW,
+    val downstreamBlockedCount: Int = 0,
+    val progressToken: String? = null,
+    val deferredUntilMs: Long = 0L,
 )
 
 /** Single actionable decision surfaced to the judge (at most one active at a time). */
@@ -96,6 +108,8 @@ data class JudgeDecisionItem(
     val lastMovementAtMs: Long,
     val staleForMs: Long,
     val burstCount: Int,
+    val severity: JudgeSeverity = JudgeSeverity.P2_REVIEW,
+    val downstreamBlockedCount: Int = 0,
 )
 
 /** Per-agent row inside [JudgeDigest], ordered on the critical path. */
@@ -109,11 +123,14 @@ data class AgentRollupEntry(
     val staleForMs: Long,
     val burstCount: Int,
     val isActiveDecision: Boolean,
+    val severity: JudgeSeverity = JudgeSeverity.P2_REVIEW,
+    val downstreamBlockedCount: Int = 0,
+    val isDeferred: Boolean = false,
 )
 
 /**
  * Single rolled-up Judge Digest collapsing concurrent bursts from 5-6+ agents into:
- * - at most 1 [activeDecision] on the critical path,
+ * - at most 1 [activeDecision] on the critical path (with P0 preemption over lower tiers),
  * - a prioritized waiting queue of remaining critical-path items (`NEEDS_JUDGE`, `BLOCKED`, `STALLED`),
  * - background noise counts (`MOVING`, `QUIET`) queued off the judge's active focus.
  */
@@ -132,17 +149,21 @@ data class JudgeDigest(
     val backgroundQueueCount: Int,
     val entries: List<AgentRollupEntry>,
     val headline: String,
+    val preemptedPreviousAgentId: String? = null,
+    val deferredCount: Int = 0,
 )
 
 /**
  * Pure-Kotlin critical-path priority scheduler & attention throttle for the judge role.
  *
- * - Deduplicates repeated/burst pings per agentId (keeping the latest state and counting collapsed pings).
- * - Identical repeated summaries do NOT advance `lastMovementAtMs`, so spammy heartbeats cannot mask a stall.
- * - Promotes `MOVING` agents to `STALLED` once `nowMs - lastMovementAtMs >= stallThresholdMs`.
- * - Prioritizes deterministically: `NEEDS_JUDGE` > `BLOCKED` > `STALLED` > `MOVING` > `QUIET`,
- *   then oldest `lastMovementAtMs` (anti-starvation), then highest `burstCount`, then `agentId`.
- * - Surfaces at most 1 `activeDecision` at a time and holds the rest calmly in the waiting queue.
+ * Hardened against red-team failure modes:
+ * - **Preemption:** `P0_BLOCKER` preempts a lower-tier pinned decision; equal/lower tiers never thrash mid-read.
+ * - **Goodhart-resistant stall detection:** When a `progressToken` (receipt/milestone hash) is present,
+ *   changing summary text alone does NOT advance `lastMovementAtMs`.
+ * - **Blast-radius ordering:** `severity` -> `downstreamBlockedCount` (desc) -> `lastMovementAtMs` (asc)
+ *   -> `burstCount` (desc) -> `agentId` (asc).
+ * - **Critical-path preserving eviction:** Evicts `QUIET`, then `MOVING`, before ever touching critical-path lanes.
+ * - **Batch windows & defer:** When `judgeWindowOpen == false`, only `P0_BLOCKER` breaks through immediately.
  */
 class JudgeAgentRollupScheduler(
     private val stallThresholdMs: Long = 10 * 60_000L,
@@ -164,18 +185,26 @@ class JudgeAgentRollupScheduler(
         actionKey: String? = null,
         actionText: String? = null,
         actionPkg: String? = null,
+        severity: JudgeSeverity = if (needsJudgeAction) JudgeSeverity.P2_REVIEW else JudgeSeverity.P3_INFO,
+        downstreamBlockedCount: Int = 0,
+        progressToken: String? = null,
+        judgeWindowOpen: Boolean = true,
     ): JudgeDigest = synchronized(lock) {
-        val cleanId = agentId.trim().ifEmpty { return@synchronized buildDigestLocked(nowMs) }
+        val cleanId = agentId.trim().ifEmpty { return@synchronized buildDigestLocked(nowMs, judgeWindowOpen) }
         val cleanName = displayName.trim().ifEmpty { cleanId }
         val cleanSummary = summary.trim()
         val prev = pulses[cleanId]
         val normalizedState = if (needsJudgeAction) AgentLaneState.NEEDS_JUDGE else reportedState
+        val cleanToken = progressToken?.trim()?.takeIf { it.isNotEmpty() }
+        val effectiveToken = cleanToken ?: prev?.progressToken
 
         val isRealMovement = when {
             prev == null -> true
-            !prev.summary.equals(cleanSummary, ignoreCase = true) -> true
             prev.state != normalizedState -> true
             prev.needsJudgeAction != needsJudgeAction -> true
+            // When a progress token / milestone receipt is tracked, text churn alone NEVER counts as movement.
+            prev.progressToken != null || cleanToken != null -> cleanToken != null && cleanToken != prev.progressToken
+            !prev.summary.equals(cleanSummary, ignoreCase = true) -> true
             prev.actionText != actionText -> true
             else -> false
         }
@@ -201,19 +230,33 @@ class JudgeAgentRollupScheduler(
             actionText = actionText ?: prev?.actionText,
             actionPkg = actionPkg ?: prev?.actionPkg,
             burstCount = burstCount,
+            severity = severity,
+            downstreamBlockedCount = maxOf(0, downstreamBlockedCount),
+            progressToken = effectiveToken,
+            deferredUntilMs = if (needsJudgeAction && prev?.needsJudgeAction == false) 0L else (prev?.deferredUntilMs ?: 0L),
         )
 
-        while (pulses.size > maxTrackedAgents) {
-            val evictKey = pulses.keys.firstOrNull { it != activeAgentId } ?: pulses.keys.firstOrNull() ?: break
-            pulses.remove(evictKey)
-            if (evictKey == activeAgentId) activeAgentId = null
-        }
+        evictIfNeededLocked(nowMs)
+        buildDigestLocked(nowMs, judgeWindowOpen)
+    }
 
-        buildDigestLocked(nowMs)
+    /** Snoozes [agentId] for [deferMs] so it leaves the active slot without dropping its state. */
+    fun defer(
+        agentId: String,
+        nowMs: Long,
+        deferMs: Long,
+        judgeWindowOpen: Boolean = true,
+    ): JudgeDigest = synchronized(lock) {
+        val prev = pulses[agentId]
+        if (prev != null) {
+            pulses[agentId] = prev.copy(deferredUntilMs = nowMs + maxOf(0L, deferMs))
+        }
+        if (activeAgentId == agentId) activeAgentId = null
+        buildDigestLocked(nowMs, judgeWindowOpen)
     }
 
     /** Marks [agentId] handled/quiet and advances the single-focus queue to the next critical-path item. */
-    fun acknowledge(agentId: String, nowMs: Long): JudgeDigest = synchronized(lock) {
+    fun acknowledge(agentId: String, nowMs: Long, judgeWindowOpen: Boolean = true): JudgeDigest = synchronized(lock) {
         val prev = pulses[agentId]
         if (prev != null) {
             pulses[agentId] = prev.copy(
@@ -222,17 +265,19 @@ class JudgeAgentRollupScheduler(
                 actionKey = null,
                 actionText = null,
                 actionPkg = null,
+                downstreamBlockedCount = 0,
+                deferredUntilMs = 0L,
                 lastMovementAtMs = maxOf(prev.lastMovementAtMs, nowMs),
                 lastUpdateAtMs = maxOf(prev.lastUpdateAtMs, nowMs),
             )
         }
         if (activeAgentId == agentId) activeAgentId = null
-        buildDigestLocked(nowMs)
+        buildDigestLocked(nowMs, judgeWindowOpen)
     }
 
     /** Resolves whichever decision is currently pinned as [JudgeDigest.activeDecision] and promotes the next one. */
-    fun resolveActiveDecision(nowMs: Long): JudgeDigest = synchronized(lock) {
-        val currentId = activeAgentId ?: buildDigestLocked(nowMs).activeDecision?.agentId
+    fun resolveActiveDecision(nowMs: Long, judgeWindowOpen: Boolean = true): JudgeDigest = synchronized(lock) {
+        val currentId = activeAgentId ?: buildDigestLocked(nowMs, judgeWindowOpen).activeDecision?.agentId
         if (currentId != null) {
             val prev = pulses[currentId]
             if (prev != null) {
@@ -242,21 +287,42 @@ class JudgeAgentRollupScheduler(
                     actionKey = null,
                     actionText = null,
                     actionPkg = null,
+                    downstreamBlockedCount = 0,
+                    deferredUntilMs = 0L,
                     lastMovementAtMs = maxOf(prev.lastMovementAtMs, nowMs),
                     lastUpdateAtMs = maxOf(prev.lastUpdateAtMs, nowMs),
                 )
             }
             activeAgentId = null
         }
-        buildDigestLocked(nowMs)
+        buildDigestLocked(nowMs, judgeWindowOpen)
     }
 
-    fun snapshot(nowMs: Long): JudgeDigest = synchronized(lock) { buildDigestLocked(nowMs) }
+    fun snapshot(nowMs: Long, judgeWindowOpen: Boolean = true): JudgeDigest = synchronized(lock) {
+        buildDigestLocked(nowMs, judgeWindowOpen)
+    }
 
     fun clear(): Unit = synchronized(lock) {
         pulses.clear()
         activeAgentId = null
         totalIngestedPings = 0
+    }
+
+    private fun evictIfNeededLocked(nowMs: Long) {
+        while (pulses.size > maxTrackedAgents) {
+            val candidateKey = pulses.entries
+                .filter { it.key != activeAgentId }
+                .minWithOrNull(
+                    compareBy<Map.Entry<String, AgentPulse>>(
+                        { -effectiveStateOf(it.value, nowMs).priorityRank }, // QUIET (4) evicted first, NEEDS_JUDGE (0) last
+                        { it.value.downstreamBlockedCount },                 // zero blast radius evicted before blockers
+                        { -it.value.severity.rank },                         // P3 evicted before P0
+                        { it.value.lastUpdateAtMs },                         // oldest stale entry first
+                    ),
+                )?.key ?: break
+            pulses.remove(candidateKey)
+            if (candidateKey == activeAgentId) activeAgentId = null
+        }
     }
 
     private fun effectiveStateOf(pulse: AgentPulse, nowMs: Long): AgentLaneState {
@@ -267,20 +333,40 @@ class JudgeAgentRollupScheduler(
         return if (elapsed >= stallThresholdMs) AgentLaneState.STALLED else AgentLaneState.MOVING
     }
 
-    private fun buildDigestLocked(nowMs: Long): JudgeDigest {
+    private fun buildDigestLocked(nowMs: Long, judgeWindowOpen: Boolean): JudgeDigest {
         val evaluated = pulses.values.map { p -> p to effectiveStateOf(p, nowMs) }
             .sortedWith(
                 compareBy<Pair<AgentPulse, AgentLaneState>>(
                     { it.second.priorityRank },
+                    { it.first.severity.rank },
+                    { -it.first.downstreamBlockedCount },
                     { it.first.lastMovementAtMs },
                     { -it.first.burstCount },
                     { it.first.agentId },
                 ),
             )
 
-        val needsJudgeCandidates = evaluated.filter { it.second == AgentLaneState.NEEDS_JUDGE }
-        val pinned = activeAgentId?.let { id -> needsJudgeCandidates.firstOrNull { it.first.agentId == id } }
-        val chosen = pinned ?: needsJudgeCandidates.firstOrNull()
+        val eligibleForActive = evaluated.filter { (p, state) ->
+            state == AgentLaneState.NEEDS_JUDGE &&
+                p.deferredUntilMs <= nowMs &&
+                (judgeWindowOpen || p.severity == JudgeSeverity.P0_BLOCKER)
+        }
+
+        val previousPinned = activeAgentId?.let { id -> eligibleForActive.firstOrNull { it.first.agentId == id } }
+        val topCandidate = eligibleForActive.firstOrNull()
+
+        var preemptedId: String? = null
+        val chosen = when {
+            previousPinned == null -> topCandidate
+            topCandidate != null &&
+                topCandidate.first.agentId != previousPinned.first.agentId &&
+                topCandidate.first.severity == JudgeSeverity.P0_BLOCKER &&
+                previousPinned.first.severity != JudgeSeverity.P0_BLOCKER -> {
+                preemptedId = previousPinned.first.agentId
+                topCandidate
+            }
+            else -> previousPinned
+        }
         activeAgentId = chosen?.first?.agentId
 
         val activeDecision = chosen?.let { (p, state) ->
@@ -295,6 +381,8 @@ class JudgeAgentRollupScheduler(
                 lastMovementAtMs = p.lastMovementAtMs,
                 staleForMs = (nowMs - p.lastMovementAtMs).coerceAtLeast(0L),
                 burstCount = p.burstCount,
+                severity = p.severity,
+                downstreamBlockedCount = p.downstreamBlockedCount,
             )
         }
 
@@ -309,6 +397,9 @@ class JudgeAgentRollupScheduler(
                 staleForMs = (nowMs - p.lastMovementAtMs).coerceAtLeast(0L),
                 burstCount = p.burstCount,
                 isActiveDecision = activeDecision?.agentId == p.agentId,
+                severity = p.severity,
+                downstreamBlockedCount = p.downstreamBlockedCount,
+                isDeferred = p.deferredUntilMs > nowMs,
             )
         }
 
@@ -317,6 +408,7 @@ class JudgeAgentRollupScheduler(
         val stalledCount = evaluated.count { it.second == AgentLaneState.STALLED }
         val movingCount = evaluated.count { it.second == AgentLaneState.MOVING }
         val quietCount = evaluated.count { it.second == AgentLaneState.QUIET }
+        val deferredCount = entries.count { it.isDeferred }
 
         val waitingCritical = entries.filter {
             !it.isActiveDecision && (
@@ -327,15 +419,18 @@ class JudgeAgentRollupScheduler(
         }
         val waitingSummaries = waitingCritical.take(maxWaitingSummaries).map { entry ->
             val badge = entry.effectiveState.label
+            val blocksTag = if (entry.downstreamBlockedCount > 0) " blocks=${entry.downstreamBlockedCount}" else ""
+            val deferTag = if (entry.isDeferred) " deferred" else ""
             val detail = entry.summary.take(60)
-            "[$badge] ${entry.displayName}: $detail"
+            "[$badge ${entry.severity.label}$blocksTag$deferTag] ${entry.displayName}: $detail"
         }
 
         val backgroundCount = movingCount + quietCount
         val deduped = (totalIngestedPings - pulses.size).coerceAtLeast(0)
 
-        val parts = ArrayList<String>(4)
-        if (activeDecision != null) parts.add("1 active")
+        val parts = ArrayList<String>(5)
+        if (activeDecision != null) parts.add("1 active (${activeDecision.severity.label})")
+        if (preemptedId != null) parts.add("preempted $preemptedId")
         if (waitingCritical.isNotEmpty()) parts.add("${waitingCritical.size} waiting")
         if (stalledCount > 0) parts.add("$stalledCount stalled")
         if (blockedCount > 0) parts.add("$blockedCount blocked")
@@ -358,6 +453,8 @@ class JudgeAgentRollupScheduler(
             backgroundQueueCount = backgroundCount,
             entries = entries,
             headline = headline,
+            preemptedPreviousAgentId = preemptedId,
+            deferredCount = deferredCount,
         )
     }
 }

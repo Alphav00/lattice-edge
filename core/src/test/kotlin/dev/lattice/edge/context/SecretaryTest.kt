@@ -145,4 +145,104 @@ class SecretaryTest {
         assertEquals(listOf("z-agent", "a-agent", "m-agent", "blk", "bg-moving", "bg-quiet"), digest.entries.map { it.agentId })
         assertEquals("z-agent", digest.activeDecision?.agentId)
     }
+
+    @Test fun rt1_p0_blocker_preempts_lower_tier_pin_without_dropping_it() {
+        val scheduler = JudgeAgentRollupScheduler(stallThresholdMs = 60_000L)
+        val t0 = 100_000L
+        scheduler.recordUpdate("cosmetic", "Cosmetic", "Typo review", t0, AgentLaneState.NEEDS_JUDGE, severity = JudgeSeverity.P3_INFO)
+        // Equal/lower tier arriving mid-read MUST NOT preempt the pin (anti-thrash).
+        val noPreempt = scheduler.recordUpdate("normal-pr", "Normal", "Standard PR", t0 + 1_000L, AgentLaneState.NEEDS_JUDGE, severity = JudgeSeverity.P2_REVIEW)
+        assertEquals("cosmetic", noPreempt.activeDecision?.agentId)
+        assertEquals(null, noPreempt.preemptedPreviousAgentId)
+
+        // P0 blocker MUST preempt immediately while keeping cosmetic in the waiting queue.
+        val preempted = scheduler.recordUpdate("outage-p0", "Outage", "Deploy broken", t0 + 2_000L, AgentLaneState.NEEDS_JUDGE, severity = JudgeSeverity.P0_BLOCKER, downstreamBlockedCount = 4)
+        assertEquals("outage-p0", preempted.activeDecision?.agentId)
+        assertEquals("cosmetic", preempted.preemptedPreviousAgentId)
+        assertEquals(2, preempted.waitingQueueCount)
+        assertTrue(preempted.headline.contains("preempted cosmetic"))
+    }
+
+    @Test fun rt2_spinning_string_churn_cannot_mask_a_stall_when_progress_token_is_unchanged() {
+        val scheduler = JudgeAgentRollupScheduler(stallThresholdMs = 10_000L)
+        val t0 = 50_000L
+        scheduler.recordUpdate("spinner", "LoopBot", "Running step 1", t0, AgentLaneState.MOVING, progressToken = "sha-abc")
+        // Adversarial text churn with identical milestone token MUST NOT reset lastMovementAtMs.
+        for (i in 2..15) {
+            scheduler.recordUpdate("spinner", "LoopBot", "Running step $i", t0 + i * 1_000L, AgentLaneState.MOVING, progressToken = "sha-abc")
+        }
+        val stalled = scheduler.snapshot(t0 + 15_000L)
+        val entry = stalled.entries.single()
+        assertEquals(AgentLaneState.STALLED, entry.effectiveState)
+        assertEquals(t0, entry.lastMovementAtMs)
+        assertEquals(15_000L, entry.staleForMs)
+        assertEquals(15, entry.burstCount)
+
+        // A genuinely new progress token resets movement and clears STALLED.
+        val recovered = scheduler.recordUpdate("spinner", "LoopBot", "Tests green", t0 + 20_000L, AgentLaneState.MOVING, progressToken = "sha-def")
+        assertEquals(AgentLaneState.MOVING, recovered.entries.single().effectiveState)
+        assertEquals(t0 + 20_000L, recovered.entries.single().lastMovementAtMs)
+    }
+
+    @Test fun rt3_blast_radius_outranks_older_isolated_agent_and_tags_waiting_summary() {
+        val scheduler = JudgeAgentRollupScheduler(stallThresholdMs = 60_000L)
+        val t0 = 200_000L
+        scheduler.recordUpdate("iso-old", "Isolated", "Old solo task", t0, AgentLaneState.BLOCKED, downstreamBlockedCount = 0)
+        scheduler.recordUpdate("hub-new", "HubToken", "Token freezes 5 lanes", t0 + 5_000L, AgentLaneState.BLOCKED, downstreamBlockedCount = 5)
+
+        val digest = scheduler.snapshot(t0 + 6_000L)
+        assertEquals(listOf("hub-new", "iso-old"), digest.entries.map { it.agentId })
+        assertTrue(digest.waitingQueueSummary.first().contains("blocks=5"))
+    }
+
+    @Test fun rt4_eviction_storm_drops_quiet_noise_and_preserves_all_critical_lanes() {
+        val scheduler = JudgeAgentRollupScheduler(stallThresholdMs = 10_000L, maxTrackedAgents = 64)
+        val t0 = 300_000L
+        // 6 critical lanes inserted first (oldest LRU positions).
+        scheduler.recordUpdate("crit-judge", "J1", "Need P0 call", t0, AgentLaneState.NEEDS_JUDGE, severity = JudgeSeverity.P0_BLOCKER)
+        scheduler.recordUpdate("crit-block", "B1", "Blocked CI", t0, AgentLaneState.BLOCKED, downstreamBlockedCount = 3)
+        scheduler.recordUpdate("crit-stall", "S1", "No movement", t0, AgentLaneState.MOVING)
+        scheduler.recordUpdate("crit-judge2", "J2", "Need P1 call", t0, AgentLaneState.NEEDS_JUDGE, severity = JudgeSeverity.P1_SHIP)
+        scheduler.recordUpdate("crit-block2", "B2", "Blocked dep", t0, AgentLaneState.BLOCKED, downstreamBlockedCount = 1)
+        scheduler.recordUpdate("crit-stall2", "S2", "No movement 2", t0, AgentLaneState.MOVING)
+
+        // Flood with 64 QUIET noise agents (total 70 > cap 64) after stall threshold has passed.
+        val afterStorm = t0 + 20_000L
+        for (i in 1..64) {
+            scheduler.recordUpdate("quiet-$i", "Q$i", "idle noise $i", afterStorm, AgentLaneState.QUIET)
+        }
+
+        val digest = scheduler.snapshot(afterStorm)
+        assertEquals(64, digest.totalAgents)
+        val survivingIds = digest.entries.map { it.agentId }.toSet()
+        for (id in listOf("crit-judge", "crit-block", "crit-stall", "crit-judge2", "crit-block2", "crit-stall2")) {
+            assertTrue("Expected critical lane $id to survive eviction storm", survivingIds.contains(id))
+        }
+        assertEquals(6, digest.waitingQueueCount + (if (digest.activeDecision != null) 1 else 0))
+    }
+
+    @Test fun rt5_closed_batch_window_holds_p2_and_allows_p0_plus_defer_snooze() {
+        val scheduler = JudgeAgentRollupScheduler(stallThresholdMs = 60_000L)
+        val t0 = 400_000L
+        scheduler.recordUpdate("review-p2", "Review", "PR needs look", t0, AgentLaneState.NEEDS_JUDGE, severity = JudgeSeverity.P2_REVIEW)
+
+        // Closed deep-work batch window holds P2 calmly off active focus.
+        val closedDigest = scheduler.snapshot(t0 + 1_000L, judgeWindowOpen = false)
+        assertEquals(null, closedDigest.activeDecision)
+        assertEquals(1, closedDigest.waitingQueueCount)
+
+        // P0 breaks through even when batch window is closed.
+        val p0Break = scheduler.recordUpdate("p0-fire", "Fire", "Prod down", t0 + 2_000L, AgentLaneState.NEEDS_JUDGE, severity = JudgeSeverity.P0_BLOCKER, judgeWindowOpen = false)
+        assertEquals("p0-fire", p0Break.activeDecision?.agentId)
+
+        // Deferring P0 snoozes it until expiry without deleting it.
+        val deferred = scheduler.defer("p0-fire", nowMs = t0 + 3_000L, deferMs = 10_000L, judgeWindowOpen = true)
+        assertEquals(1, deferred.deferredCount)
+        assertEquals("review-p2", deferred.activeDecision?.agentId)
+
+        // Once snooze expires, P0 re-enters eligible queue and preempts P2 again.
+        val expired = scheduler.snapshot(t0 + 13_000L, judgeWindowOpen = true)
+        assertEquals(0, expired.deferredCount)
+        assertEquals("p0-fire", expired.activeDecision?.agentId)
+    }
 }
