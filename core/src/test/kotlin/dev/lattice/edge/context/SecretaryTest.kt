@@ -325,4 +325,88 @@ class SecretaryTest {
         assertTrue(line.contains("Beta — needs your tap (high priority, blocks 2 tasks):"))
         assertTrue(line.contains("external partner team"))
     }
+
+    @Test fun mode_defaults_to_secretary_and_cycles_cleanly() {
+        val scheduler = JudgeAgentRollupScheduler()
+        assertEquals(JudgeAgentMode.SECRETARY, scheduler.currentMode())
+        assertEquals(JudgeAgentMode.ADVOCATE, scheduler.cycleMode())
+        assertEquals(JudgeAgentMode.AUTOPOETIC, scheduler.cycleMode())
+        assertEquals(JudgeAgentMode.SECRETARY, scheduler.cycleMode())
+        assertEquals(JudgeAgentMode.ADVOCATE, scheduler.setMode(JudgeAgentMode.ADVOCATE))
+        assertEquals(JudgeAgentMode.ADVOCATE, scheduler.currentMode())
+    }
+
+    @Test fun secretary_mode_omits_recommendation_while_advocate_attaches_one() {
+        val scheduler = JudgeAgentRollupScheduler(stallThresholdMs = 60_000L)
+        val t0 = 800_000L
+        scheduler.recordUpdate("noise", "Worker Noise", "heartbeat", t0, AgentLaneState.MOVING)
+        val secDigest = scheduler.recordUpdate(
+            "blocker",
+            "Release Gate",
+            "Need go/no-go",
+            t0 + 1_000L,
+            AgentLaneState.NEEDS_JUDGE,
+            severity = JudgeSeverity.P0_BLOCKER,
+        )
+        assertEquals(JudgeAgentMode.SECRETARY, secDigest.mode)
+        assertEquals("blocker", secDigest.activeDecision?.agentId)
+        assertEquals(null, secDigest.activeDecision?.recommendation)
+
+        scheduler.setMode(JudgeAgentMode.ADVOCATE)
+        val advDigest = scheduler.snapshot(t0 + 2_000L, judgeWindowOpen = true)
+        assertEquals(JudgeAgentMode.ADVOCATE, advDigest.mode)
+        val rec = advDigest.activeDecision?.recommendation
+        assertTrue(rec != null)
+        assertTrue(rec!!.action.isNotBlank())
+        assertTrue(rec.rationale.isNotBlank())
+        assertTrue(rec.tradeOff.isNotBlank())
+    }
+
+    @Test fun autopoetic_mode_bounds_retries_and_trips_circuit_breaker_to_secretary() {
+        val scheduler = JudgeAgentRollupScheduler(stallThresholdMs = 60_000L, maxSelfCorrectRetries = 2)
+        val t0 = 900_000L
+        scheduler.setMode(JudgeAgentMode.AUTOPOETIC)
+        scheduler.recordUpdate("loop", "Stalled Worker", "waiting", t0, AgentLaneState.STALLED)
+
+        val r1 = scheduler.attemptAutopoeticRecovery("loop", t0 + 1_000L, isReversibleLoop = true)
+        assertTrue(r1.handledInternally)
+        assertFalse(r1.escalatedToJudge)
+        assertEquals(1, r1.retryCount)
+        assertEquals(JudgeAgentMode.AUTOPOETIC, r1.effectiveModeAfter)
+
+        val r2 = scheduler.attemptAutopoeticRecovery("loop", t0 + 2_000L, isReversibleLoop = true)
+        assertTrue(r2.handledInternally)
+        assertFalse(r2.escalatedToJudge)
+        assertEquals(2, r2.retryCount)
+        assertEquals(JudgeAgentMode.AUTOPOETIC, r2.effectiveModeAfter)
+
+        // 3rd attempt exhausts retry cap and trips circuit breaker back to SECRETARY / Judge.
+        val r3 = scheduler.attemptAutopoeticRecovery("loop", t0 + 3_000L, isReversibleLoop = true)
+        assertFalse(r3.handledInternally)
+        assertTrue(r3.escalatedToJudge)
+        assertEquals(2, r3.retryCount)
+        assertEquals(JudgeAgentMode.SECRETARY, r3.effectiveModeAfter)
+        assertEquals(JudgeAgentMode.SECRETARY, scheduler.currentMode())
+        assertEquals("loop", r3.digest.activeDecision?.agentId)
+    }
+
+    @Test fun autopoetic_mode_refuses_policy_gate_and_non_reversible_actions() {
+        val scheduler = JudgeAgentRollupScheduler(stallThresholdMs = 60_000L, maxSelfCorrectRetries = 2)
+        val t0 = 950_000L
+        scheduler.setMode(JudgeAgentMode.AUTOPOETIC)
+        scheduler.recordUpdate("gated", "External Write", "needs approval", t0, AgentLaneState.BLOCKED)
+
+        val gated = scheduler.attemptAutopoeticRecovery("gated", t0 + 1_000L, isReversibleLoop = true, policyGateHit = true)
+        assertFalse(gated.handledInternally)
+        assertTrue(gated.escalatedToJudge)
+        assertEquals(0, gated.retryCount)
+        assertEquals(JudgeAgentMode.SECRETARY, gated.effectiveModeAfter)
+
+        scheduler.setMode(JudgeAgentMode.AUTOPOETIC)
+        val nonRev = scheduler.attemptAutopoeticRecovery("gated", t0 + 2_000L, isReversibleLoop = false, policyGateHit = false)
+        assertFalse(nonRev.handledInternally)
+        assertTrue(nonRev.escalatedToJudge)
+        assertEquals(0, nonRev.retryCount)
+        assertEquals(JudgeAgentMode.SECRETARY, nonRev.effectiveModeAfter)
+    }
 }

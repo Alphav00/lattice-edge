@@ -215,6 +215,43 @@ enum class JudgeSeverity(val rank: Int, val label: String) {
     P3_INFO(3, "P3"),
 }
 
+/**
+ * Explicit 3-tier operating mode hierarchy for multi-agent oversight:
+ * - [SECRETARY]: filter noise, enforce allowlist/batch window, surface only judge-worthy items (safe default).
+ * - [ADVOCATE]: rank critical-path blockers and attach a concrete recommended action, rationale, and trade-off.
+ * - [AUTOPOETIC]: bounded self-correction for safe reversible stalled loops with a hard retry cap + circuit breaker
+ *   that escalates back to [SECRETARY]/Judge when exhausted or when any policy/approval gate is hit.
+ */
+enum class JudgeAgentMode(val label: String) {
+    SECRETARY("Secretary"),
+    ADVOCATE("Advocate"),
+    AUTOPOETIC("Autopoetic");
+
+    fun next(): JudgeAgentMode = when (this) {
+        SECRETARY -> ADVOCATE
+        ADVOCATE -> AUTOPOETIC
+        AUTOPOETIC -> SECRETARY
+    }
+}
+
+/** Concrete recommendation payload attached to [JudgeDecisionItem] in [JudgeAgentMode.ADVOCATE] mode. */
+data class JudgeRecommendation(
+    val action: String,
+    val rationale: String,
+    val tradeOff: String,
+)
+
+/** Receipt returned by [JudgeAgentRollupScheduler.attemptAutopoeticRecovery]. */
+data class AutopoeticOutcome(
+    val handledInternally: Boolean,
+    val retryCount: Int,
+    val maxRetries: Int,
+    val escalatedToJudge: Boolean,
+    val effectiveModeAfter: JudgeAgentMode,
+    val reason: String,
+    val digest: JudgeDigest,
+)
+
 /** Latest deduplicated state of one agent/source tracked by [JudgeAgentRollupScheduler]. */
 data class AgentPulse(
     val agentId: String,
@@ -248,6 +285,7 @@ data class JudgeDecisionItem(
     val burstCount: Int,
     val severity: JudgeSeverity = JudgeSeverity.P2_REVIEW,
     val downstreamBlockedCount: Int = 0,
+    val recommendation: JudgeRecommendation? = null,
 )
 
 /** Per-agent row inside [JudgeDigest], ordered on the critical path. */
@@ -289,6 +327,8 @@ data class JudgeDigest(
     val headline: String,
     val preemptedPreviousAgentId: String? = null,
     val deferredCount: Int = 0,
+    val mode: JudgeAgentMode = JudgeAgentMode.SECRETARY,
+    val autopoeticRetriesUsed: Int = 0,
 )
 
 /**
@@ -307,11 +347,124 @@ class JudgeAgentRollupScheduler(
     private val stallThresholdMs: Long = 10 * 60_000L,
     private val maxTrackedAgents: Int = 64,
     private val maxWaitingSummaries: Int = 8,
+    private val maxSelfCorrectRetries: Int = 2,
 ) {
     private val lock = Any()
     private val pulses = LinkedHashMap<String, AgentPulse>(16, 0.75f, true)
+    private val selfCorrectRetries = HashMap<String, Int>()
     private var activeAgentId: String? = null
     private var totalIngestedPings: Int = 0
+    @Volatile private var mode: JudgeAgentMode = JudgeAgentMode.SECRETARY
+
+    fun currentMode(): JudgeAgentMode = mode
+
+    fun setMode(newMode: JudgeAgentMode): JudgeAgentMode = synchronized(lock) {
+        mode = newMode
+        mode
+    }
+
+    fun cycleMode(): JudgeAgentMode = synchronized(lock) {
+        mode = mode.next()
+        mode
+    }
+
+    /**
+     * Bounded self-correction for [JudgeAgentMode.AUTOPOETIC] mode.
+     * - Only auto-defers/retries safe, reversible loops when no policy/approval gate is hit.
+     * - When retries are exhausted or a gate is hit, the circuit breaker trips back to [JudgeAgentMode.SECRETARY]
+     *   and escalates the item to the Judge (`NEEDS_JUDGE`). Never bypasses hard gates or fires external writes.
+     */
+    fun attemptAutopoeticRecovery(
+        agentId: String,
+        nowMs: Long,
+        isReversibleLoop: Boolean,
+        policyGateHit: Boolean = false,
+        deferMs: Long = 10 * 60_000L,
+        judgeWindowOpen: Boolean = true,
+    ): AutopoeticOutcome = synchronized(lock) {
+        val prev = pulses[agentId]
+            ?: return@synchronized AutopoeticOutcome(
+                handledInternally = false,
+                retryCount = 0,
+                maxRetries = maxSelfCorrectRetries,
+                escalatedToJudge = false,
+                effectiveModeAfter = mode,
+                reason = "unknown agent",
+                digest = buildDigestLocked(nowMs, judgeWindowOpen),
+            )
+
+        if (mode != JudgeAgentMode.AUTOPOETIC) {
+            return@synchronized AutopoeticOutcome(
+                handledInternally = false,
+                retryCount = selfCorrectRetries[agentId] ?: 0,
+                maxRetries = maxSelfCorrectRetries,
+                escalatedToJudge = true,
+                effectiveModeAfter = mode,
+                reason = "mode is ${mode.label}; manual judge review required",
+                digest = buildDigestLocked(nowMs, judgeWindowOpen),
+            )
+        }
+
+        if (policyGateHit || !isReversibleLoop) {
+            mode = JudgeAgentMode.SECRETARY
+            val escalatedSeverity = if (prev.severity == JudgeSeverity.P0_BLOCKER) JudgeSeverity.P0_BLOCKER else JudgeSeverity.P1_SHIP
+            pulses[agentId] = prev.copy(
+                state = AgentLaneState.NEEDS_JUDGE,
+                needsJudgeAction = true,
+                severity = escalatedSeverity,
+                deferredUntilMs = 0L,
+                lastUpdateAtMs = maxOf(prev.lastUpdateAtMs, nowMs),
+            )
+            return@synchronized AutopoeticOutcome(
+                handledInternally = false,
+                retryCount = selfCorrectRetries[agentId] ?: 0,
+                maxRetries = maxSelfCorrectRetries,
+                escalatedToJudge = true,
+                effectiveModeAfter = mode,
+                reason = if (policyGateHit) "policy gate hit — circuit breaker escalated to Secretary" else "non-reversible action — escalated to Secretary",
+                digest = buildDigestLocked(nowMs, judgeWindowOpen),
+            )
+        }
+
+        val used = selfCorrectRetries[agentId] ?: 0
+        if (used >= maxSelfCorrectRetries) {
+            mode = JudgeAgentMode.SECRETARY
+            val escalatedSeverity = if (prev.severity == JudgeSeverity.P0_BLOCKER) JudgeSeverity.P0_BLOCKER else JudgeSeverity.P1_SHIP
+            pulses[agentId] = prev.copy(
+                state = AgentLaneState.NEEDS_JUDGE,
+                needsJudgeAction = true,
+                severity = escalatedSeverity,
+                deferredUntilMs = 0L,
+                lastUpdateAtMs = maxOf(prev.lastUpdateAtMs, nowMs),
+            )
+            return@synchronized AutopoeticOutcome(
+                handledInternally = false,
+                retryCount = used,
+                maxRetries = maxSelfCorrectRetries,
+                escalatedToJudge = true,
+                effectiveModeAfter = mode,
+                reason = "retry cap ($maxSelfCorrectRetries) exhausted — circuit breaker escalated to Secretary",
+                digest = buildDigestLocked(nowMs, judgeWindowOpen),
+            )
+        }
+
+        val nextCount = used + 1
+        selfCorrectRetries[agentId] = nextCount
+        pulses[agentId] = prev.copy(
+            deferredUntilMs = nowMs + maxOf(0L, deferMs),
+            lastUpdateAtMs = maxOf(prev.lastUpdateAtMs, nowMs),
+        )
+        if (activeAgentId == agentId) activeAgentId = null
+        AutopoeticOutcome(
+            handledInternally = true,
+            retryCount = nextCount,
+            maxRetries = maxSelfCorrectRetries,
+            escalatedToJudge = false,
+            effectiveModeAfter = mode,
+            reason = "auto-deferred safe reversible loop (attempt $nextCount/$maxSelfCorrectRetries)",
+            digest = buildDigestLocked(nowMs, judgeWindowOpen),
+        )
+    }
 
     fun recordUpdate(
         agentId: String,
@@ -389,6 +542,7 @@ class JudgeAgentRollupScheduler(
         if (prev != null) {
             pulses[agentId] = prev.copy(deferredUntilMs = nowMs + maxOf(0L, deferMs))
         }
+        selfCorrectRetries.remove(agentId)
         if (activeAgentId == agentId) activeAgentId = null
         buildDigestLocked(nowMs, judgeWindowOpen)
     }
@@ -431,6 +585,7 @@ class JudgeAgentRollupScheduler(
                     lastUpdateAtMs = maxOf(prev.lastUpdateAtMs, nowMs),
                 )
             }
+            selfCorrectRetries.remove(currentId)
             activeAgentId = null
         }
         buildDigestLocked(nowMs, judgeWindowOpen)
@@ -442,8 +597,10 @@ class JudgeAgentRollupScheduler(
 
     fun clear(): Unit = synchronized(lock) {
         pulses.clear()
+        selfCorrectRetries.clear()
         activeAgentId = null
         totalIngestedPings = 0
+        mode = JudgeAgentMode.SECRETARY
     }
 
     private fun evictIfNeededLocked(nowMs: Long) {
@@ -521,6 +678,11 @@ class JudgeAgentRollupScheduler(
                 burstCount = p.burstCount,
                 severity = p.severity,
                 downstreamBlockedCount = p.downstreamBlockedCount,
+                recommendation = if (mode == JudgeAgentMode.ADVOCATE || mode == JudgeAgentMode.AUTOPOETIC) {
+                    buildRecommendation(p)
+                } else {
+                    null
+                },
             )
         }
 
@@ -616,6 +778,27 @@ class JudgeAgentRollupScheduler(
             headline = headline,
             preemptedPreviousAgentId = preemptedId,
             deferredCount = deferredCount,
+            mode = mode,
+            autopoeticRetriesUsed = selfCorrectRetries.values.sum(),
         )
+    }
+
+    private fun buildRecommendation(p: AgentPulse): JudgeRecommendation {
+        val action = when {
+            p.severity == JudgeSeverity.P0_BLOCKER -> "Resolve or approve immediately"
+            p.downstreamBlockedCount >= 2 -> "Unblock first (${p.downstreamBlockedCount} tasks waiting)"
+            !p.actionText.isNullOrBlank() -> "Send drafted reply or defer 2h"
+            else -> "Review summary and mark handled"
+        }
+        val rationale = when {
+            p.severity == JudgeSeverity.P0_BLOCKER -> "Marked urgent; holding it back risks stalling active work."
+            p.downstreamBlockedCount > 0 -> "Highest blast radius on the queue (${p.downstreamBlockedCount} downstream tasks)."
+            else -> "Next highest-priority item once urgent blockers are cleared."
+        }
+        val tradeOff = when {
+            p.severity == JudgeSeverity.P0_BLOCKER -> "Interrupts focus now vs. risking a wider outage or stall."
+            else -> "Takes ~10s now vs. batching into your next check-in window."
+        }
+        return JudgeRecommendation(action = action, rationale = rationale, tradeOff = tradeOff)
     }
 }

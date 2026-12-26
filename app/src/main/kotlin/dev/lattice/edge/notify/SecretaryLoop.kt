@@ -16,6 +16,7 @@ import dev.lattice.edge.context.BoundedReplyCache
 import dev.lattice.edge.context.CoreGatePolicy
 import dev.lattice.edge.context.GateDecision
 import dev.lattice.edge.context.JudgeActionCoordinator
+import dev.lattice.edge.context.JudgeAgentMode
 import dev.lattice.edge.context.JudgeAgentRollupScheduler
 import dev.lattice.edge.context.JudgeDigest
 import dev.lattice.edge.context.JudgeSeverity
@@ -78,6 +79,7 @@ object SecretaryLoop {
     const val ACTION_DEFER = "dev.lattice.edge.SECRETARY_DEFER"
     const val ACTION_SKIP = "dev.lattice.edge.SECRETARY_SKIP"
     const val ACTION_DISMISS = "dev.lattice.edge.SECRETARY_DISMISS"
+    const val ACTION_CYCLE_MODE = "dev.lattice.edge.SECRETARY_CYCLE_MODE"
     const val EXTRA_KEY = "thread_key"
     const val EXTRA_PKG = "pkg"
     const val EXTRA_TEXT = "text"
@@ -121,6 +123,15 @@ object SecretaryLoop {
         progressToken = progressToken,
         judgeWindowOpen = judgeWindowOpen,
     )
+
+    /** Returns the active 3-tier oversight mode (`SECRETARY`, `ADVOCATE`, or `AUTOPOETIC`). */
+    fun currentAgentMode(): JudgeAgentMode = rollupScheduler.currentMode()
+
+    /** Sets the active 3-tier oversight mode. */
+    fun setAgentMode(newMode: JudgeAgentMode): JudgeAgentMode = rollupScheduler.setMode(newMode)
+
+    /** Cycles `SECRETARY -> ADVOCATE -> AUTOPOETIC -> SECRETARY`. */
+    fun cycleAgentMode(): JudgeAgentMode = rollupScheduler.cycleMode()
 
     /** Returns the current rolled-up [JudgeDigest] ordered on the critical path. */
     fun currentDigest(nowMs: Long = System.currentTimeMillis()): JudgeDigest =
@@ -232,6 +243,11 @@ object SecretaryLoop {
                 append(failureNotice).append("\n\n")
             }
             append(actionText)
+            active.recommendation?.let { rec ->
+                append("\n\nRecommended: ").append(rec.action)
+                append("\nWhy: ").append(rec.rationale)
+                append("\nTrade-off: ").append(rec.tradeOff)
+            }
             if (digest.waitingQueueSummary.isNotEmpty()) {
                 append("\n\nWaiting (")
                 append(digest.waitingQueueCount)
@@ -248,7 +264,7 @@ object SecretaryLoop {
         )
         val builder = NotificationCompat.Builder(ctx, Notifications.CH_ALERTS)
             .setSmallIcon(R.drawable.ic_stat_edge)
-            .setContentTitle("HexCore Judge · ${active.displayName} (${digest.headline})")
+            .setContentTitle("HexCore [${digest.mode.label}] · ${active.displayName} (${digest.headline})")
             .setContentText(failureNotice ?: actionText)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setAutoCancel(true)
@@ -272,15 +288,15 @@ object SecretaryLoop {
                 .putExtra("nid", JUDGE_DIGEST_NOTIFICATION_ID),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val skip = PendingIntent.getBroadcast(
-            ctx, JUDGE_DIGEST_NOTIFICATION_ID + 2,
-            Intent(ctx, SecretaryReceiver::class.java).setAction(ACTION_SKIP)
+        val cycleMode = PendingIntent.getBroadcast(
+            ctx, JUDGE_DIGEST_NOTIFICATION_ID + 4,
+            Intent(ctx, SecretaryReceiver::class.java).setAction(ACTION_CYCLE_MODE)
                 .putExtra(EXTRA_KEY, actionKey)
                 .putExtra("nid", JUDGE_DIGEST_NOTIFICATION_ID),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         builder.addAction(0, "Defer 2h", defer)
-        builder.addAction(0, "Skip", skip)
+        builder.addAction(0, "Mode: ${digest.mode.label}", cycleMode)
         runCatching { NotificationManagerCompat.from(ctx).notify(JUDGE_DIGEST_NOTIFICATION_ID, builder.build()) }
     }
 
@@ -313,8 +329,16 @@ object SecretaryLoop {
 /** Handles Send / Defer / Skip / Swipe-Dismiss actions on the HexCore Judge Digest notification. */
 class SecretaryReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
-        val key = intent.getStringExtra(SecretaryLoop.EXTRA_KEY) ?: return
         val nowMs = System.currentTimeMillis()
+        if (intent.action == SecretaryLoop.ACTION_CYCLE_MODE) {
+            SecretaryLoop.cycleAgentMode()
+            val digest = SecretaryLoop.currentDigest(nowMs)
+            if (digest.activeDecision != null) {
+                SecretaryLoop.refreshJudgeDigest(ctx, digest)
+            }
+            return
+        }
+        val key = intent.getStringExtra(SecretaryLoop.EXTRA_KEY) ?: return
         val outcome = when (intent.action) {
             SecretaryLoop.ACTION_SEND -> {
                 val pkg = intent.getStringExtra(SecretaryLoop.EXTRA_PKG) ?: return
