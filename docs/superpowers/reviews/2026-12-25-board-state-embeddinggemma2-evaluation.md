@@ -76,6 +76,45 @@ No command was run for this revision. The splice API facts (`_splice` arguments,
 `SpliceResult`, read-back of kept sections) were checked against litetune 0.13.1 source on
 GitHub. The 740M section layout is still only checked when Task 6 runs.
 
+## Third revision: baseline-first rewrite (2026-12-26)
+
+The plan, spec and this evaluation were reviewed as a whole. The full fine-tune and 740M
+splice were judged too heavy for the measured need:
+
+- The old plan made no user-visible change: UI wiring was out of scope.
+- The phone already has a pinned stock decision model (`models/decision/`), untested on
+  this task.
+- The labels mostly follow a few words in the tile text (`locked`, `wait`, `open`, `fail`,
+  `ok`). A small rule table may pass.
+- The old gain gate (`tuned > base`) rested on seed rows written by the same team as the
+  label guide, with no live board data.
+- A 485 MB spliced bundle carries a 165 MB text model through a private litetune API for
+  low payoff.
+
+The rewritten plan is baseline-first:
+
+1. **Tasks 1-4:** build a 30-rows-per-label sample, a rule baseline (`BoardStateRules` in
+   `:core`), and a stock-model baseline (`eval_baseline.py` with the description anchors).
+   Apply a fixed bar: overall >= 0.90 and every label >= 0.80. Stop at the first method
+   that passes. If rules pass, no model work at all; if the stock model passes, no tune.
+2. **Tasks 5-8 (only if both baselines fail):** expand to 60 rows per label, tune and
+   convert the text tower, gate the held-out choice with the same bar plus `tuned > stock`,
+   and pin the about 165 MB text-tower bundle (`phi-state-embeddinggemma-2-270m.litertlm`).
+   The 740M splice becomes a fallback, used only if the phone's decision path refuses the
+   text-only bundle.
+3. **Tasks 9-10 (always):** add `BoardStateSuggester` (rules, stock or tuned) and wire it
+   into `PhiBoardScreen.kt` and `AppGraph.kt`. The suggestion shows as a chip; only a tap
+   sets the state. The Pixel 10 check is the device gate.
+
+The earlier blocking and significant items still apply to the tune path (Task 8 repeats
+the `LiteRtlmBundle` extraction, Task 6 keeps the read-back verify, Task 7 keeps explicit
+prefixes and the manifest gate, Task 10 keeps the splice preflight and refusal tests).
+Items about the old plan layout are superseded by the new task order; the old text stays
+above as the record of the earlier review.
+
+No new command was run for this rewrite: it is documents only. The baseline numbers do not
+exist yet; Task 4 produces them.
+
 ## Method and limits
 
 Reviewed the plan and spec against the repository files they name (`DecisionModels.kt`,
