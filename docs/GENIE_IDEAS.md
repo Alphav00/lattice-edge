@@ -1,4 +1,4 @@
-# Genie vs lattice-edge: six ideas
+# Genie vs lattice-edge: seven ideas
 
 Read of [`Akeem1955/Genie`](https://github.com/Akeem1955/Genie) at commit `28c7728` (2026-05-18), compared with our code at `main`. Nothing here is built yet. Each idea names the file it would land in.
 
@@ -24,6 +24,7 @@ Genie is a good source of small, sharp ideas. It is a bad source of structure: i
 | 4 | Numbered screen map with node ids | medium | M | `core/.../screen/ScreenSnapshot.kt`, `core/.../hexplan/PlanParser.kt` |
 | 5 | Tool sets per task profile | medium | M | `core/.../tools/ToolBinding.kt`, `core/.../tools/LocalTools.kt` |
 | 6 | Learned-plan cache (skill cache) | high | L | `core/.../hexplan/HexPlan.kt` plus a new local store |
+| 7 | Loop delegation (repeat one step over a list) | high | M | `core/.../hexplan/HexPlan.kt`, `core/.../hexplan/PlanExecutor.kt`, `app/.../tools/AndroidToolRunner.kt` |
 
 `S` is about a day, `M` about a week, `L` more than a week. Value is for our next release, not in general.
 
@@ -106,6 +107,19 @@ Genie is a good source of small, sharp ideas. It is a bad source of structure: i
 
 **Gate:** a cached plan is untrusted input. It must pass `PlanParser` and `canonical()` again, and a private or password screen invalidates it. A Room schema change needs the migration plus `scripts/check-room-schemas.py`.
 
+## 7. Loop delegation
+
+**The idea:** the plan states a repeated action once, with a list of items. The host repeats the step for each item. There is no model call per item, so a plan with 10 rows costs the same as a plan with 1 row.
+
+**Why for us:** `PlanStep` holds one `target`. A user who taps ten rows, or types ten names, needs ten steps, ten hash lines, and ten chances for the model to drift. `PlanExecutor.run` already runs steps with no model in the loop. A repeated step is the same promise, written smaller. It also removes the biggest token cost: one model turn per item.
+
+**Where it lands:**
+- `core/src/main/kotlin/dev/lattice/edge/hexplan/HexPlan.kt`: add `over: List<String>` to `PlanStep`. Write it into `canonical()` as a sorted, normalized list, so the approval hash covers every item. An empty list means one run, as today.
+- `core/src/main/kotlin/dev/lattice/edge/hexplan/PlanExecutor.kt`: in `run`, expand a step with `over` into one inner attempt per item. Keep every stop rule: the plan hash check, Stop, the plan timeout, the Witness write, `ScreenVerifier.check` and Dissent run for each item. Record the item index in the Witness event.
+- `app/src/main/kotlin/dev/lattice/edge/tools/AndroidToolRunner.kt`: in `execute`, let the side-effect approval cover the whole list once. The approval is bound to the full `argumentsJson`, so one dialog approves all items and no item gets a separate pass.
+
+**Gate:** the list has a hard cap, and the plan timeout still applies, so a long list cannot outrun Stop. A failed item stops the loop; it does not skip to the next item. A side-effect tool with a list must show the user how many items it will run before the dialog.
+
 ## What not to copy
 
 - **File size.** `AgentOrchestrator.kt` is 110 KB and `GenieAccessibilityService.kt` is 92 KB. Our small, single-job files are easier to test and review.
@@ -115,4 +129,4 @@ Genie is a good source of small, sharp ideas. It is a bad source of structure: i
 
 ## Next step
 
-Pick one idea from the ranked list and make it a card. Idea 1 or 2 is a good first batch: small, testable, and both touch files that already have tests.
+Pick one idea from the ranked list and make it a card. Idea 1 or 2 is a good first batch: small, testable, and both touch files that already have tests. Idea 7 is the best follow-up: it reuses the executor we already trust and it saves model calls on every long list.
