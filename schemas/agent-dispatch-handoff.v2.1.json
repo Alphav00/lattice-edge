@@ -1,0 +1,196 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://lattice.local/schemas/agent-dispatch-handoff.v2.1.json",
+  "title": "Agent Dispatch Handoff Contract v2.1 (Double-Loop DAG)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "loop_stage",
+    "dag_node",
+    "commit_sha",
+    "parent_trace_sha256",
+    "verdict",
+    "max_retries",
+    "issued_tools",
+    "agent_role",
+    "traveling_summary",
+    "winning_strategy",
+    "lead_gaining_move",
+    "gangster_style_move",
+    "key_entities",
+    "winning_messages"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "agent-dispatch-contracts.v2.1"
+    },
+    "loop_stage": {
+      "type": "string",
+      "enum": [
+        "loop1_build",
+        "loop2_audit"
+      ]
+    },
+    "dag_node": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": ".*\\S.*"
+    },
+    "commit_sha": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{40}$"
+    },
+    "parent_trace_sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "verdict": {
+      "type": "string",
+      "enum": [
+        "PASS",
+        "HOLD",
+        "NOT_VERIFIED",
+        "FAIL_CLOSED",
+        "NEEDS_FIXES"
+      ]
+    },
+    "max_retries": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 3
+    },
+    "receipt_id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": ".*\\S.*"
+    },
+    "timestamp": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$"
+    },
+    "auditor_id": {
+      "type": "string",
+      "enum": [
+        "S1_ARCHITECT",
+        "S2_BUILDER",
+        "S3_OPERATOR",
+        "S4_AUDITOR",
+        "S5_WEAVER",
+        "S6_SCRIBE",
+        "HUMAN_AUTHORITY"
+      ]
+    },
+    "issued_tools": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "pattern": ".*\\S.*"
+      }
+    },
+    "agent_role": {
+      "type": "string",
+      "enum": [
+        "S1_ARCHITECT",
+        "S2_BUILDER",
+        "S3_OPERATOR",
+        "S4_AUDITOR",
+        "S5_WEAVER",
+        "S6_SCRIBE",
+        "HUMAN_AUTHORITY"
+      ]
+    },
+    "traveling_summary": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": ".*\\S.*"
+    },
+    "winning_strategy": {
+      "type": "string",
+      "minLength": 45,
+      "pattern": ".*\\S.*"
+    },
+    "lead_gaining_move": {
+      "type": "string",
+      "minLength": 42,
+      "pattern": ".*\\S.*"
+    },
+    "gangster_style_move": {
+      "type": "string",
+      "minLength": 99,
+      "pattern": ".*\\S.*"
+    },
+    "key_entities": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "pattern": ".*\\S.*"
+      }
+    },
+    "winning_messages": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": false,
+      "properties": {
+        "S1_ARCHITECT": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".*\\S.*"
+        },
+        "S2_BUILDER": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".*\\S.*"
+        },
+        "S3_OPERATOR": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".*\\S.*"
+        },
+        "S4_AUDITOR": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".*\\S.*"
+        },
+        "S5_WEAVER": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".*\\S.*"
+        },
+        "S6_SCRIBE": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".*\\S.*"
+        },
+        "HUMAN_AUTHORITY": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".*\\S.*"
+        }
+      }
+    }
+  },
+  "if": {
+    "properties": {
+      "verdict": {
+        "const": "PASS"
+      }
+    },
+    "required": [
+      "verdict"
+    ]
+  },
+  "then": {
+    "required": [
+      "receipt_id",
+      "timestamp",
+      "auditor_id"
+    ]
+  }
+}
