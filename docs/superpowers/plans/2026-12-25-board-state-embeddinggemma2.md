@@ -13,6 +13,7 @@
 ## Global Constraints
 
 - Branch and ship rules: start one `batch/*` branch from `origin/main` with `scripts/batch.ps1 start`, commit every task, run `scripts/batch.ps1 dryrun -Full` before asking to ship, open one PR, never merge it (AGENTS.md).
+- `scripts/batch.ps1` runs on Windows only (`gradlew.bat`, `adb.exe`). On Linux, run the same gates directly: `python scripts/verify_zp_gate.py`, `python scripts/verify_macro_gate.py`, `python scripts/verify_pr_gatekeeper.py --self-test`, `python scripts/build_ontology.py --check`, the design-tokens/keyboard schema check from `scripts/batch.ps1`, then `./gradlew :core:test testDebugUnitTest assembleDebug -PwithX86=true` (emulator install is optional). `batch.ps1 ship` calls `gh pr create --fill` without `--draft`; to open a draft PR run `gh pr create --draft --base main --head <branch> --fill`. AGENTS.md allows one open `batch/*` or `claude/*` PR at a time; PR #428 was open when this plan was reviewed, so wait for it to close (or fold into it) before shipping.
 - No Room `@Entity` or `@Database` edits; `scripts/check-room-schemas.py` must pass.
 - Do not edit the keyboard IME path, `RunnerDesk.kt`, `.github/workflows/pr-gatekeeper.yml`, `CODEOWNERS`, or `scripts/verify_pr_gatekeeper.py`.
 - No new Android dependency, no cloud dependency, no network at runtime.
@@ -30,8 +31,8 @@
 
 - A tile with blank title, subtitle and note: `BoardStateText.text` returns `""` and throws nothing; the row validator refuses blank prompts, and callers must not ask the model with an empty input. Tested in Task 2 (golden empty case) and Task 3 (validator).
 - A surrogate pair (emoji) on the 400-unit cut: the cut drops the pair whole and never leaves half a pair. Tested in Task 2 and Task 3 (Kotlin and Python use UTF-16 code units).
-- A renamed, truncated or tampered custom bundle in `models/board/`: `installed`, `validate` and `checksumProblem` refuse it. Tested in Task 9.
-- The custom bundle placed in `models/decision/` or picked on the chat/decision import card: `DecisionModels` still pins the stock 740M file and `BoardStateModels` reads only `models/board/`. Tested in Task 9.
+- A renamed, truncated or tampered custom bundle in `models/board/`: `installed` ignores a renamed file, and `validate` and `checksumProblem` refuse a truncated or tampered file. Tested in Task 9.
+- The custom bundle placed in `models/decision/`: `DecisionModels.installed` still looks only for `embeddinggemma-2-740m.litertlm`, `BoardStateModels.installed` looks only in `models/board/`, and `DecisionModels.route` and `routeForDecisionCard` refuse a known declared size that is not the stock size. Tested in Task 9. Import-card wiring for the board bundle is a later plan.
 - A label outside the five states, a label with fewer than 60 rows, or one prompt carrying two labels: the dataset builder fails before any training runs. Tested in Task 3 and Task 4.
 
 ---
@@ -104,6 +105,7 @@ git commit -m "refactor(decision): share LiteRT-LM bundle checks"
   - `fun cut(text: String): String`
 - `text` builds `title.trim()`, then `" — " + sub.trim()` when `sub` is not blank, then `"\nnote: " + note.trim()` when `note` is not blank, and returns `cut` of that string.
 - `cut` replaces `\n` and `\r` with one space, trims, returns the string when it has at most `400` UTF-16 code units, otherwise takes the first `400` code units and backs off one when the last kept unit is a high surrogate, then trims the end.
+- `BoardStateText` is the single text builder for training and the board-state model. It supersedes `PhiShadowMath.tileText` (`app/.../PhiShadowScore.kt`), which builds the same parts with a newline before `note:` and is used by the shadow lane. Do not edit `PhiShadowScore.kt` in this plan; a later wiring plan makes the shadow lane call `BoardStateText` so the two formats cannot drift.
 
 - [ ] **Step 1: Write the golden fixture**
 
@@ -174,7 +176,7 @@ git commit -m "feat(board-state): add tile text format"
 `tools/board-state/test_boardstate.py` (standard `unittest`):
 - `test_golden_text_matches_kotlin_fixture`: read `core/src/test/resources/boardstate/golden_text.json` (repo root is `Path(__file__).resolve().parents[2]`) and assert `tile_text(title, sub, note) == expected` for each case.
 - `test_cut_uses_utf16_code_units`: `tile_text("a" * 399 + "😀", "", "") == "a" * 399` and `tile_text("a" * 398 + "😀", "", "") == "a" * 398 + "😀"`.
-- `test_labels_match_board_draft_states`: read `app/src/main/kotlin/dev/lattice/edge/ui/PhiBoardDraft.kt` (same repo root), extract the `setOf(...)` in `PhiDraftStates`, and assert the set equals `set(LABELS)`.
+- `test_labels_are_the_five_board_states`: assert `LABELS == ("DONE", "GATE", "WAIT", "TRAP", "FOG")`. `PhiDraftStates` in `PhiBoardDraft.kt` already lists the same five names; do not parse Kotlin source in tests, and let Task 4's `test_questions_are_a_choice_with_the_five_labels` hold `questions.json` to `LABELS`.
 - `test_validate_rows_accepts_a_complete_dataset`: build 60 rows per label with `tile_text(...)` prompts; errors are empty.
 - `test_validate_rows_refuses_bad_rows`: cases for a label `"YOU"`, fewer than 60 rows for one label, blank prompt, 401-unit prompt, duplicate prompt, and same prompt with two labels; each returns a non-empty error list naming the problem.
 
@@ -228,7 +230,8 @@ git commit -m "feat(board-state): add label and row checks"
 ```
 
 - `build_dataset.py` CLI: `python3 tools/board-state/build_dataset.py --seed PATH [--extra PATH ...] --questions PATH --out PATH`.
-  It reads `questions.json` (type `choice`, option ids in `LABELS` order), reads every input file, checks the rows with `validate_rows` (prompt must equal `tile_text` output is not knowable from a row; the validator checks the row rules), writes JSONL with keys `prompt`, `label`, optional `group` to `--out`, prints one summary line `wrote N rows: DONE=a GATE=b WAIT=c TRAP=d FOG=e`, and returns 0. On any error it prints each error and returns 1 without writing `--out`.
+  It reads `questions.json` (type `choice`, option ids in `LABELS` order), reads every input file, checks the rows with `validate_rows`, writes JSONL with keys `prompt`, `label`, optional `group` to `--out`, prints one summary line `wrote N rows: DONE=a GATE=b WAIT=c TRAP=d FOG=e`, and returns 0. On any error it prints each error and returns 1 without writing `--out`. `validate_rows` checks the row rules only (keys, label, non-blank prompt, 400 UTF-16 units, no outer whitespace, group, per-label count, duplicate prompts); it cannot tell whether a prompt is the `tile_text` output of some board tile, because rows carry no title, subtitle or note fields.
+- Token length: the decider's 128-token window is checked by `litetune prepare` (Task 5 Step 2), which measures every row behind the decider prefix and writes no split if one is longer than `--context-length` or 128 tokens. `build_dataset.py` has no tokenizer dependency; if `prepare` names a long row, shorten that row, rerun the Task 4 builder and repeat.
 - `data/seed.jsonl`: at least 60 rows per label (300 rows or more). Every row must follow the rule in `LABELS.md` and the descriptions in `questions.json`; the tile's current state on the board is not ground truth when it contradicts the guide.
   - Built-in tiles from `PhiLanes` in `PhiBoardScreen.kt` may be used only when their current state matches the guide (for example `Spec / ok` DONE, `Fix #1 / locked` GATE, `Audit / wait` WAIT, `Chute / 3 fail` TRAP, `Studio / open` FOG).
   - A built-in tile whose board state contradicts the guide must be relabeled to the guide's answer or left out. Known cases: `Offer / locked` is FOG on the board but means GATE; `Hold / wait` is FOG on the board but means WAIT; `3 Inputs / open` is TRAP on the board but means FOG.
@@ -237,7 +240,7 @@ git commit -m "feat(board-state): add label and row checks"
 
 - [ ] **Step 1: Write the seed file, guide and questions**
 
-Add `seed.jsonl` with at least 300 valid rows (at least 60 per label) and the two JSON/Markdown files above.
+Add `seed.jsonl` with at least 300 valid rows (at least 60 per label) and the two JSON/Markdown files above. Every prompt uses the one-line `BoardStateText` shape: `title — sub note: note` (the newline before `note:` becomes one space) or shorter.
 
 - [ ] **Step 2: Add failing tests to `test_boardstate.py`**
 
@@ -281,29 +284,29 @@ git commit -m "feat(board-state): add tile state dataset and questions"
 
 - [ ] **Step 1: Install the pinned toolchain**
 
-Run: `python3.12 -m venv .venv-board-state && .venv-board-state/bin/pip install -q litetune==0.13.1`
-Expected: `litetune --version` reports `0.13.1`. Use the venv binary in the commands below as `litetune`.
+Run: `python3.12 -m venv tools/board-state/.venv && tools/board-state/.venv/bin/pip install -q litetune==0.13.1`
+Expected: `tools/board-state/.venv/bin/litetune --version` reports `0.13.1`. The venv lives under `tools/board-state/`, where Task 3's `.gitignore` ignores it. Every command below calls the explicit binary `tools/board-state/.venv/bin/litetune`.
 
 - [ ] **Step 2: Prepare the split**
 
 Run:
 
 ```bash
-litetune prepare --data tools/board-state/build/rows.jsonl \
+tools/board-state/.venv/bin/litetune prepare --data tools/board-state/build/rows.jsonl \
   --questions tools/board-state/questions.json --output-dir tools/board-state/build/data \
   --context-length 128 --base-model google/embeddinggemma-2 \
   --tokenizer google/embeddinggemma-2 \
   --tokenizer-revision 914f7f89142e33e77833254d9c9b90c3cef7303b
 ```
 
-Expected: exit 0; `build/data/train.jsonl`, `heldout.jsonl`, `calibration.jsonl`, `decision.json` and `prepare.json` exist. Check the rows per label in `train.jsonl` and `heldout.jsonl`. If litetune refuses an option (fewer than ten training rows) or any label has fewer than 3 held-out rows, add rows for that label to `data/seed.jsonl` (target 60 per label or more), rerun Task 4's builder and repeat this step. Record the held-out count per label in `README.md`.
+Expected: exit 0; `build/data/train.jsonl`, `heldout.jsonl`, `calibration.jsonl`, `decision.json` and `prepare.json` exist. This step is the only token-length gate: `prepare` measures every row behind the decider prefix and writes no split when a row is longer than `--context-length` or 128 tokens; shorten the row it names and repeat. Check the rows per label in `train.jsonl` and `heldout.jsonl`. If litetune refuses an option (fewer than ten training rows) or any label has fewer than 3 held-out rows, add rows for that label to `data/seed.jsonl` until every label has at least 60 rows and at least 3 held-out rows, rerun Task 4's builder and repeat this step. Record the held-out count per label in `README.md`.
 
 - [ ] **Step 3: Tune**
 
 Run:
 
 ```bash
-litetune tune --model google/embeddinggemma-2 \
+tools/board-state/.venv/bin/litetune tune --model google/embeddinggemma-2 \
   --data tools/board-state/build/data/train.jsonl \
   --decision tools/board-state/build/data/decision.json \
   --output-dir tools/board-state/build/tuned
@@ -313,7 +316,7 @@ Expected: exit 0; `build/tuned/model` exists.
 
 - [ ] **Step 4: Convert the text tower**
 
-Run: `litetune convert litertlm --model tools/board-state/build/tuned/model --output-dir tools/board-state/build/artifacts`
+Run: `tools/board-state/.venv/bin/litetune convert litertlm --model tools/board-state/build/tuned/model --output-dir tools/board-state/build/artifacts`
 Expected: exit 0; `build/artifacts/int4/model.litertlm` exists and is `164,626,432` bytes; `convert.json` sits beside it.
 
 - [ ] **Step 5: Verify the text-tower file**
@@ -321,13 +324,13 @@ Expected: exit 0; `build/artifacts/int4/model.litertlm` exists and is `164,626,4
 Run:
 
 ```bash
-litetune verify --model tools/board-state/build/artifacts/int4/model.litertlm \
+tools/board-state/.venv/bin/litetune verify --model tools/board-state/build/artifacts/int4/model.litertlm \
   --reference tools/board-state/build/tuned/model \
   --data tools/board-state/build/data/heldout.jsonl \
   --with-base --json > tools/board-state/build/manifest-270m.json
 ```
 
-Expected: exit 0 and `"status": "passed"` in the manifest. An `inconclusive` or `failed_gate` result stops the plan; add rows to the weak label (at least 20 more), rerun Task 4's builder and prepare, then retrain.
+Expected: exit 0 and `"status": "passed"` in the manifest. If `verify` exits 2 (`inconclusive`) or 1 (`failed_gate`), add 20 rows for the weak label, rerun Task 4's builder and Task 5 Steps 2-5 once, and stop and report the manifest if it still fails.
 
 - [ ] **Step 6: Document and commit**
 
@@ -357,19 +360,40 @@ git commit -m "docs(board-state): add bundle build steps"
   - `BOARD_SHA256 = "e7a8a2204b91e0f96e92960e84a09a89212e1633dcb7575a9bf3378b4df77f4c"`
 - `def base_problem(path: Path) -> str | None`: returns a message when the base is missing, is not `BOARD_BYTES` bytes, or does not hash to `BOARD_SHA256`; otherwise `None`.
 - CLI: `python3 tools/board-state/splice740.py --grafted PATH --base-740m PATH --out PATH`.
-  It refuses a base failing `base_problem`, refuses an existing `--out`, checks the output basename is `FILE_NAME`, then calls litetune 0.13.1's splice for the 740M target:
+  It refuses, in order: a grafted path that is not a file, a base failing `base_problem`, an existing `--out`, and an output basename other than `FILE_NAME`. On refusal it prints one error line, writes nothing, and returns 1. Only after these checks does it import litetune and call
   `litetune.embedding_vision._splice(litetune.envs.EMBED_EXPORT, grafted, base_740m, out, sha256=BOARD_SHA256, parts=litetune.embedding_vision.TEXT_PARTS, kinds=litetune.embedding_vision.TEXT_KINDS, names={"vision": "Google's 740M file", "graft": "the graft", "spliced": "the spliced file", "source": "graft"}, events=None, auto_provision=True, timeout=litetune.embedding_vision.SPLICE_TIMEOUT_S)`.
-  On success it prints one JSON line: `{"bytes": <int>, "sha256": "<hex>", "replaced": [...], "sections": <int>}` and returns 0; on any refusal it prints one error line, writes nothing, and returns 1.
+  In litetune 0.13.1 `_splice` returns a `SpliceResult` (`bytes`, `sha256`, `replaced`, `sections`) or raises `EmbeddingConvertError` with a `cause` and message. `_splice` reads the packed file back and refuses unless every section it did not replace holds the base file's bytes, the TOML is the base's apart from `uuid` and `creation_timestamp`, and each replaced section holds the graft's bytes. The CLI also fails if any section with `source != "graft"` has `changed == True`.
+  On success it prints one JSON line: `{"bytes": <int>, "sha256": "<hex>", "replaced": [...], "sections": <int>, "unchanged": <int>, "kept": [{"section": "<type> <model_type>", "sha256": "<hex>"}, ...]}`. `kept` lists every section with `source != "graft"`; `unchanged` is its length. On a litetune refusal or error, it prints one error line, writes nothing, and returns 1.
 
 - [ ] **Step 1: Add failing tests to `test_boardstate.py`**
 
-- `test_splice740_constants_match_stock_decision_model`: parse `core/src/main/kotlin/dev/lattice/edge/decision/DecisionModels.kt` for `FILE_NAME`, `BYTES` and `SHA256`; assert they equal `BOARD_SOURCE_FILE`, `BOARD_BYTES` and `BOARD_SHA256`.
+- `test_splice740_constants_match_the_published_file`: assert `FILE_NAME == "phi-state-embeddinggemma-2-740m.litertlm"`, `BOARD_SOURCE_FILE == "embeddinggemma-2-740m.litertlm"`, `BOARD_BYTES == 484_622_336` and `BOARD_SHA256 == "e7a8a2204b91e0f96e92960e84a09a89212e1633dcb7575a9bf3378b4df77f4c"`. No test parses Kotlin source; Task 9's Kotlin test keeps the same stock values for `DecisionModels`.
 - `test_base_problem_refuses_wrong_file`: a missing path, a temp file of the wrong size, and a sparse file of `BOARD_BYTES` bytes (correct size, wrong hash) each return a non-empty message; skip the hash test when the sparse file cannot be created.
+- `test_main_refusal_paths`: with `unittest.mock.patch.object(splice740, "base_problem", return_value=None)` (so no 485 MB base is needed), `main` returns 1 and writes nothing when `--grafted` is missing, when `--out` already exists (the existing file keeps its bytes), and when the `--out` basename is not `FILE_NAME`.
 
 - [ ] **Step 2: Run the tests and confirm they fail**
 
 Run: `python3 -m unittest discover -s tools/board-state -p 'test_*.py' -v`
 Expected: FAIL; `splice740` cannot be imported.
+
+Then preflight the private splice API in the Task 5 venv, before any 485 MB download:
+
+```bash
+tools/board-state/.venv/bin/python - <<'PY'
+import inspect
+from litetune import embedding_vision, envs
+assert hasattr(embedding_vision, "_splice")
+assert hasattr(embedding_vision, "TEXT_PARTS") and hasattr(embedding_vision, "TEXT_KINDS")
+assert hasattr(embedding_vision, "SPLICE_TIMEOUT_S")
+assert hasattr(envs, "EMBED_EXPORT")
+sig = inspect.signature(embedding_vision._splice)
+for name in ("sha256", "parts", "kinds", "names", "events", "auto_provision", "timeout"):
+    assert name in sig.parameters, name
+print("splice preflight ok")
+PY
+```
+
+Expected: `splice preflight ok` and exit 0. If it fails, stop before downloading; a 740M layout that `_splice` cannot read back is refused by its own read-back.
 
 - [ ] **Step 3: Implement `splice740.py`**
 
@@ -377,37 +401,38 @@ Import litetune lazily inside `main` after the base checks, so the unit tests ne
 
 - [ ] **Step 4: Download Google's 740M file and run the splice**
 
-Run: `hf download litert-community/embeddinggemma-2-740m-litert-lm embeddinggemma-2-740m.litertlm --local-dir tools/board-state/build/downloads`
+Run: `tools/board-state/.venv/bin/pip install -q "huggingface_hub[cli]"` (adds the venv's `hf` command).
+Then: `tools/board-state/.venv/bin/hf download litert-community/embeddinggemma-2-740m-litert-lm embeddinggemma-2-740m.litertlm --local-dir tools/board-state/build/downloads`
 Then:
 
 ```bash
-python3 tools/board-state/splice740.py \
+tools/board-state/.venv/bin/python tools/board-state/splice740.py \
   --grafted tools/board-state/build/artifacts/int4/model.litertlm \
   --base-740m tools/board-state/build/downloads/embeddinggemma-2-740m.litertlm \
   --out tools/board-state/build/phi-state-embeddinggemma-2-740m.litertlm
 ```
 
-Expected: exit 0 and one JSON line with `bytes`, `sha256`, `replaced` (which names both `embedder` and `text_encoder`) and the section count. If the splice refuses a section layout, stop; do not pin or ship the file.
+Expected: exit 0 and one JSON line with `bytes`, `sha256`, `replaced` (which names both `embedder` and `text_encoder`), the section count, `unchanged` and `kept` (the SHA-256 of every section taken from the base file). If the splice refuses a section layout, stop; do not pin or ship the file.
 
 - [ ] **Step 5: Verify the 740M bundle**
 
 Run:
 
 ```bash
-litetune verify --model tools/board-state/build/phi-state-embeddinggemma-2-740m.litertlm \
+tools/board-state/.venv/bin/litetune verify --model tools/board-state/build/phi-state-embeddinggemma-2-740m.litertlm \
   --reference tools/board-state/build/tuned/model \
   --data tools/board-state/build/data/heldout.jsonl \
   --with-base --json > tools/board-state/build/manifest.json
 ```
 
-Expected: exit 0 and `"status": "passed"`. The manifest's `quality.gain_over_base.centroid_k10.mean` and `quality.conversion_cost.centroid_k10.mean` are present.
+Expected: exit 0 and `"status": "passed"`. The manifest's `quality.gain_over_base.centroid_k10.mean` and `quality.conversion_cost.centroid_k10.mean` are present. This is the int4 smoke check on the shipped bundle: `verify` embeds every held-out row with the int4 file and with the float reference and compares them. Gate 3 (Task 7) runs on the float tuned checkpoint only; the README states this split.
 
 - [ ] **Step 6: Run the Python tests and commit**
 
 Run: `python3 -m unittest discover -s tools/board-state -p 'test_*.py' -v`
 Expected: OK.
 
-Add the splice and verify commands to `README.md`, then:
+Add the splice and verify commands to `README.md`, including the `kept` sections line and the note that Task 6's verify is the int4 smoke check, then:
 
 ```bash
 git add tools/board-state/splice740.py tools/board-state/test_boardstate.py tools/board-state/README.md
@@ -426,36 +451,41 @@ git commit -m "feat(board-state): splice the tuned text tower into the 740M bund
 - Build output only: `tools/board-state/build/eval-choice.json`
 
 **Interfaces:**
+- Constant `PREFIX = "task: sentence similarity | query: "` (same text as the decider prefix and `PhiShadowContract.PREFIX`) and helper `def with_prefix(text: str) -> str` that returns `PREFIX + text`.
 - Pure helper `def summarize(scores: list[list[float]], labels: list[str], option_ids: list[str]) -> dict`:
   - `scores[i][j]` is the cosine between held-out row `i` and option `j`;
   - prediction is `option_ids[argmax(scores[i])]`;
   - returns `{"accuracy": float, "per_label": {id: {"n": int, "correct": int}}, "mean_margin": float}` where margin is the top score minus the second score.
 - CLI: `python3 tools/board-state/eval_choice.py --base google/embeddinggemma-2 --tuned PATH --questions PATH --rows PATH --out PATH [--device cpu]`.
-  For each model it loads `SentenceTransformer(model, device=device)`, encodes the five option `description` strings and every row `prompt` with `prompt_name="STS"`, `normalize_embeddings=True`, computes `Q @ D.T`, and writes `{"base": {...}, "tuned": {...}, "gain": tuned["accuracy"] - base["accuracy"]}`. It exits 0 only when `gain > 0`; otherwise it prints both accuracies and exits 1.
+  For each model it loads `SentenceTransformer(model, device=device)` and encodes `with_prefix(...)` of the five option `description` strings and of every row `prompt` with `normalize_embeddings=True`. It does not use `prompt_name="STS"`, so the evaluation does not depend on a named prompt existing in both checkpoints; the prefix is recorded in the output. It computes `Q @ D.T` and writes `{"prefix": PREFIX, "base": {...}, "tuned": {...}, "gain": tuned["accuracy"] - base["accuracy"]}`. It exits 0 only when `gain > 0`; otherwise it prints both accuracies and exits 1.
+- Gate 3 runs on the float tuned checkpoint `tools/board-state/build/tuned/model`, not the int4 file. The shipped int4 file is checked by `litetune verify` in Task 6 Step 5; the README states this split.
 
 - [ ] **Step 1: Add failing tests to `test_boardstate.py`**
 
 - `test_summarize_counts_hits_and_margin`: three option ids `["DONE","GATE","WAIT"]`, rows with labels `["DONE","GATE"]`, scores `[[0.9, 0.2, 0.1], [0.1, 0.3, 0.8]]`; accuracy `0.5`, per-label `DONE` `1/1`, `GATE` `0/1`, and `mean_margin` `0.6`.
 - `test_exit_is_zero_only_on_a_gain`: `decide_exit(0.6, 0.7) == 0` and `decide_exit(0.7, 0.7) == 1` and `decide_exit(0.8, 0.7) == 1`.
+- `test_with_prefix_uses_the_decider_prefix`: `with_prefix("x") == "task: sentence similarity | query: x"`.
 
 - [ ] **Step 2: Run the tests and confirm they fail**
 
 Run: `python3 -m unittest discover -s tools/board-state -p 'test_*.py' -v`
 Expected: FAIL; `eval_choice` cannot be imported.
 
-- [ ] **Step 3: Implement `eval_choice.py`** with `summarize`, `decide_exit(base_accuracy: float, tuned_accuracy: float) -> int`, and `main(argv=None) -> int`. Keep the model import inside `main`.
+- [ ] **Step 3: Implement `eval_choice.py`** with `with_prefix`, `summarize`, `decide_exit(base_accuracy: float, tuned_accuracy: float) -> int`, and `main(argv=None) -> int`. Keep the model import inside `main`.
 
 - [ ] **Step 4: Run the evaluation**
 
 Run:
 
 ```bash
-python3 -m venv .venv-board-eval && .venv-board-eval/bin/pip install -q -r tools/board-state/requirements-eval.txt
-.venv-board-eval/bin/python tools/board-state/eval_choice.py \
+python3.12 -m venv tools/board-state/.venv-eval && tools/board-state/.venv-eval/bin/pip install -q -r tools/board-state/requirements-eval.txt
+tools/board-state/.venv-eval/bin/python tools/board-state/eval_choice.py \
   --base google/embeddinggemma-2 --tuned tools/board-state/build/tuned/model \
   --questions tools/board-state/questions.json --rows tools/board-state/build/data/heldout.jsonl \
   --out tools/board-state/build/eval-choice.json
 ```
+
+The venv lives under `tools/board-state/`, where Task 3's `.gitignore` ignores it. The output records `prefix`; do not add a `prompt_name="STS"` dependency.
 
 Expected: exit 0; `eval-choice.json` shows `gain > 0`. If `gain <= 0`, stop: the fine-tune does not beat the base on the MediaPipe-style choice, so do not pin or ship it; report the numbers.
 
@@ -464,7 +494,20 @@ Expected: exit 0; `eval-choice.json` shows `gain > 0`. If `gain <= 0`, stop: the
 Run: `python3 -m unittest discover -s tools/board-state -p 'test_*.py' -v`
 Expected: OK.
 
-Add the evaluation command and the measured numbers to `README.md`, then:
+Add the evaluation command and a "Held-out choice evaluation" section to `README.md` with this template filled in:
+
+```markdown
+## Held-out choice evaluation (date, host)
+- Models: base `google/embeddinggemma-2` and `tools/board-state/build/tuned/model` (float checkpoint)
+- Prefix: `task: sentence similarity | query: ` (recorded as `prefix` in `eval-choice.json`)
+- Held-out rows: N (DONE=a GATE=b WAIT=c TRAP=d FOG=e)
+- Accuracy: base x.xxx, tuned y.yyy, gain z.zzz
+- Mean margin: base x.xxx, tuned y.yyy
+- Exit: 0 (gain > 0) or 1 (gain <= 0; do not ship)
+- Note: Gate 3 runs on the float checkpoint; the shipped int4 file is checked by Task 6 `litetune verify`.
+```
+
+then:
 
 ```bash
 git add tools/board-state/eval_choice.py tools/board-state/requirements-eval.txt tools/board-state/test_boardstate.py tools/board-state/README.md
@@ -488,7 +531,7 @@ git commit -m "feat(board-state): add held-out choice evaluation"
   2. `quality.gain_over_base.centroid_k10.mean` is a number greater than 0;
   3. `quality.conversion_cost.centroid_k10.mean` is a number at most `0.01`;
   4. the bundle basename is `phi-state-embeddinggemma-2-740m.litertlm` and its first 8 bytes are `LITERTLM`.
-- On success it writes the pin JSON and returns 0. The pin JSON has keys `file_name`, `bytes`, `sha256`, `gain_over_base_k10` and `conversion_cost_k10`; `bytes` and `sha256` are the built bundle's, and the two metric values come from the manifest. It prints `pin written: <bytes> bytes sha256 <hex>` and returns 0. On failure it prints every problem, writes nothing, and returns 1.
+- On success it writes the pin JSON and returns 0. The pin JSON has keys `file_name`, `bytes`, `sha256`, `gain_over_base_k10` and `conversion_cost_k10`; `bytes` and `sha256` are the built bundle's, and the two metric values come from the manifest. `model-pin.json` is the single source of truth for the bundle's file name, size, SHA-256 and the two metrics; `BoardStateModels` constants are checked against it by a Kotlin test in Task 9, not by parsing Kotlin source. It prints `pin written: <bytes> bytes sha256 <hex>` and returns 0. On failure it prints every problem, writes nothing, and returns 1.
 
 - [ ] **Step 1: Add failing tests to `test_boardstate.py`**
 
@@ -539,7 +582,6 @@ git commit -m "feat(board-state): gate the 740M bundle and record its pin"
 **Files:**
 - Create: `core/src/main/kotlin/dev/lattice/edge/decision/BoardStateModels.kt`
 - Create: `core/src/test/kotlin/dev/lattice/edge/decision/BoardStateModelsTest.kt`
-- Modify: `tools/board-state/test_boardstate.py`
 - Modify: `tools/board-state/README.md`
 - Modify: `docs/DECISION.md`
 
@@ -559,22 +601,25 @@ git commit -m "feat(board-state): gate the 740M bundle and record its pin"
 - [ ] **Step 1: Write the failing Kotlin test**
 
 `BoardStateModelsTest.kt` (JUnit 4, `TemporaryFolder`):
-- `installed_reads_only_the_board_folder`: create `models/decision/phi-state-embeddinggemma-2-740m.litertlm` as a `RandomAccessFile` of `BoardStateModels.MIN_BYTES + 1` bytes; `installed(models)` is null. Then create `models/board/phi-state-embeddinggemma-2-740m.litertlm` the same way; `installed(models)` is the board file.
+- `installed_reads_only_the_board_folder`: create `models/decision/phi-state-embeddinggemma-2-740m.litertlm` as a `RandomAccessFile` of `BoardStateModels.MIN_BYTES + 1` bytes; both `DecisionModels.installed(models)` and `BoardStateModels.installed(models)` are null. Then create `models/board/phi-state-embeddinggemma-2-740m.litertlm` the same way; `BoardStateModels.installed(models)` is the board file and `DecisionModels.installed(models)` is still null.
+- `installed_ignores_a_renamed_bundle`: create `models/board/renamed.litertlm` of `MIN_BYTES + 1` bytes; `BoardStateModels.installed(models)` is null, and it returns the file once `models/board/phi-state-embeddinggemma-2-740m.litertlm` exists.
 - `validate_accepts_the_pinned_size_and_refuses_other_files`: a sparse file with the `LITERTLM` header and length `BoardStateModels.BYTES` returns null from `validate`; a `GGUF` header returns a non-null reason; a `LITERTLM` file of length `BYTES - 1` returns a reason that contains the actual byte count.
 - `checksum_refuses_the_wrong_size_without_hashing`: a small file returns a non-null `checksumProblem`.
 - `constants_are_complete`: `FILE_NAME` ends with `.litertlm`, `SHA256` has 64 lower-case hex characters, `BYTES > MIN_BYTES`.
-- `the_stock_decision_model_is_unchanged`: `DecisionModels.FILE_NAME == "embeddinggemma-2-740m.litertlm"` and `DecisionModels.BYTES == 484_622_336L`; `DecisionModels.installed` returns null when only the board file exists.
+- `constants_match_model_pin`: read `tools/board-state/model-pin.json` from `listOf(File("tools/board-state/model-pin.json"), File("../tools/board-state/model-pin.json")).first { it.isFile }` with `Json.parseToJsonElement`; assert its `file_name`, `bytes` and `sha256` equal `BoardStateModels.FILE_NAME`, `BYTES` and `SHA256`. This is the pin-sync contract; it does not parse Kotlin source.
+- `the_stock_decision_model_is_unchanged`: `DecisionModels.FILE_NAME == "embeddinggemma-2-740m.litertlm"`, `DecisionModels.BYTES == 484_622_336L` and `DecisionModels.SHA256 == "e7a8a2204b91e0f96e92960e84a09a89212e1633dcb7575a9bf3378b4df77f4c"`; `DecisionModels.installed` returns null when only the board file exists.
+- `import_routing_refuses_a_known_non_stock_size`: `DecisionModels.routeForDecisionCard(123L)` is `DecisionModels.ImportRoute.Refuse` and `DecisionModels.route(BoardStateModels.FILE_NAME, 123L)` is also `DecisionModels.ImportRoute.Refuse`; `DecisionModels.route(null, DecisionModels.BYTES)` is `DecisionModels.ImportRoute.Decision`.
 
-- [ ] **Step 2: Add the pin-sync test to `test_boardstate.py`**
+- [ ] **Step 2: Keep the Python tests source-free**
 
-`test_kotlin_pin_matches_model_pin`: read `tools/board-state/model-pin.json`, parse `BoardStateModels.kt` with the line-anchored patterns `r'(?m)^\s*const val BYTES\s*=\s*([0-9_]+)L'`, `r'(?m)^\s*const val SHA256\s*=\s*"([0-9a-f]{64})"'` and `r'(?m)^\s*const val FILE_NAME\s*=\s*"([^"]+)"'`; assert the three values equal the pin.
+No Python test reads `BoardStateModels.kt`. The pin-sync test is the Kotlin `constants_match_model_pin` test in Step 1; `tools/board-state/model-pin.json` is the pin source of truth and `tools/board-state/questions.json` is the label source of truth.
 
 - [ ] **Step 3: Run the tests and confirm they fail**
 
 Run: `./gradlew :core:test --tests 'dev.lattice.edge.decision.BoardStateModelsTest' --console=plain`
 Expected: FAIL; `BoardStateModels` is unresolved.
 Run: `python3 -m unittest discover -s tools/board-state -p 'test_*.py' -v`
-Expected: FAIL; `BoardStateModels.kt` cannot be read.
+Expected: OK (no Python test depends on `BoardStateModels.kt`).
 
 - [ ] **Step 4: Implement `BoardStateModels.kt`** with the constants from `model-pin.json`.
 
@@ -599,6 +644,6 @@ Expected: exit 0.
 - [ ] **Step 8: Commit**
 
 ```bash
-git add core/src/main/kotlin/dev/lattice/edge/decision/BoardStateModels.kt core/src/test/kotlin/dev/lattice/edge/decision/BoardStateModelsTest.kt tools/board-state/test_boardstate.py tools/board-state/README.md docs/DECISION.md
+git add core/src/main/kotlin/dev/lattice/edge/decision/BoardStateModels.kt core/src/test/kotlin/dev/lattice/edge/decision/BoardStateModelsTest.kt tools/board-state/README.md docs/DECISION.md
 git commit -m "feat(board-state): pin the tile state EmbeddingGemma 2 bundle"
 ```
