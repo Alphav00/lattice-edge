@@ -35,26 +35,46 @@ Closed by the plan revision:
   at least 300 rows, Task 5 checks rows per label in `train.jsonl` and `heldout.jsonl`, and
   any label with fewer than 3 held-out rows needs more seed rows before tuning.
 
-Still open (not changed by this revision):
+## Second revision status (2026-12-26, after the remaining items were closed)
 
-- Significant 4: non-text 740M sections are not checked against the base bundle.
-- Significant 5: Gate 3 runs on the reference model, not the shipped int4 bundle; `STS`
-  prompt presence is not checked.
-- Significant 6: `BoardStateText` duplicates `PhiShadowMath.tileText`.
-- Significant 7: no tokenizer-length check for the 128-token window in `build_dataset.py`.
-- Significant 8: venvs are created at the repo root and are not ignored.
-- Significant 9: bare `litetune` and `hf` commands; `hf` CLI install is missing.
-- Significant 10: private `_splice` API and 740M layout are assumed; no preflight.
-- Significant 11: `batch.ps1` is Windows-only, its `ship` opens a non-draft PR, and the
-  one-open-agent-PR rule still conflicts with open PR #428.
-- Significant 12: tests parse Kotlin source with regexes.
-- Review Focus overclaims import-card routing tests that Task 9 does not contain.
-- Task 6 CLI refusal paths are untested.
-- Vague steps remain in Task 4 (the sentence about checking `tile_text` from a row) and
-  Task 7 (no README template for measured numbers).
-- Recommended-change rows for Tasks 2, 6, 7, 8-9 and Global are open; Task 5 is partly
-  open (row target fixed; venv location and `hf` CLI install still open); Tasks 3-4 are
-  partly open (seed labels and count fixed; tokenizer-length check still open).
+Closed in the plan, spec and this evaluation:
+
+- **Significant 4** — Task 6 records `kept` section hashes and an `unchanged` count and
+  fails if any non-replaced section has `changed == True`; litetune 0.13.1's `_splice`
+  also reads the packed file back against the base and the graft and refuses otherwise.
+- **Significant 5** — Gate 3 is stated as running on the float tuned checkpoint; Task 6
+  Step 5 is named as the int4 smoke check on the shipped bundle. Task 7 prefixes texts
+  explicitly with `task: sentence similarity | query: ` and records the prefix; it does
+  not use `prompt_name="STS"`. The README must state which prefix is used for option
+  descriptions and that the int4 file is checked by `litetune verify`.
+- **Significant 6** — the spec states that `BoardStateText` supersedes
+  `PhiShadowMath.tileText`; the shadow lane stays unchanged in this plan and a later
+  wiring plan delegates it to `BoardStateText`.
+- **Significant 7** — `litetune prepare` is named as the 128-token gate; Task 4 and the
+  spec say `build_dataset.py` checks only the 400 UTF-16 units.
+- **Significant 8** — both venvs live under `tools/board-state/` (`.venv`, `.venv-eval`)
+  and are covered by Task 3's `.gitignore`.
+- **Significant 9** — every command uses the explicit venv binary; Task 6 installs
+  `huggingface_hub[cli]` and calls the venv's `hf`.
+- **Significant 10** — Task 6 has an API/signature preflight before the 485 MB download;
+  a 740M layout that `_splice` cannot read back is refused by its own read-back.
+- **Significant 11** — Global Constraints give Linux gate commands, the `--draft` PR
+  command and the one-open-agent-PR rule. The conflict with open PR #428 cannot be fixed
+  in a docs PR; wait for it to close or fold into it before shipping.
+- **Significant 12** — tests no longer parse Kotlin source: `questions.json` is the label
+  source, `model-pin.json` is the pin source, and a Kotlin test reads the pin file.
+- **Review Focus** — the claim is narrowed to tests that exist; import-card wiring for the
+  board bundle is a later plan.
+- **Task 6 refusal paths** — tests cover missing inputs, an existing `--out`, a wrong
+  basename and a bad base.
+- **Vague steps** — Task 4's validator scope is rewritten, Task 5 says exactly how many
+  rows to add and when to stop, Task 7 has a README results template.
+- **Recommended-change rows** — Tasks 2, 6, 7, 8-9, Global and the Task 3-4 and 5 partial
+  rows are addressed above.
+
+No command was run for this revision. The splice API facts (`_splice` arguments,
+`SpliceResult`, read-back of kept sections) were checked against litetune 0.13.1 source on
+GitHub. The 740M section layout is still only checked when Task 6 runs.
 
 ## Method and limits
 
