@@ -37,12 +37,24 @@ class SecretaryTest {
     }
 
     @Test fun gate_refuses_own_app_and_blank() {
+        CoreGatePolicy.clearEnabledPackages()
         org.junit.Assert.assertFalse(CoreGatePolicy.allows("dev.lattice.edge", "dev.lattice.edge"))
+        assertEquals(GateDecision.OWN_APP, CoreGatePolicy.evaluate("dev.lattice.edge", "dev.lattice.edge"))
         org.junit.Assert.assertFalse(CoreGatePolicy.allows("", "dev.lattice.edge"))
+        assertEquals(GateDecision.BLANK_PACKAGE, CoreGatePolicy.evaluate("", "dev.lattice.edge"))
     }
 
-    @Test fun gate_fails_closed_for_external_apps() {
+    @Test fun gate_fails_closed_for_external_apps_until_explicitly_allowlisted() {
+        CoreGatePolicy.clearEnabledPackages()
         org.junit.Assert.assertFalse(CoreGatePolicy.allows("com.whatsapp", "dev.lattice.edge"))
+        assertEquals(GateDecision.NOT_ALLOWLISTED, CoreGatePolicy.evaluate("com.whatsapp", "dev.lattice.edge"))
+
+        CoreGatePolicy.enablePackage("com.whatsapp")
+        assertTrue(CoreGatePolicy.allows("com.whatsapp", "dev.lattice.edge"))
+        assertEquals(GateDecision.ALLOWED, CoreGatePolicy.evaluate("com.whatsapp", "dev.lattice.edge"))
+
+        CoreGatePolicy.disablePackage("com.whatsapp")
+        assertFalse(CoreGatePolicy.allows("com.whatsapp", "dev.lattice.edge"))
     }
 
     @Test fun self_by_key_then_name() {
@@ -75,7 +87,7 @@ class SecretaryTest {
         assertEquals("a1", digest.activeDecision?.agentId)
         assertEquals(3, digest.waitingQueueCount)
         assertEquals(listOf("a1", "a2", "a3", "a4", "a5", "a6"), digest.entries.map { it.agentId })
-        assertTrue(digest.headline.contains("1 active"))
+        assertTrue(digest.headline.contains("1 ready"))
         assertTrue(digest.headline.contains("3 waiting"))
     }
 
@@ -123,7 +135,7 @@ class SecretaryTest {
         assertEquals(11_000L, entry.staleForMs)
         assertEquals(3, entry.burstCount)
         assertEquals(2, afterThreshold.deduplicatedPings)
-        assertTrue(afterThreshold.headline.contains("1 stalled"))
+        assertTrue(afterThreshold.headline.contains("1 stuck"))
     }
 
     @Test fun burst_deduplication_and_deterministic_priority_tie_breaking() {
@@ -160,7 +172,7 @@ class SecretaryTest {
         assertEquals("outage-p0", preempted.activeDecision?.agentId)
         assertEquals("cosmetic", preempted.preemptedPreviousAgentId)
         assertEquals(2, preempted.waitingQueueCount)
-        assertTrue(preempted.headline.contains("preempted cosmetic"))
+        assertTrue(preempted.headline.contains("jumped ahead of cosmetic"))
     }
 
     @Test fun rt2_spinning_string_churn_cannot_mask_a_stall_when_progress_token_is_unchanged() {
@@ -192,7 +204,7 @@ class SecretaryTest {
 
         val digest = scheduler.snapshot(t0 + 6_000L)
         assertEquals(listOf("hub-new", "iso-old"), digest.entries.map { it.agentId })
-        assertTrue(digest.waitingQueueSummary.first().contains("blocks=5"))
+        assertTrue(digest.waitingQueueSummary.first().contains("blocks 5 tasks"))
     }
 
     @Test fun rt4_eviction_storm_drops_quiet_noise_and_preserves_all_critical_lanes() {
@@ -244,5 +256,73 @@ class SecretaryTest {
         val expired = scheduler.snapshot(t0 + 13_000L, judgeWindowOpen = true)
         assertEquals(0, expired.deferredCount)
         assertEquals("p0-fire", expired.activeDecision?.agentId)
+    }
+
+    @Test fun bounded_reply_cache_protects_active_key_from_lru_eviction() {
+        var activeKey: String? = "active-draft"
+        val cache = BoundedReplyCache<String>(maxEntries = 64) { activeKey }
+        cache.put("active-draft", "handle-active")
+        // Flood with 80 other keys without touching active-draft.
+        for (i in 1..80) {
+            cache.put("other-$i", "handle-$i")
+        }
+        assertEquals(64, cache.size())
+        assertTrue(cache.containsKey("active-draft"))
+        assertEquals("handle-active", cache.get("active-draft"))
+        // Oldest unprotected entry was evicted first.
+        assertFalse(cache.containsKey("other-1"))
+    }
+
+    @Test fun send_failure_keeps_slot_active_and_returns_notice_while_success_advances() {
+        val scheduler = JudgeAgentRollupScheduler(stallThresholdMs = 60_000L)
+        val t0 = 500_000L
+        scheduler.recordUpdate("first", "First", "Draft 1", t0, AgentLaneState.NEEDS_JUDGE, actionKey = "first")
+        scheduler.recordUpdate("second", "Second", "Draft 2", t0 + 1_000L, AgentLaneState.NEEDS_JUDGE, actionKey = "second")
+
+        val failed = JudgeActionCoordinator.onSendAttempt(scheduler, "first", sendSucceeded = false, nowMs = t0 + 2_000L)
+        assertFalse(failed.sent)
+        assertFalse(failed.acknowledged)
+        assertEquals("first", failed.digest.activeDecision?.agentId)
+        assertTrue(!failed.failureNotice.isNullOrBlank())
+
+        val succeeded = JudgeActionCoordinator.onSendAttempt(scheduler, "first", sendSucceeded = true, nowMs = t0 + 3_000L)
+        assertTrue(succeeded.sent)
+        assertTrue(succeeded.acknowledged)
+        assertEquals(null, succeeded.failureNotice)
+        assertEquals("second", succeeded.digest.activeDecision?.agentId)
+    }
+
+    @Test fun defer_skip_and_swipe_dismiss_transition_queue_cleanly() {
+        val scheduler = JudgeAgentRollupScheduler(stallThresholdMs = 60_000L)
+        val t0 = 600_000L
+        scheduler.recordUpdate("a", "Alpha", "Ask A", t0, AgentLaneState.NEEDS_JUDGE)
+        scheduler.recordUpdate("b", "Beta", "Ask B", t0 + 1_000L, AgentLaneState.NEEDS_JUDGE)
+        scheduler.recordUpdate("c", "Gamma", "Ask C", t0 + 2_000L, AgentLaneState.NEEDS_JUDGE)
+
+        val deferred = JudgeActionCoordinator.onDefer(scheduler, "a", nowMs = t0 + 3_000L)
+        assertTrue(deferred.deferred)
+        assertEquals("b", deferred.digest.activeDecision?.agentId)
+
+        val skipped = JudgeActionCoordinator.onSkip(scheduler, "b", nowMs = t0 + 4_000L)
+        assertTrue(skipped.acknowledged)
+        assertEquals("c", skipped.digest.activeDecision?.agentId)
+
+        val dismissed = JudgeActionCoordinator.onSwipeDismiss(scheduler, "c", nowMs = t0 + 5_000L)
+        assertTrue(dismissed.deferred)
+        assertEquals(null, dismissed.digest.activeDecision)
+        assertEquals(2, dismissed.digest.deferredCount)
+    }
+
+    @Test fun waiting_summary_uses_plain_copy_without_raw_tokens_or_60_char_cut() {
+        val scheduler = JudgeAgentRollupScheduler(stallThresholdMs = 60_000L)
+        val t0 = 700_000L
+        val longMsg = "Please confirm sending the updated quarterly timeline to the external partner team before end of day Friday."
+        scheduler.recordUpdate("a", "Alpha", "Active", t0, AgentLaneState.NEEDS_JUDGE, severity = JudgeSeverity.P0_BLOCKER)
+        val d = scheduler.recordUpdate("b", "Beta", longMsg, t0 + 1_000L, AgentLaneState.NEEDS_JUDGE, severity = JudgeSeverity.P1_SHIP, downstreamBlockedCount = 2)
+        val line = d.waitingQueueSummary.single()
+        assertFalse(line.contains("[NEEDS_JUDGE"))
+        assertFalse(line.contains("blocks="))
+        assertTrue(line.contains("Beta — needs your tap (high priority, blocks 2 tasks):"))
+        assertTrue(line.contains("external partner team"))
     }
 }

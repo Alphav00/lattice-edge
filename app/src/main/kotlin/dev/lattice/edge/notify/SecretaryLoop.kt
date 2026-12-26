@@ -12,9 +12,13 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import dev.lattice.edge.R
 import dev.lattice.edge.context.AgentLaneState
+import dev.lattice.edge.context.BoundedReplyCache
 import dev.lattice.edge.context.CoreGatePolicy
+import dev.lattice.edge.context.GateDecision
+import dev.lattice.edge.context.JudgeActionCoordinator
 import dev.lattice.edge.context.JudgeAgentRollupScheduler
 import dev.lattice.edge.context.JudgeDigest
+import dev.lattice.edge.context.JudgeSeverity
 import dev.lattice.edge.context.LocalLlmSession
 import dev.lattice.edge.context.LocalRouter
 import dev.lattice.edge.context.OperatingMode
@@ -67,8 +71,13 @@ class EngineLlmSession(private val engine: ChatEngine, private val timeoutMs: Lo
  */
 object SecretaryLoop {
     @JvmField @Volatile var mode: SecretaryDeliveryMode = SecretaryDeliveryMode.REQUIRE_USER_TAP
+    @JvmField @Volatile var judgeWindowOpen: Boolean = true
+    @JvmField @Volatile var lastPolicyDiagnostic: String? = null
 
     const val ACTION_SEND = "dev.lattice.edge.SECRETARY_SEND"
+    const val ACTION_DEFER = "dev.lattice.edge.SECRETARY_DEFER"
+    const val ACTION_SKIP = "dev.lattice.edge.SECRETARY_SKIP"
+    const val ACTION_DISMISS = "dev.lattice.edge.SECRETARY_DISMISS"
     const val EXTRA_KEY = "thread_key"
     const val EXTRA_PKG = "pkg"
     const val EXTRA_TEXT = "text"
@@ -77,8 +86,10 @@ object SecretaryLoop {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val cooldown = ReplyCooldownGate()
-    private val rollupScheduler = JudgeAgentRollupScheduler()
-    private val replyActions = HashMap<String, Notification.Action>()
+    internal val rollupScheduler = JudgeAgentRollupScheduler()
+    private val replyActions = BoundedReplyCache<Notification.Action>(maxEntries = 64) {
+        rollupScheduler.snapshot(System.currentTimeMillis(), judgeWindowOpen).activeDecision?.actionKey
+    }
     @Volatile private var router: LocalRouter? = null
 
     /** Records an agent/thread pulse into the critical-path rollup scheduler without invoking the LLM or sending. */
@@ -92,6 +103,9 @@ object SecretaryLoop {
         actionKey: String? = null,
         actionText: String? = null,
         actionPkg: String? = null,
+        severity: JudgeSeverity = if (needsJudgeAction) JudgeSeverity.P2_REVIEW else JudgeSeverity.P3_INFO,
+        downstreamBlockedCount: Int = 0,
+        progressToken: String? = null,
     ): JudgeDigest = rollupScheduler.recordUpdate(
         agentId = agentId,
         displayName = displayName,
@@ -102,33 +116,50 @@ object SecretaryLoop {
         actionKey = actionKey,
         actionText = actionText,
         actionPkg = actionPkg,
+        severity = severity,
+        downstreamBlockedCount = downstreamBlockedCount,
+        progressToken = progressToken,
+        judgeWindowOpen = judgeWindowOpen,
     )
 
     /** Returns the current rolled-up [JudgeDigest] ordered on the critical path. */
-    fun currentDigest(nowMs: Long = System.currentTimeMillis()): JudgeDigest = rollupScheduler.snapshot(nowMs)
+    fun currentDigest(nowMs: Long = System.currentTimeMillis()): JudgeDigest =
+        rollupScheduler.snapshot(nowMs, judgeWindowOpen)
 
     /** Marks [agentId] handled and promotes the next critical-path decision, if any. */
     fun acknowledgeAgent(agentId: String, nowMs: Long = System.currentTimeMillis()): JudgeDigest =
-        rollupScheduler.acknowledge(agentId, nowMs)
+        rollupScheduler.acknowledge(agentId, nowMs, judgeWindowOpen)
 
     /** Resolves the currently active judge decision and advances the single-focus queue. */
     fun acknowledgeActive(nowMs: Long = System.currentTimeMillis()): JudgeDigest =
-        rollupScheduler.resolveActiveDecision(nowMs)
+        rollupScheduler.resolveActiveDecision(nowMs, judgeWindowOpen)
 
-    @Synchronized fun rememberReplyAction(key: String, action: Notification.Action?) {
+    fun rememberReplyAction(key: String, action: Notification.Action?) {
         if (action == null) return
-        replyActions[key] = action
-        while (replyActions.size > 64) replyActions.remove(replyActions.keys.first())
+        replyActions.put(key, action)
     }
 
-    @Synchronized private fun replyAction(key: String): Notification.Action? = replyActions[key]
+    private fun replyAction(key: String): Notification.Action? = replyActions.get(key)
 
     /** Called by the listener after the store took a new non-self message in [key]. */
     fun onNewMessage(ctx: Context, pkg: String, key: String, title: String) {
         val m = mode
-        if (m == SecretaryDeliveryMode.OFF) return
-        if (!CoreGatePolicy.allows(pkg, ctx.packageName)) return
-        if (replyAction(key) == null) return
+        if (m == SecretaryDeliveryMode.OFF) {
+            lastPolicyDiagnostic = "Skipped $pkg: Secretary mode is OFF"
+            android.util.Log.i(TAG, lastPolicyDiagnostic!!)
+            return
+        }
+        val decision = CoreGatePolicy.evaluate(pkg, ctx.packageName)
+        if (!decision.allowed) {
+            lastPolicyDiagnostic = "Skipped $pkg: ${decision.reason}"
+            android.util.Log.i(TAG, lastPolicyDiagnostic!!)
+            return
+        }
+        if (replyAction(key) == null) {
+            lastPolicyDiagnostic = "Skipped $pkg: notification has no inline reply action"
+            android.util.Log.i(TAG, lastPolicyDiagnostic!!)
+            return
+        }
         if (!cooldown.tryAcquire(key, SystemClock.elapsedRealtime())) return
         val app = ctx.applicationContext
         scope.launch {
@@ -139,30 +170,55 @@ object SecretaryLoop {
                 val draft = d.autoReplyDraft.trim()
                 android.util.Log.i(TAG, "pkg=$pkg action=${d.action} draft=${draft.length} chips=${d.replyChips.size}")
                 if (draft.isEmpty()) { cooldown.release(key); return@launch }
+                val severity = if (d.action.name.contains("URGENT", ignoreCase = true)) {
+                    JudgeSeverity.P0_BLOCKER
+                } else {
+                    JudgeSeverity.P2_REVIEW
+                }
+                val token = "${d.action}:${draft.hashCode()}"
                 when (m) {
                     SecretaryDeliveryMode.AUTONOMOUS_DISCLOSED -> send(app, pkg, key, SecretaryReplyFormatter.formatForSend(draft, autonomous = true))
-                    else -> postDraft(app, pkg, key, title, SecretaryReplyFormatter.formatForSend(draft, autonomous = false))
+                    else -> postDraft(
+                        app, pkg, key, title,
+                        SecretaryReplyFormatter.formatForSend(draft, autonomous = false),
+                        severity = severity,
+                        downstreamBlockedCount = 0,
+                        progressToken = token,
+                    )
                 }
             }.onFailure { android.util.Log.w(TAG, "failed: " + it.message); cooldown.release(key) }
         }
     }
 
-    private fun postDraft(ctx: Context, pkg: String, key: String, title: String, text: String) {
+    private fun postDraft(
+        ctx: Context,
+        pkg: String,
+        key: String,
+        title: String,
+        text: String,
+        severity: JudgeSeverity = JudgeSeverity.P2_REVIEW,
+        downstreamBlockedCount: Int = 0,
+        progressToken: String? = null,
+    ) {
         val digest = recordAgentPulse(
             agentId = key,
             displayName = title,
             summary = text,
+            nowMs = System.currentTimeMillis(),
             reportedState = AgentLaneState.NEEDS_JUDGE,
             needsJudgeAction = true,
             actionKey = key,
             actionText = text,
             actionPkg = pkg,
+            severity = severity,
+            downstreamBlockedCount = downstreamBlockedCount,
+            progressToken = progressToken,
         )
         postJudgeDigest(ctx, digest)
     }
 
-    /** Posts or updates the single Judge Digest notification surfacing at most 1 active 1-tap Send action. */
-    private fun postJudgeDigest(ctx: Context, digest: JudgeDigest) {
+    /** Posts or updates the single Judge Digest notification surfacing at most 1 active 1-tap Send action plus Defer/Skip/Dismiss. */
+    private fun postJudgeDigest(ctx: Context, digest: JudgeDigest, failureNotice: String? = null) {
         val active = digest.activeDecision ?: run {
             runCatching { NotificationManagerCompat.from(ctx).cancel(JUDGE_DIGEST_NOTIFICATION_ID) }
             return
@@ -172,20 +228,31 @@ object SecretaryLoop {
         val actionPkg = active.actionPkg.orEmpty()
         val actionText = active.actionText ?: active.summary
         val body = buildString {
+            if (!failureNotice.isNullOrBlank()) {
+                append(failureNotice).append("\n\n")
+            }
             append(actionText)
             if (digest.waitingQueueSummary.isNotEmpty()) {
-                append("\n\nQueued (")
+                append("\n\nWaiting (")
                 append(digest.waitingQueueCount)
                 append("):\n")
                 digest.waitingQueueSummary.forEach { append("• ").append(it).append('\n') }
             }
         }.trimEnd()
+        val dismissIntent = PendingIntent.getBroadcast(
+            ctx, JUDGE_DIGEST_NOTIFICATION_ID + 3,
+            Intent(ctx, SecretaryReceiver::class.java).setAction(ACTION_DISMISS)
+                .putExtra(EXTRA_KEY, actionKey)
+                .putExtra("nid", JUDGE_DIGEST_NOTIFICATION_ID),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
         val builder = NotificationCompat.Builder(ctx, Notifications.CH_ALERTS)
             .setSmallIcon(R.drawable.ic_stat_edge)
             .setContentTitle("HexCore Judge · ${active.displayName} (${digest.headline})")
-            .setContentText(actionText)
+            .setContentText(failureNotice ?: actionText)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setAutoCancel(true)
+            .setDeleteIntent(dismissIntent)
         if (actionPkg.isNotBlank() && replyAction(actionKey) != null) {
             val send = PendingIntent.getBroadcast(
                 ctx, JUDGE_DIGEST_NOTIFICATION_ID,
@@ -198,6 +265,22 @@ object SecretaryLoop {
             )
             builder.addAction(0, "Send", send)
         }
+        val defer = PendingIntent.getBroadcast(
+            ctx, JUDGE_DIGEST_NOTIFICATION_ID + 1,
+            Intent(ctx, SecretaryReceiver::class.java).setAction(ACTION_DEFER)
+                .putExtra(EXTRA_KEY, actionKey)
+                .putExtra("nid", JUDGE_DIGEST_NOTIFICATION_ID),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val skip = PendingIntent.getBroadcast(
+            ctx, JUDGE_DIGEST_NOTIFICATION_ID + 2,
+            Intent(ctx, SecretaryReceiver::class.java).setAction(ACTION_SKIP)
+                .putExtra(EXTRA_KEY, actionKey)
+                .putExtra("nid", JUDGE_DIGEST_NOTIFICATION_ID),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        builder.addAction(0, "Defer 2h", defer)
+        builder.addAction(0, "Skip", skip)
         runCatching { NotificationManagerCompat.from(ctx).notify(JUDGE_DIGEST_NOTIFICATION_ID, builder.build()) }
     }
 
@@ -222,21 +305,31 @@ object SecretaryLoop {
     fun findFreeFormRemoteInput(n: Notification): Notification.Action? =
         n.actions?.firstOrNull { a -> a.remoteInputs?.any { it.allowFreeFormInput } == true }
 
-    /** Refreshes the single Judge Digest notification after an action is acknowledged. */
-    internal fun refreshJudgeDigest(ctx: Context, digest: JudgeDigest) = postJudgeDigest(ctx, digest)
+    /** Refreshes the single Judge Digest notification after an action or failure notice. */
+    internal fun refreshJudgeDigest(ctx: Context, digest: JudgeDigest, failureNotice: String? = null) =
+        postJudgeDigest(ctx, digest, failureNotice)
 }
 
-/** The "Send" button on a HexCore Judge Digest notification: the user's tap is the approval. */
+/** Handles Send / Defer / Skip / Swipe-Dismiss actions on the HexCore Judge Digest notification. */
 class SecretaryReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
-        if (intent.action != SecretaryLoop.ACTION_SEND) return
         val key = intent.getStringExtra(SecretaryLoop.EXTRA_KEY) ?: return
-        val pkg = intent.getStringExtra(SecretaryLoop.EXTRA_PKG) ?: return
-        val text = intent.getStringExtra(SecretaryLoop.EXTRA_TEXT) ?: return
-        SecretaryLoop.send(ctx, pkg, key, text)
-        val nextDigest = SecretaryLoop.acknowledgeAgent(key)
-        if (nextDigest.activeDecision != null) {
-            SecretaryLoop.refreshJudgeDigest(ctx, nextDigest)
+        val nowMs = System.currentTimeMillis()
+        val outcome = when (intent.action) {
+            SecretaryLoop.ACTION_SEND -> {
+                val pkg = intent.getStringExtra(SecretaryLoop.EXTRA_PKG) ?: return
+                val text = intent.getStringExtra(SecretaryLoop.EXTRA_TEXT) ?: return
+                val sent = SecretaryLoop.send(ctx, pkg, key, text)
+                JudgeActionCoordinator.onSendAttempt(SecretaryLoop.rollupScheduler, key, sent, nowMs, SecretaryLoop.judgeWindowOpen)
+            }
+            SecretaryLoop.ACTION_DEFER -> JudgeActionCoordinator.onDefer(SecretaryLoop.rollupScheduler, key, nowMs, judgeWindowOpen = SecretaryLoop.judgeWindowOpen)
+            SecretaryLoop.ACTION_SKIP -> JudgeActionCoordinator.onSkip(SecretaryLoop.rollupScheduler, key, nowMs, SecretaryLoop.judgeWindowOpen)
+            SecretaryLoop.ACTION_DISMISS -> JudgeActionCoordinator.onSwipeDismiss(SecretaryLoop.rollupScheduler, key, nowMs, SecretaryLoop.judgeWindowOpen)
+            else -> return
+        }
+        if (intent.action == SecretaryLoop.ACTION_DISMISS) return
+        if (outcome.digest.activeDecision != null || outcome.failureNotice != null) {
+            SecretaryLoop.refreshJudgeDigest(ctx, outcome.digest, outcome.failureNotice)
         } else {
             val nid = intent.getIntExtra("nid", 0)
             if (nid != 0) runCatching { NotificationManagerCompat.from(ctx).cancel(nid) }

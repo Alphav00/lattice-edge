@@ -81,12 +81,14 @@ object Threads {
             if (store.upsertMessages(pkg, key, msgs)) {
                 val latestInbound = msgs.lastOrNull { !it.isSelf }
                 if (latestInbound != null) {
+                    // Use local wall clock for scheduler staleness/movement so external notification skew cannot distort stalls.
                     SecretaryLoop.recordAgentPulse(
                         agentId = key,
                         displayName = title,
                         summary = latestInbound.text,
-                        nowMs = latestInbound.timestampMs,
+                        nowMs = System.currentTimeMillis(),
                         needsJudgeAction = false,
+                        progressToken = "${latestInbound.timestampMs}:${latestInbound.text.hashCode()}",
                     )
                 }
                 SecretaryLoop.onNewMessage(app, pkg, key, title)
