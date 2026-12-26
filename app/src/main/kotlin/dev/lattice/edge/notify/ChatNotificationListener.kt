@@ -77,7 +77,21 @@ object Threads {
     fun feed(ctx: android.content.Context, pkg: String, key: String, title: String, msgs: List<ThreadMessage>) {
         if (msgs.isEmpty()) return
         val app = ctx.applicationContext
-        scope.launch { if (store.upsertMessages(pkg, key, msgs)) SecretaryLoop.onNewMessage(app, pkg, key, title) }
+        scope.launch {
+            if (store.upsertMessages(pkg, key, msgs)) {
+                val latestInbound = msgs.lastOrNull { !it.isSelf }
+                if (latestInbound != null) {
+                    SecretaryLoop.recordAgentPulse(
+                        agentId = key,
+                        displayName = title,
+                        summary = latestInbound.text,
+                        nowMs = latestInbound.timestampMs,
+                        needsJudgeAction = false,
+                    )
+                }
+                SecretaryLoop.onNewMessage(app, pkg, key, title)
+            }
+        }
     }
 }
 
