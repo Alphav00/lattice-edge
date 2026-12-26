@@ -1,9 +1,16 @@
 package dev.lattice.edge.runner
 
 import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
+import java.io.RandomAccessFile
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -54,6 +61,22 @@ data class DeskState(
     val advisory: BoardAdvisory? = null,
     /** Verifiable lineage receipts reconstructed from `BOARD_ACTION` records in the active run log. */
     val receipts: List<BoardReceipt> = emptyList(),
+    /** Execution receipts logged by wired worker seats (status, elapsed time, timeout bound, spend). */
+    val seatReceipts: List<SeatReceipt> = emptyList(),
+)
+
+/** Durable receipt recorded whenever a wired worker seat executes or times out in [RunnerDesk]. */
+data class SeatReceipt(
+    val thread: String,
+    val nodeId: String,
+    val seatId: String,
+    val status: String,
+    val elapsedMs: Long,
+    val timeoutMs: Long,
+    val tokens: Long,
+    val costUsd: Double,
+    val timestampMs: Long,
+    val detail: String? = null,
 )
 
 data class SinkResult(val nodeId: String, val name: String, val text: String, val private: Boolean)
@@ -67,15 +90,49 @@ data class RunResult(val results: List<SinkResult>) {
 
 /**
  * The Runner tab's one writer. A run moves only when [start], [answer] or [stop] is called, which the
- * app does on a tap; nothing is scheduled. No seat is connected, so every working step holds for a
- * result pasted by hand and nothing is sent anywhere. Quests and deck edits are the user's own notes
- * beside the run: they never touch the log.
+ * app does on a tap; nothing is scheduled. When [gemmaSeat] or [extraSeats] are provided, each seat
+ * runs behind a bounded wall-clock timeout ([seatTimeoutMs]) and appends a durable [SeatReceipt].
+ * Unwired seats continue to hold for a result pasted by hand. Quests and deck edits are the user's
+ * own notes beside the run: they never touch the log.
  */
-class RunnerDesk(private val dir: File, private val clock: () -> Long = System::currentTimeMillis) {
+class RunnerDesk(
+    private val dir: File,
+    private val clock: () -> Long = System::currentTimeMillis,
+    /** Optional on-device Gemma worker seat bound to [GEMMA_SEAT_ID]. */
+    private val gemmaSeat: Seat? = null,
+    /** Additional wired seats keyed by seat id (must be allowed on-device seats). */
+    private val extraSeats: Map<String, Seat> = emptyMap(),
+    /** Hard timeout bound per seat call, in milliseconds. */
+    private val seatTimeoutMs: Long = DEFAULT_SEAT_TIMEOUT_MS,
+    /** Monotonic nanosecond clock for elapsed duration measurement (wall [clock] is for timestamps only). */
+    private val nanoClock: () -> Long = System::nanoTime,
+) {
+    init {
+        require(seatTimeoutMs in 1L..MAX_SEAT_TIMEOUT_MS) {
+            "seatTimeoutMs must be in 1..$MAX_SEAT_TIMEOUT_MS."
+        }
+        val allowedSeats = AdvocateRules().onDeviceSeats
+        for (seatId in extraSeats.keys) {
+            require(seatId in allowedSeats) {
+                "Seat '$seatId' is not allowed in extraSeats; allowed on-device seats: $allowedSeats."
+            }
+        }
+        require(!(gemmaSeat != null && GEMMA_SEAT_ID in extraSeats)) {
+            "Duplicate binding for seat '$GEMMA_SEAT_ID' in both gemmaSeat and extraSeats."
+        }
+    }
+
     private val json = Json { prettyPrint = true }
     private val questFile = File(dir, "quests.json")
     private val deckFile = File(dir, "deck.json")
     private val pendingReceiptFile = File(dir, "pending-board-receipt.json")
+    private val seatReceiptsFile = File(dir, "seat-receipts.jsonl")
+    private val seatReceiptsBackupFile = File(dir, "seat-receipts.jsonl.1")
+    private val seatReceiptLockFile = File(dir, "seat-receipts.lock")
+    // Single-threaded daemon executor serializes seat calls so a timed-out native call blocks the next until it exits.
+    private val seatExecutor = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "runner-seat-worker").apply { isDaemon = true }
+    }
     private var cachedSimSha: String? = null
     private var cachedSimReport: SimulationReport? = null
 
@@ -92,6 +149,7 @@ class RunnerDesk(private val dir: File, private val clock: () -> Long = System::
             BoardAdvocate.inspect(nextPending, simulateCached(open.graph))
         } else null
         val receipts = open?.records?.mapNotNull { BoardAdvocate.parseReceipt(it) }.orEmpty()
+        val seatReceipts = orNote(emptyList()) { readSeatReceipts(open?.thread) }
         return DeskState(
             view = view,
             pending = nextPending,
@@ -102,6 +160,7 @@ class RunnerDesk(private val dir: File, private val clock: () -> Long = System::
             result = if (open != null && state?.sigma == SpecState.Status.Done) result(open.graph, state) else null,
             advisory = advisory,
             receipts = receipts,
+            seatReceipts = seatReceipts,
         )
     }
 
@@ -117,7 +176,7 @@ class RunnerDesk(private val dir: File, private val clock: () -> Long = System::
         while (store.read("run-$n").isNotEmpty()) n++
         val thread = "run-$n"
         write(RunnerTabSource.graphFile(dir, thread), graphJson)
-        val out = GraphRunner(graph, emptyMap(), store, clock = clock).start(thread, input.trim())
+        val out = GraphRunner(graph, wiredSeats(thread), store, clock = clock).start(thread, input.trim())
         if (out is RunOutcome.Refused) {
             RunnerTabSource.graphFile(dir, thread).delete()
             return@guarded "This graph was refused before anything ran: " + (out.report.graphFindings + out.report.steps.filter { it.verdict == Verdict.REFUSE }.flatMap { it.reasons }).joinToString(" ")
@@ -292,7 +351,287 @@ class RunnerDesk(private val dir: File, private val clock: () -> Long = System::
         pendingReceiptFile.delete()
     }
 
-    private fun runner(open: OpenRun) = GraphRunner(open.graph, emptyMap(), FileCheckpointStore(dir), clock = clock)
+    private fun runner(open: OpenRun) = GraphRunner(open.graph, wiredSeats(open.thread), FileCheckpointStore(dir), clock = clock)
+
+    /** Builds the live seat map (replacing `emptyMap()`), wrapping every seat with a hard timeout and receipt log. */
+    private fun wiredSeats(thread: String): Map<String, Seat> {
+        val raw = buildMap<String, Seat> {
+            putAll(extraSeats)
+            if (gemmaSeat != null) put(GEMMA_SEAT_ID, gemmaSeat)
+        }
+        return raw.mapValues { (seatId, seat) -> boundedSeat(thread, seatId, seat) }
+    }
+
+    private fun boundedSeat(thread: String, seatId: String, delegate: Seat): Seat = object : Seat {
+        override fun run(node: RunnerNode, input: String): SeatResult =
+            throw IllegalStateException("Seat $seatId requires dispatch caps.")
+
+        override fun run(node: RunnerNode, input: String, caps: Caps): SeatResult =
+            boundedRun(thread, seatId, node, input, caps, delegate)
+    }
+
+    private fun boundedRun(
+        thread: String,
+        seatId: String,
+        node: RunnerNode,
+        input: String,
+        caps: Caps,
+        delegate: Seat,
+    ): SeatResult {
+        val startedNanos = nanoClock()
+        val safeSeat = sanitizeId(seatId)
+        val safeNode = sanitizeId(node.id)
+        val future = seatExecutor.submit<SeatResult> {
+            val worker = Thread.currentThread()
+            val prevName = worker.name
+            worker.name = "runner-seat-$safeSeat-$safeNode"
+            try {
+                delegate.run(node, input, caps)
+            } finally {
+                worker.name = prevName
+            }
+        }
+        return try {
+            val res = future.get(seatTimeoutMs, TimeUnit.MILLISECONDS)
+            val elapsedMs = maxOf(0L, (nanoClock() - startedNanos) / 1_000_000L)
+            val nowMs = clock()
+            if (res.tokens < 0L || !res.costUsd.isFinite() || res.costUsd < 0.0) {
+                val msg = "Seat $safeSeat returned invalid spend (tokens=${res.tokens}, costUsd=${res.costUsd}) ($PARTIAL_SPEND_NOTE)."
+                tryAppendSeatReceipt(
+                    SeatReceipt(
+                        thread = thread,
+                        nodeId = node.id,
+                        seatId = seatId,
+                        status = "error",
+                        elapsedMs = elapsedMs,
+                        timeoutMs = seatTimeoutMs,
+                        tokens = 0L,
+                        costUsd = 0.0,
+                        timestampMs = nowMs,
+                        detail = msg,
+                    ),
+                )
+                throw IllegalStateException(msg)
+            }
+            tryAppendSeatReceipt(
+                SeatReceipt(
+                    thread = thread,
+                    nodeId = node.id,
+                    seatId = seatId,
+                    status = "ok",
+                    elapsedMs = elapsedMs,
+                    timeoutMs = seatTimeoutMs,
+                    tokens = res.tokens,
+                    costUsd = res.costUsd,
+                    timestampMs = nowMs,
+                ),
+            )
+            res
+        } catch (e: TimeoutException) {
+            future.cancel(true)
+            val elapsedMs = maxOf(0L, (nanoClock() - startedNanos) / 1_000_000L)
+            val nowMs = clock()
+            val msg = "Seat $safeSeat timed out after ${seatTimeoutMs}ms ($PARTIAL_SPEND_NOTE)."
+            tryAppendSeatReceipt(
+                SeatReceipt(
+                    thread = thread,
+                    nodeId = node.id,
+                    seatId = seatId,
+                    status = "timeout",
+                    elapsedMs = elapsedMs,
+                    timeoutMs = seatTimeoutMs,
+                    tokens = 0L,
+                    costUsd = 0.0,
+                    timestampMs = nowMs,
+                    detail = msg,
+                ),
+            )
+            throw IllegalStateException(msg)
+        } catch (e: InterruptedException) {
+            future.cancel(true)
+            val elapsedMs = maxOf(0L, (nanoClock() - startedNanos) / 1_000_000L)
+            val nowMs = clock()
+            val msg = "Seat $safeSeat was interrupted ($PARTIAL_SPEND_NOTE)."
+            try {
+                tryAppendSeatReceipt(
+                    SeatReceipt(
+                        thread = thread,
+                        nodeId = node.id,
+                        seatId = seatId,
+                        status = "interrupted",
+                        elapsedMs = elapsedMs,
+                        timeoutMs = seatTimeoutMs,
+                        tokens = 0L,
+                        costUsd = 0.0,
+                        timestampMs = nowMs,
+                        detail = msg,
+                    ),
+                )
+            } finally {
+                // Restore interrupt flag after receipt I/O so FileChannel.lock() does not throw ClosedByInterruptException.
+                Thread.currentThread().interrupt()
+            }
+            throw IllegalStateException(msg, e)
+        } catch (e: ExecutionException) {
+            val cause = e.cause ?: e
+            val elapsedMs = maxOf(0L, (nanoClock() - startedNanos) / 1_000_000L)
+            val nowMs = clock()
+            val scrubbed = scrubDetail(cause.message ?: cause.javaClass.simpleName) ?: cause.javaClass.simpleName
+            val detail = scrubDetail("$scrubbed ($PARTIAL_SPEND_NOTE)")
+            tryAppendSeatReceipt(
+                SeatReceipt(
+                    thread = thread,
+                    nodeId = node.id,
+                    seatId = seatId,
+                    status = "error",
+                    elapsedMs = elapsedMs,
+                    timeoutMs = seatTimeoutMs,
+                    tokens = 0L,
+                    costUsd = 0.0,
+                    timestampMs = nowMs,
+                    detail = detail,
+                ),
+            )
+            if (cause is RuntimeException) throw cause
+            throw RuntimeException(scrubbed, cause)
+        }
+    }
+
+    private fun tryAppendSeatReceipt(receipt: SeatReceipt) {
+        try {
+            appendSeatReceipt(receipt)
+        } catch (_: IOException) {
+            // Receipt persistence failure must never fail a completed seat call or mask the original seat error.
+        }
+    }
+
+    private fun <T> withSeatReceiptLock(shared: Boolean, block: () -> T): T {
+        val key = try {
+            seatReceiptsFile.canonicalPath
+        } catch (_: IOException) {
+            seatReceiptsFile.absolutePath
+        }
+        val jvmLock = seatFileLocks.computeIfAbsent(key) { Any() }
+        return synchronized(jvmLock) {
+            dir.mkdirs()
+            RandomAccessFile(seatReceiptLockFile, "rw").use { raf ->
+                raf.channel.lock(0L, Long.MAX_VALUE, shared).use {
+                    block()
+                }
+            }
+        }
+    }
+
+    private fun appendSeatReceipt(receipt: SeatReceipt) {
+        val sanitizedDetail = scrubDetail(receipt.detail)
+        val obj = JsonObject(buildMap {
+            put("thread", JsonPrimitive(receipt.thread))
+            put("nodeId", JsonPrimitive(receipt.nodeId))
+            put("seatId", JsonPrimitive(receipt.seatId))
+            put("status", JsonPrimitive(receipt.status))
+            put("elapsedMs", JsonPrimitive(maxOf(0L, receipt.elapsedMs)))
+            put("timeoutMs", JsonPrimitive(receipt.timeoutMs))
+            put("tokens", JsonPrimitive(receipt.tokens))
+            put("costUsd", JsonPrimitive(receipt.costUsd))
+            put("timestampMs", JsonPrimitive(receipt.timestampMs))
+            if (sanitizedDetail != null) put("detail", JsonPrimitive(sanitizedDetail))
+        })
+        val line = Json.encodeToString(JsonObject.serializer(), obj) + "\n"
+        withSeatReceiptLock(shared = false) {
+            if (seatReceiptsFile.isFile && seatReceiptsFile.length() >= MAX_SEAT_RECEIPTS_FILE_BYTES) {
+                if (seatReceiptsBackupFile.exists()) seatReceiptsBackupFile.delete()
+                Files.move(
+                    seatReceiptsFile.toPath(),
+                    seatReceiptsBackupFile.toPath(),
+                    StandardCopyOption.REPLACE_EXISTING,
+                )
+            }
+            FileOutputStream(seatReceiptsFile, true).use {
+                it.write(line.toByteArray(Charsets.UTF_8))
+                it.fd.sync()
+            }
+        }
+    }
+
+    private fun readSeatReceipts(thread: String?): List<SeatReceipt> {
+        if (thread == null || !seatReceiptsFile.isFile) return emptyList()
+        val lines = withSeatReceiptLock(shared = true) {
+            readTailLines(seatReceiptsFile, MAX_SEAT_RECEIPTS_READ_BYTES)
+        }
+        val matched = lines
+            .filter { it.isNotBlank() }
+            .mapNotNull { line ->
+                try {
+                    val obj = json.parseToJsonElement(line).jsonObject
+                    val t = obj.text("thread")
+                    if (t != thread) return@mapNotNull null
+                    val elapsedMs = obj.text("elapsedMs").toLong()
+                    val timeoutMs = obj.text("timeoutMs").toLong()
+                    val tokens = obj.text("tokens").toLong()
+                    val costUsd = obj.text("costUsd").toDouble()
+                    if (elapsedMs < 0L || timeoutMs <= 0L || tokens < 0L || !costUsd.isFinite() || costUsd < 0.0) {
+                        return@mapNotNull null
+                    }
+                    SeatReceipt(
+                        thread = t,
+                        nodeId = obj.text("nodeId"),
+                        seatId = obj.text("seatId"),
+                        status = obj.text("status"),
+                        elapsedMs = elapsedMs,
+                        timeoutMs = timeoutMs,
+                        tokens = tokens,
+                        costUsd = costUsd,
+                        timestampMs = obj.text("timestampMs").toLong(),
+                        detail = scrubDetail(obj["detail"]?.jsonPrimitive?.contentOrNull),
+                    )
+                } catch (_: SerializationException) {
+                    null
+                } catch (_: IllegalArgumentException) {
+                    null
+                } catch (_: IllegalStateException) {
+                    null
+                } catch (_: NoSuchElementException) {
+                    null
+                }
+            }
+        return if (matched.size > MAX_SEAT_RECEIPTS_IN_STATE) {
+            matched.takeLast(MAX_SEAT_RECEIPTS_IN_STATE)
+        } else {
+            matched
+        }
+    }
+
+    private fun readTailLines(file: File, maxBytes: Long): List<String> {
+        if (!file.isFile) return emptyList()
+        RandomAccessFile(file, "r").use { raf ->
+            val len = raf.length()
+            if (len == 0L) return emptyList()
+            val start = maxOf(0L, len - maxBytes)
+            raf.seek(start)
+            val bytes = ByteArray((len - start).toInt())
+            raf.readFully(bytes)
+            val text = bytes.toString(Charsets.UTF_8)
+            val lines = text.split('\n')
+            return if (start > 0L && lines.isNotEmpty()) lines.drop(1) else lines
+        }
+    }
+
+    private fun scrubDetail(raw: String?): String? {
+        if (raw.isNullOrBlank()) return null
+        val cleaned = raw
+            .replace(Regex("[\\u0000-\\u001F\\u007F]+"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+        if (cleaned.isEmpty()) return null
+        return if (cleaned.length > MAX_SEAT_DETAIL_CHARS) {
+            cleaned.take(MAX_SEAT_DETAIL_CHARS - 3) + "..."
+        } else {
+            cleaned
+        }
+    }
+
+    private fun sanitizeId(id: String): String =
+        id.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "unknown" }.take(MAX_ID_LABEL)
 
     /** Ended runs explain themselves on the board; only what the board cannot show becomes a message. */
     private fun problemOf(out: RunOutcome): String? = when (out) {
@@ -420,5 +759,18 @@ class RunnerDesk(private val dir: File, private val clock: () -> Long = System::
         Files.move(part.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
     }
 
-    private companion object { const val MAX_TEXT = 200; const val MAX_NAME = 24 }
+    companion object {
+        const val GEMMA_SEAT_ID = "on_device"
+        const val DEFAULT_SEAT_TIMEOUT_MS = 30_000L
+        const val MAX_SEAT_TIMEOUT_MS = 300_000L
+        const val MAX_SEAT_RECEIPTS_FILE_BYTES = 512L * 1024L
+        const val MAX_SEAT_RECEIPTS_READ_BYTES = 128L * 1024L
+        const val MAX_SEAT_RECEIPTS_IN_STATE = 200
+        const val MAX_SEAT_DETAIL_CHARS = 240
+        private const val MAX_ID_LABEL = 32
+        private const val MAX_TEXT = 200
+        private const val MAX_NAME = 24
+        private const val PARTIAL_SPEND_NOTE = "partial spend unknown"
+        private val seatFileLocks = ConcurrentHashMap<String, Any>()
+    }
 }
