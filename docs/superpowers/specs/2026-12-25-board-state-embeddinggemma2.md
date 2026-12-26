@@ -26,17 +26,25 @@ Decision Maker path.
   The stock decision model (`models/decision/embeddinggemma-2-740m.litertlm`, same size and
   hash) stays pinned and unchanged for the `decide` tool and the Decide screen.
 - **Input text:** `BoardStateText.text(title, sub, note)` in core, at most 400 UTF-16 code
-  units, one line. The training rows use the same text.
+  units, one line. The training rows use the same text. `BoardStateText` supersedes
+  `PhiShadowMath.tileText` (which builds the same parts with a newline before `note:`);
+  the shadow lane keeps its current builder in this plan and a later wiring plan makes it
+  call `BoardStateText`.
 - **Options:** ids and descriptions in `tools/board-state/questions.json`. The five ids are
-  the `PhiState` names without `YOU`.
-- **Training data:** at least 60 rows per label in `tools/board-state/data/seed.jsonl`. Every row follows the label rules in `tools/board-state/questions.json` and `LABELS.md`, even when a built-in board tile shows a different state.
+  the `PhiState` names without `YOU`. This file is the label source of truth; tests do not
+  parse Kotlin source.
+- **Training data:** at least 60 rows per label in `tools/board-state/data/seed.jsonl`. Every row follows the label rules in `tools/board-state/questions.json` and `LABELS.md`, even when a built-in board tile shows a different state. Rows carry no title, subtitle or note fields, so the builder checks the row rules and the 400 UTF-16 unit limit only. The decider's 128-token window is checked by `litetune prepare`, which writes no split if a row is too long.
   Optional `extra_rows.jsonl` in the same schema is merged before prepare.
 - **Acceptance gates:**
   1. `litetune prepare`, `tune`, `convert` and `verify` exit 0.
   2. `litetune verify` on the 740M bundle has `status == "passed"`, conversion cost
      (`centroid_k10` mean) <= 0.01, and gain over Google's base (`centroid_k10` mean) > 0.
-  3. The one-shot description-anchor evaluation on held-out rows scores the fine-tuned model
-     higher than the base model.
+  3. The one-shot description-anchor evaluation on held-out rows scores the float tuned
+     checkpoint (`tools/board-state/build/tuned/model`) higher than the base checkpoint. It
+     prefixes option descriptions and row prompts explicitly with
+     `task: sentence similarity | query: ` and records that prefix in its output; it does
+     not use `prompt_name="STS"`. The shipped int4 file is checked by `litetune verify` on
+     the 740M bundle (gate 2), not by this evaluation.
   4. `BoardStateModels` validates the bundle's exact size, SHA-256 and `LITERTLM` header,
      and reads only `models/board/`.
 
@@ -62,3 +70,14 @@ Decision Maker path.
 - MediaPipe Decision Maker anchors a choice on the option description text, not on 10
   examples per option. The description-anchor evaluation in this spec covers that path.
 - The bundle is a build artifact. It is not committed to git.
+- The two Python venvs live under `tools/board-state/` (`.venv`, `.venv-eval`) and are
+  ignored by `tools/board-state/.gitignore`; every command calls the explicit venv binary.
+- `tools/board-state/model-pin.json` is the pin source of truth for the bundle's name,
+  size, SHA-256 and the two verify metrics. A Kotlin test holds `BoardStateModels` to it.
+- Check commands on Linux: run the gate scripts in `scripts/batch.ps1` directly
+  (`verify_zp_gate.py`, `verify_macro_gate.py`, `verify_pr_gatekeeper.py --self-test`,
+  `build_ontology.py --check`, the schema check) and
+  `./gradlew :core:test testDebugUnitTest assembleDebug -PwithX86=true`. `scripts/batch.ps1`
+  is Windows-only and its `ship` command opens a non-draft PR; open a draft with
+  `gh pr create --draft --base main --head <branch> --fill`. Repo rules allow one open
+  `batch/*` or `claude/*` PR at a time (PR #428 was open when this plan was reviewed).
