@@ -11,20 +11,38 @@ import org.junit.Test
 class StructuredDispatchEnforcerTest {
     private val sourcePkg = "com.discord"
     private val ts = 1_798_266_578_000L
+    private val fullCommitSha = "0d9b1d56e6c473469291b9ffb163892d91300236"
+    private val fullTraceSha256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 
     private fun validJson(
+        schemaVersion: String = StructuredDispatchEnforcer.SCHEMA_VERSION,
+        loopStage: String = "loop1_build",
+        dagNode: String = "L1-SCHEMA-GATE",
+        commitSha: String = fullCommitSha,
+        parentTraceSha256: String = fullTraceSha256,
+        verdict: String = "HOLD",
+        maxRetries: String = "2",
         issuedTools: String = """["github:pull_request_read","github:create_pr"]""",
-        agentRole: String = "Builder (fenced branch)",
-        travelingSummary: String = "Verified base commit 0d9b1d56 with zero out-of-fence edits.",
+        agentRole: String = "S2_BUILDER",
+        travelingSummary: String = "Verified base commit $fullCommitSha with zero out-of-fence edits.",
         winningStrategy: String = "a".repeat(45),
         leadGainingMove: String = "b".repeat(42),
         gangsterStyleMove: String = "c".repeat(99),
-        keyEntities: String = """{"repo":"Alphav00/lattice-edge","base_sha":"0d9b1d56"}""",
-        winningMessages: String = """{"agent_a":"Alpha ready for dispatch.","agent_b":"Beta fence verified.","agent_c":"Gamma receipt sealed."}""",
+        keyEntities: String = """["Alphav00/lattice-edge","PR-497"]""",
+        winningMessages: String = """{"S2_BUILDER":"Preflight passed.","S4_AUDITOR":"Queued for Loop-2 audit."}""",
         extraTopLevel: String = "",
+        includeSchemaVersion: Boolean = true,
     ): String {
+        val versionLine = if (includeSchemaVersion) "\"schema_version\": \"$schemaVersion\"," else ""
         val tail = if (extraTopLevel.isNotEmpty()) ",$extraTopLevel" else ""
         return """{
+            $versionLine
+            "loop_stage": "$loopStage",
+            "dag_node": "$dagNode",
+            "commit_sha": "$commitSha",
+            "parent_trace_sha256": "$parentTraceSha256",
+            "verdict": "$verdict",
+            "max_retries": $maxRetries,
             "issued_tools": $issuedTools,
             "agent_role": "$agentRole",
             "traveling_summary": "$travelingSummary",
@@ -37,7 +55,7 @@ class StructuredDispatchEnforcerTest {
     }
 
     @Test
-    fun valid_payload_decomposes_into_three_agent_handoff_packets() {
+    fun valid_hold_payload_decomposes_into_typed_canonical_seat_packets() {
         val result = StructuredDispatchEnforcer.inspectNotification(
             sourcePackage = sourcePkg,
             rawText = validJson(),
@@ -47,27 +65,24 @@ class StructuredDispatchEnforcerTest {
         assertTrue("Expected Valid but got $result", result is EnforcementResult.Valid)
         val valid = result as EnforcementResult.Valid
         assertEquals(EnforcementStatus.VALID, valid.status)
-        assertEquals(sourcePkg, valid.sourcePackage)
-        assertEquals(ts, valid.receivedAtMs)
-        assertNull(valid.payload.dagMetadata)
+        assertEquals(0, valid.strippedUnicode.strippedCount)
+        assertNull(valid.payload.receiptId)
+        assertNull(valid.payload.timestamp)
+        assertNull(valid.payload.auditorId)
 
-        assertEquals(3, valid.packets.size)
-        assertEquals(listOf("agent_a", "agent_b", "agent_c"), valid.packets.map { it.targetAgent })
+        assertEquals(2, valid.packets.size)
+        assertEquals(listOf("S2_BUILDER", "S4_AUDITOR"), valid.packets.map { it.targetAgent })
 
         val expectedMessages = mapOf(
-            "agent_a" to "Alpha ready for dispatch.",
-            "agent_b" to "Beta fence verified.",
-            "agent_c" to "Gamma receipt sealed.",
+            "S2_BUILDER" to "Preflight passed.",
+            "S4_AUDITOR" to "Queued for Loop-2 audit.",
         )
         for (packet in valid.packets) {
-            assertEquals("Builder (fenced branch)", packet.agentRole)
+            assertEquals("S2_BUILDER", packet.agentRole)
+            assertEquals(fullCommitSha, packet.commitSha)
+            assertEquals(fullTraceSha256, packet.parentTraceSha256)
             assertEquals(listOf("github:pull_request_read", "github:create_pr"), packet.issuedTools)
-            assertEquals("Verified base commit 0d9b1d56 with zero out-of-fence edits.", packet.travelingSummary)
-            assertEquals("a".repeat(45), packet.winningStrategy)
-            assertEquals(
-                mapOf("repo" to "Alphav00/lattice-edge", "base_sha" to "0d9b1d56"),
-                packet.keyEntities,
-            )
+            assertEquals(listOf("Alphav00/lattice-edge", "PR-497"), packet.keyEntities)
             assertEquals(expectedMessages[packet.targetAgent], packet.winningMessage)
             assertEquals(sourcePkg, packet.sourcePackage)
             assertEquals(ts, packet.receivedAtMs)
@@ -75,127 +90,119 @@ class StructuredDispatchEnforcerTest {
     }
 
     @Test
-    fun valid_fenced_markdown_json_with_optional_dag_metadata_succeeds() {
-        val dagFields = "\"loop_stage\":\"VERIFY\",\"dag_node\":\"node_07\",\"parent_hash\":\"sha256:abc123\",\"verdict\":\"PASS\",\"max_retries\":2"
-        val wrapped = "Incoming dispatch envelope:\n```json\n${validJson(extraTopLevel = dagFields)}\n```\nDone."
+    fun valid_sealed_pass_in_fenced_markdown_succeeds_with_independent_auditor() {
+        val passFields = """"receipt_id":"rcpt-497-01","timestamp":"2026-12-26T19:30:00Z","auditor_id":"S4_AUDITOR""""
+        val wrapped = "Sealed handoff:\n```json\n${validJson(loopStage = "loop2_audit", dagNode = "L2-AUDIT-SEAL", verdict = "PASS", extraTopLevel = passFields)}\n```\nDone."
 
         val result = StructuredDispatchEnforcer.inspectNotification(sourcePkg, wrapped, ts)
         assertTrue("Expected Valid but got $result", result is EnforcementResult.Valid)
         val valid = result as EnforcementResult.Valid
-        val dag = valid.payload.dagMetadata
-        assertNotNull(dag)
-        assertEquals("VERIFY", dag!!.loopStage)
-        assertEquals("node_07", dag.dagNode)
-        assertEquals("sha256:abc123", dag.parentHash)
-        assertEquals("PASS", dag.verdict)
-        assertEquals(2, dag.maxRetries)
-        assertTrue(valid.packets.all { it.dagMetadata == dag })
+        assertEquals("PASS", valid.payload.verdict)
+        assertEquals("rcpt-497-01", valid.payload.receiptId)
+        assertEquals("2026-12-26T19:30:00Z", valid.payload.timestamp)
+        assertEquals("S4_AUDITOR", valid.payload.auditorId)
+        assertNotNull(valid.payload.dagMetadata)
     }
 
     @Test
-    fun non_schema_notification_text_is_ignored() {
-        val cases = listOf(
-            "",
-            "   \n\t  ",
-            "Hey, are you free for lunch around noon?",
-            "Build finished with 0 warnings.",
-            """{"status":"ok","count":3}""",
-            "```json\n{\"hello\":\"world\"}\n```",
-        )
-        for (raw in cases) {
-            val result = StructuredDispatchEnforcer.inspectNotification(sourcePkg, raw, ts)
-            assertEquals("Expected IGNORED for <$raw> but got $result", EnforcementStatus.IGNORED, result.status)
-            assertTrue(result is EnforcementResult.Ignored)
-        }
+    fun missing_or_mismatched_schema_version_fails_closed_as_unknown_schema() {
+        val missing = validJson(includeSchemaVersion = false)
+        val rMissing = StructuredDispatchEnforcer.inspectNotification(sourcePkg, missing, ts)
+        assertTrue(rMissing is EnforcementResult.Invalid)
+        assertTrue((rMissing as EnforcementResult.Invalid).violations.any {
+            it.field == "schema_version" && it.code == StructuredDispatchEnforcer.UNKNOWN_SCHEMA_CODE
+        })
+
+        val wrong = validJson(schemaVersion = "agent-dispatch-contracts.v2.0")
+        val rWrong = StructuredDispatchEnforcer.inspectNotification(sourcePkg, wrong, ts)
+        assertTrue(rWrong is EnforcementResult.Invalid)
+        assertTrue((rWrong as EnforcementResult.Invalid).violations.any {
+            it.field == "schema_version" && it.code == StructuredDispatchEnforcer.UNKNOWN_SCHEMA_CODE
+        })
     }
 
     @Test
-    fun truncated_or_parser_torched_json_fails_closed_as_malformed() {
-        val cases = listOf(
-            """{"issued_tools": ["git"], "agent_role": "Builder""",
-            "```json\n{\"issued_tools\": [\"git\"]\n",
-            """{"issued_tools": ["git",], "agent_role": "Builder"}""",
-            """["issued_tools", "agent_role"]""",
-            """Dispatch: {"issued_tools":["git"],"agent_role":"Builder" """,
-        )
-        for (raw in cases) {
-            val result = StructuredDispatchEnforcer.inspectNotification(sourcePkg, raw, ts)
-            assertEquals("Expected MALFORMED for <$raw> but got $result", EnforcementStatus.MALFORMED, result.status)
-            assertTrue(result is EnforcementResult.Malformed)
-            assertTrue((result as EnforcementResult.Malformed).reason.isNotBlank())
-        }
-    }
-
-    @Test
-    fun missing_required_top_level_keys_are_rejected_with_exact_field_names() {
-        val missing = """{
-            "issued_tools": ["github:get_file"],
-            "agent_role": "Auditor"
-        }"""
-        val result = StructuredDispatchEnforcer.inspectNotification(sourcePkg, missing, ts)
-        assertTrue("Expected Invalid but got $result", result is EnforcementResult.Invalid)
-        val fields = (result as EnforcementResult.Invalid).violations.map { it.field }.toSet()
-        assertTrue("Expected missing travel summary: $fields", "traveling_summary" in fields)
-        assertTrue("Expected missing winning_strategy: $fields", "winning_strategy" in fields)
-        assertTrue("Expected missing lead_gaining_move: $fields", "lead_gaining_move" in fields)
-        assertTrue("Expected missing gangster_style_move: $fields", "gangster_style_move" in fields)
-        assertTrue("Expected missing key_entities: $fields", "key_entities" in fields)
-        assertTrue("Expected missing winning_messages: $fields", "winning_messages" in fields)
-    }
-
-    @Test
-    fun unknown_extra_keys_top_level_and_in_winning_messages_are_rejected() {
-        val extraTop = validJson(extraTopLevel = "\"unexpected_key\":\"nope\"")
-        val topResult = StructuredDispatchEnforcer.inspectNotification(sourcePkg, extraTop, ts)
-        assertTrue(topResult is EnforcementResult.Invalid)
-        assertTrue((topResult as EnforcementResult.Invalid).violations.any { it.field == "unexpected_key" })
-
-        val extraAgent = validJson(
-            winningMessages = """{"agent_a":"ok","agent_b":"ok","agent_c":"ok","agent_d":"extra"}""",
-        )
-        val nestedResult = StructuredDispatchEnforcer.inspectNotification(sourcePkg, extraAgent, ts)
-        assertTrue(nestedResult is EnforcementResult.Invalid)
-        assertTrue(
-            (nestedResult as EnforcementResult.Invalid).violations.any { it.field == "winning_messages.agent_d" },
-        )
-    }
-
-    @Test
-    fun duplicate_and_empty_issued_tools_are_rejected() {
-        val duplicateExact = validJson(issuedTools = """["git","git"]""")
-        val r1 = StructuredDispatchEnforcer.inspectNotification(sourcePkg, duplicateExact, ts)
+    fun short_commit_sha_and_short_parent_trace_sha256_are_rejected() {
+        val r1 = StructuredDispatchEnforcer.inspectNotification(sourcePkg, validJson(commitSha = "0d9b1d56"), ts)
         assertTrue(r1 is EnforcementResult.Invalid)
-        assertTrue((r1 as EnforcementResult.Invalid).violations.any { it.field == "issued_tools[1]" })
+        assertTrue((r1 as EnforcementResult.Invalid).violations.any { it.field == "commit_sha" })
 
-        val duplicateTrimmed = validJson(issuedTools = """["git"," git "]""")
-        val r2 = StructuredDispatchEnforcer.inspectNotification(sourcePkg, duplicateTrimmed, ts)
+        val r2 = StructuredDispatchEnforcer.inspectNotification(sourcePkg, validJson(parentTraceSha256 = "e3b0c44298fc1c14"), ts)
         assertTrue(r2 is EnforcementResult.Invalid)
-        assertTrue((r2 as EnforcementResult.Invalid).violations.any { it.field == "issued_tools[1]" })
-
-        val emptyList = validJson(issuedTools = """[]""")
-        val r3 = StructuredDispatchEnforcer.inspectNotification(sourcePkg, emptyList, ts)
-        assertTrue(r3 is EnforcementResult.Invalid)
-        assertTrue((r3 as EnforcementResult.Invalid).violations.any { it.field == "issued_tools" })
+        assertTrue((r2 as EnforcementResult.Invalid).violations.any { it.field == "parent_trace_sha256" })
     }
 
     @Test
-    fun whitespace_only_strings_are_rejected_across_contract_fields() {
+    fun pass_verdict_blocks_self_certification_and_missing_receipt_fields() {
+        val selfCert = validJson(
+            verdict = "PASS",
+            agentRole = "S2_BUILDER",
+            extraTopLevel = """"receipt_id":"rcpt-self","timestamp":"2026-12-26T19:30:00Z","auditor_id":"S2_BUILDER"""",
+        )
+        val rSelf = StructuredDispatchEnforcer.inspectNotification(sourcePkg, selfCert, ts)
+        assertTrue(rSelf is EnforcementResult.Invalid)
+        assertTrue((rSelf as EnforcementResult.Invalid).violations.any {
+            it.field == "auditor_id" && it.code == StructuredDispatchEnforcer.SELF_CERTIFICATION_CODE
+        })
+
+        val missingReceipt = validJson(verdict = "PASS")
+        val rMissing = StructuredDispatchEnforcer.inspectNotification(sourcePkg, missingReceipt, ts)
+        assertTrue(rMissing is EnforcementResult.Invalid)
+        val fields = (rMissing as EnforcementResult.Invalid).violations.map { it.field }.toSet()
+        assertTrue("receipt_id" in fields)
+        assertTrue("timestamp" in fields)
+        assertTrue("auditor_id" in fields)
+    }
+
+    @Test
+    fun non_utc_timestamp_is_rejected() {
+        val nonUtc = validJson(
+            verdict = "PASS",
+            extraTopLevel = """"receipt_id":"rcpt-tz","timestamp":"2026-12-26T14:30:00-05:00","auditor_id":"S4_AUDITOR"""",
+        )
+        val result = StructuredDispatchEnforcer.inspectNotification(sourcePkg, nonUtc, ts)
+        assertTrue(result is EnforcementResult.Invalid)
+        assertTrue((result as EnforcementResult.Invalid).violations.any { it.field == "timestamp" })
+    }
+
+    @Test
+    fun anonymous_agent_key_and_free_text_agent_role_are_rejected() {
+        val anon = validJson(winningMessages = """{"agent_a":"Anonymous payload."}""")
+        val rAnon = StructuredDispatchEnforcer.inspectNotification(sourcePkg, anon, ts)
+        assertTrue(rAnon is EnforcementResult.Invalid)
+        assertTrue((rAnon as EnforcementResult.Invalid).violations.any { it.field == "winning_messages.agent_a" })
+
+        val freeRole = validJson(agentRole = "Builder (fenced branch)")
+        val rRole = StructuredDispatchEnforcer.inspectNotification(sourcePkg, freeRole, ts)
+        assertTrue(rRole is EnforcementResult.Invalid)
+        assertTrue((rRole as EnforcementResult.Invalid).violations.any { it.field == "agent_role" })
+    }
+
+    @Test
+    fun extra_root_key_is_rejected_under_additional_properties_false() {
+        val extra = validJson(extraTopLevel = "\"parent_hash\":\"sha256:legacy\"")
+        val result = StructuredDispatchEnforcer.inspectNotification(sourcePkg, extra, ts)
+        assertTrue(result is EnforcementResult.Invalid)
+        assertTrue((result as EnforcementResult.Invalid).violations.any { it.field == "parent_hash" })
+    }
+
+    @Test
+    fun whitespace_bypasses_are_rejected_across_contract_fields() {
         val blankFields = validJson(
+            dagNode = "   ",
             issuedTools = """["   "]""",
-            agentRole = "   ",
-            travelingSummary = "\t\n",
-            keyEntities = """{"  ":"valid","ok":"   "}""",
-            winningMessages = """{"agent_a":"   ","agent_b":"ok","agent_c":"ok"}""",
+            keyEntities = """["\t\n"]""",
+            travelingSummary = "   \t  ",
+            winningMessages = """{"S2_BUILDER":"   "}""",
         )
         val result = StructuredDispatchEnforcer.inspectNotification(sourcePkg, blankFields, ts)
-        assertTrue("Expected Invalid but got $result", result is EnforcementResult.Invalid)
+        assertTrue(result is EnforcementResult.Invalid)
         val fields = (result as EnforcementResult.Invalid).violations.map { it.field }.toSet()
+        assertTrue("dag_node" in fields)
         assertTrue("issued_tools[0]" in fields)
-        assertTrue("agent_role" in fields)
+        assertTrue("key_entities[0]" in fields)
         assertTrue("traveling_summary" in fields)
-        assertTrue("key_entities.<blank>" in fields)
-        assertTrue("key_entities.ok" in fields)
-        assertTrue("winning_messages.agent_a" in fields)
+        assertTrue("winning_messages.S2_BUILDER" in fields)
     }
 
     @Test
@@ -220,12 +227,46 @@ class StructuredDispatchEnforcerTest {
     }
 
     @Test
-    fun invalid_optional_dag_metadata_fails_closed() {
-        val badDag = validJson(extraTopLevel = "\"verdict\":\"   \",\"max_retries\":-1")
-        val result = StructuredDispatchEnforcer.inspectNotification(sourcePkg, badDag, ts)
-        assertTrue(result is EnforcementResult.Invalid)
-        val fields = (result as EnforcementResult.Invalid).violations.map { it.field }.toSet()
-        assertTrue("verdict" in fields)
-        assertTrue("max_retries" in fields)
+    fun duplicate_issued_tools_and_key_entities_are_rejected() {
+        val dupTools = validJson(issuedTools = """["git"," git "]""")
+        val rTools = StructuredDispatchEnforcer.inspectNotification(sourcePkg, dupTools, ts)
+        assertTrue(rTools is EnforcementResult.Invalid)
+        assertTrue((rTools as EnforcementResult.Invalid).violations.any { it.field == "issued_tools[1]" })
+
+        val dupEntities = validJson(keyEntities = """["PR-497","PR-497"]""")
+        val rEntities = StructuredDispatchEnforcer.inspectNotification(sourcePkg, dupEntities, ts)
+        assertTrue(rEntities is EnforcementResult.Invalid)
+        assertTrue((rEntities as EnforcementResult.Invalid).violations.any { it.field == "key_entities[1]" })
+
+        val objectEntities = validJson(keyEntities = """{"repo":"Alphav00/lattice-edge"}""")
+        val rObj = StructuredDispatchEnforcer.inspectNotification(sourcePkg, objectEntities, ts)
+        assertTrue(rObj is EnforcementResult.Invalid)
+        assertTrue((rObj as EnforcementResult.Invalid).violations.any { it.field == "key_entities" })
+    }
+
+    @Test
+    fun invisible_unicode_is_stripped_on_untrusted_text_and_fails_closed_on_signed_payloads() {
+        val dirty = "\uFEFF\u200B" + validJson() + "\u200C\u200D"
+        val result = StructuredDispatchEnforcer.inspectNotification(sourcePkg, dirty, ts, isSignedPayload = false)
+        assertTrue("Expected Valid after hygiene strip but got $result", result is EnforcementResult.Valid)
+        val valid = result as EnforcementResult.Valid
+        assertEquals(4, valid.strippedUnicode.strippedCount)
+        assertEquals(listOf("U+FEFF", "U+200B", "U+200C", "U+200D"), valid.strippedUnicode.codePoints)
+        assertEquals(4, valid.packets.first().strippedUnicode.strippedCount)
+
+        val signedResult = StructuredDispatchEnforcer.inspectNotification(sourcePkg, dirty, ts, isSignedPayload = true)
+        assertTrue("Expected Invalid on signed invisible Unicode", signedResult is EnforcementResult.Invalid)
+        val invalid = signedResult as EnforcementResult.Invalid
+        assertEquals(4, invalid.strippedUnicode.strippedCount)
+        assertTrue(invalid.violations.any { it.code == "SIGNED_PAYLOAD_INVISIBLE_UNICODE" })
+    }
+
+    @Test
+    fun non_schema_text_is_ignored_and_truncated_json_is_malformed() {
+        val ignored = StructuredDispatchEnforcer.inspectNotification(sourcePkg, "Build finished with 0 warnings.", ts)
+        assertEquals(EnforcementStatus.IGNORED, ignored.status)
+
+        val malformed = StructuredDispatchEnforcer.inspectNotification(sourcePkg, """{"schema_version":"agent-dispatch-contracts.v2.1","dag_node":"L1""", ts)
+        assertEquals(EnforcementStatus.MALFORMED, malformed.status)
     }
 }

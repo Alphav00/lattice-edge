@@ -9,23 +9,66 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.intOrNull
 
 /**
- * Pure-Kotlin enforcement boundary for `agent-dispatch-contracts` JSON payloads carried inside
- * notification or agent text streams.
+ * Pure-Kotlin enforcement boundary for `agent-dispatch-contracts.v2.1` JSON payloads carried
+ * inside notification or agent text streams.
  *
- * Extracts clean or markdown-fenced JSON envelopes, validates the strict Draft 2020-12 contract
- * equivalent (closed top-level and `winning_messages` key sets, non-blank strings, unique tools,
- * minimum lengths, and optional double-loop DAG metadata), and decomposes valid payloads into
- * three typed [AgentHandoffPacket] instances (`agent_a`, `agent_b`, `agent_c`).
+ * Performs pre-parse invisible-Unicode ingest hygiene on untrusted wrapper text (stripping
+ * `U+200B`, `U+200C`, `U+200D`, and `U+FEFF` while recording exact stripped counts/code points,
+ * and failing closed without mutation on signed payloads), validates the closed Draft 2020-12
+ * v2.1 contract (including canonical seats, full 40-hex `commit_sha`, full 64-hex
+ * `parent_trace_sha256`, conditional `PASS` receipt fields, and runtime anti-self-certification),
+ * and decomposes valid payloads into typed [AgentHandoffPacket] instances (one per present
+ * canonical seat key in `winning_messages`).
  *
  * Fails closed: truncated or unparseable envelopes yield [EnforcementResult.Malformed] and
  * schema violations yield [EnforcementResult.Invalid] with exact failing fields and reasons.
  */
 object StructuredDispatchEnforcer {
+    const val SCHEMA_VERSION = "agent-dispatch-contracts.v2.1"
+    const val UNKNOWN_SCHEMA_CODE = "UNKNOWN_SCHEMA"
+    const val SELF_CERTIFICATION_CODE = "SELF_CERTIFICATION"
+
     const val MIN_WINNING_STRATEGY_LEN = 45
     const val MIN_LEAD_GAINING_MOVE_LEN = 42
     const val MIN_GANGSTER_STYLE_MOVE_LEN = 99
+    const val MIN_MAX_RETRIES = 0
+    const val MAX_MAX_RETRIES = 3
+
+    val INVISIBLE_UNICODE_CODE_POINTS: Map<Char, String> = linkedMapOf(
+        '\u200B' to "U+200B",
+        '\u200C' to "U+200C",
+        '\u200D' to "U+200D",
+        '\uFEFF' to "U+FEFF",
+    )
+
+    val CANONICAL_SEATS: List<String> = listOf(
+        "S1_ARCHITECT",
+        "S2_BUILDER",
+        "S3_OPERATOR",
+        "S4_AUDITOR",
+        "S5_WEAVER",
+        "S6_SCRIBE",
+        "HUMAN_AUTHORITY",
+    )
+    val CANONICAL_SEAT_SET: Set<String> = CANONICAL_SEATS.toSet()
+
+    val VALID_LOOP_STAGES: Set<String> = linkedSetOf("loop1_build", "loop2_audit")
+    val VALID_VERDICTS: Set<String> = linkedSetOf(
+        "PASS",
+        "HOLD",
+        "NOT_VERIFIED",
+        "FAIL_CLOSED",
+        "NEEDS_FIXES",
+    )
 
     val REQUIRED_TOP_LEVEL_KEYS: Set<String> = linkedSetOf(
+        "schema_version",
+        "loop_stage",
+        "dag_node",
+        "commit_sha",
+        "parent_trace_sha256",
+        "verdict",
+        "max_retries",
         "issued_tools",
         "agent_role",
         "traveling_summary",
@@ -36,20 +79,21 @@ object StructuredDispatchEnforcer {
         "winning_messages",
     )
 
-    val OPTIONAL_DAG_METADATA_KEYS: Set<String> = linkedSetOf(
-        "loop_stage",
-        "dag_node",
-        "parent_hash",
-        "verdict",
-        "max_retries",
+    val CONDITIONAL_PASS_KEYS: Set<String> = linkedSetOf(
+        "receipt_id",
+        "timestamp",
+        "auditor_id",
     )
 
-    val ALLOWED_TOP_LEVEL_KEYS: Set<String> = REQUIRED_TOP_LEVEL_KEYS + OPTIONAL_DAG_METADATA_KEYS
-
-    val REQUIRED_AGENT_KEYS: List<String> = listOf("agent_a", "agent_b", "agent_c")
-    private val REQUIRED_AGENT_KEY_SET: Set<String> = REQUIRED_AGENT_KEYS.toSet()
+    val ALLOWED_TOP_LEVEL_KEYS: Set<String> = REQUIRED_TOP_LEVEL_KEYS + CONDITIONAL_PASS_KEYS
 
     private val strictJson = Json
+
+    private val commitShaRegex = Regex("^[a-f0-9]{40}$")
+    private val sha256Regex = Regex("^[a-f0-9]{64}$")
+    private val isoUtcTimestampRegex = Regex(
+        """^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?Z$""",
+    )
 
     private val fencedBlockRegex = Regex(
         """```([^\r\n`]*)\r?\n(.*?)\r?\n[ \t]*```""",
@@ -66,67 +110,82 @@ object StructuredDispatchEnforcer {
         IGNORED,
     }
 
+    data class StrippedUnicodeMetadata(
+        val strippedCount: Int = 0,
+        val codePoints: List<String> = emptyList(),
+        val countsByCodePoint: Map<String, Int> = emptyMap(),
+    )
+
     data class ValidationViolation(
         val field: String,
         val reason: String,
+        val code: String? = null,
     )
 
     data class DagMetadata(
-        val loopStage: String? = null,
-        val dagNode: String? = null,
-        val parentHash: String? = null,
-        val verdict: String? = null,
-        val maxRetries: Int? = null,
+        val schemaVersion: String,
+        val loopStage: String,
+        val dagNode: String,
+        val commitSha: String,
+        val parentTraceSha256: String,
+        val verdict: String,
+        val maxRetries: Int,
+        val receiptId: String? = null,
+        val timestamp: String? = null,
+        val auditorId: String? = null,
     )
 
-    data class WinningMessages(
-        val agentA: String,
-        val agentB: String,
-        val agentC: String,
-    ) {
-        fun forAgent(agentKey: String): String = when (agentKey) {
-            "agent_a" -> agentA
-            "agent_b" -> agentB
-            "agent_c" -> agentC
-            else -> throw IllegalArgumentException("Unknown agent key: $agentKey")
-        }
-    }
-
     data class StructuredDispatchPayload(
+        val schemaVersion: String,
+        val loopStage: String,
+        val dagNode: String,
+        val commitSha: String,
+        val parentTraceSha256: String,
+        val verdict: String,
+        val maxRetries: Int,
+        val receiptId: String?,
+        val timestamp: String?,
+        val auditorId: String?,
         val issuedTools: List<String>,
         val agentRole: String,
         val travelingSummary: String,
         val winningStrategy: String,
         val leadGainingMove: String,
         val gangsterStyleMove: String,
-        val keyEntities: Map<String, String>,
-        val winningMessages: WinningMessages,
-        val dagMetadata: DagMetadata? = null,
+        val keyEntities: List<String>,
+        val winningMessages: Map<String, String>,
+        val dagMetadata: DagMetadata,
+        val strippedUnicode: StrippedUnicodeMetadata,
     )
 
     data class AgentHandoffPacket(
         val targetAgent: String,
         val agentRole: String,
+        val commitSha: String,
+        val parentTraceSha256: String,
         val issuedTools: List<String>,
         val travelingSummary: String,
         val winningStrategy: String,
-        val keyEntities: Map<String, String>,
+        val keyEntities: List<String>,
         val winningMessage: String,
         val sourcePackage: String,
         val receivedAtMs: Long,
-        val dagMetadata: DagMetadata? = null,
+        val dagMetadata: DagMetadata,
+        val strippedUnicode: StrippedUnicodeMetadata,
     )
 
     sealed class EnforcementResult {
         abstract val status: EnforcementStatus
         abstract val sourcePackage: String
         abstract val receivedAtMs: Long
+        abstract val strippedUnicode: StrippedUnicodeMetadata
 
         data class Valid(
             override val sourcePackage: String,
             override val receivedAtMs: Long,
             val payload: StructuredDispatchPayload,
             val packets: List<AgentHandoffPacket>,
+            override val strippedUnicode: StrippedUnicodeMetadata = payload.strippedUnicode,
         ) : EnforcementResult() {
             override val status: EnforcementStatus = EnforcementStatus.VALID
         }
@@ -135,6 +194,7 @@ object StructuredDispatchEnforcer {
             override val sourcePackage: String,
             override val receivedAtMs: Long,
             val violations: List<ValidationViolation>,
+            override val strippedUnicode: StrippedUnicodeMetadata = StrippedUnicodeMetadata(),
         ) : EnforcementResult() {
             override val status: EnforcementStatus = EnforcementStatus.INVALID
         }
@@ -143,6 +203,7 @@ object StructuredDispatchEnforcer {
             override val sourcePackage: String,
             override val receivedAtMs: Long,
             val reason: String,
+            override val strippedUnicode: StrippedUnicodeMetadata = StrippedUnicodeMetadata(),
         ) : EnforcementResult() {
             override val status: EnforcementStatus = EnforcementStatus.MALFORMED
         }
@@ -151,79 +212,160 @@ object StructuredDispatchEnforcer {
             override val sourcePackage: String,
             override val receivedAtMs: Long,
             val reason: String,
+            override val strippedUnicode: StrippedUnicodeMetadata = StrippedUnicodeMetadata(),
         ) : EnforcementResult() {
             override val status: EnforcementStatus = EnforcementStatus.IGNORED
         }
     }
 
     /**
+     * Strips invisible Unicode characters (`U+200B`, `U+200C`, `U+200D`, `U+FEFF`) from [text]
+     * and returns the sanitized string alongside exact stripped counts and code points.
+     */
+    fun stripInvisibleUnicode(text: String): Pair<String, StrippedUnicodeMetadata> {
+        var strippedCount = 0
+        val counts = LinkedHashMap<String, Int>()
+        val sb = StringBuilder(text.length)
+        for (ch in text) {
+            val codePoint = INVISIBLE_UNICODE_CODE_POINTS[ch]
+            if (codePoint != null) {
+                strippedCount += 1
+                counts[codePoint] = (counts[codePoint] ?: 0) + 1
+            } else {
+                sb.append(ch)
+            }
+        }
+        val metadata = StrippedUnicodeMetadata(
+            strippedCount = strippedCount,
+            codePoints = counts.keys.toList(),
+            countsByCodePoint = counts,
+        )
+        return sb.toString() to metadata
+    }
+
+    /**
      * Inspects an incoming notification or agent text payload for a structured
-     * `agent-dispatch-contracts` envelope.
+     * `agent-dispatch-contracts.v2.1` envelope.
+     *
+     * When [isSignedPayload] is true, invisible Unicode is never silently mutated; any
+     * detected invisible character fails closed as [EnforcementResult.Invalid].
      */
     fun inspectNotification(
         sourcePackage: String,
         rawText: String,
         receivedAtMs: Long,
+        isSignedPayload: Boolean = false,
     ): EnforcementResult {
-        val trimmed = rawText.trim()
+        val (sanitizedText, strippedMeta) = stripInvisibleUnicode(rawText)
+        if (isSignedPayload && strippedMeta.strippedCount > 0) {
+            return EnforcementResult.Invalid(
+                sourcePackage = sourcePackage,
+                receivedAtMs = receivedAtMs,
+                violations = listOf(
+                    ValidationViolation(
+                        field = "raw_text",
+                        reason = "FAIL_CLOSED: signed payload contains ${strippedMeta.strippedCount} invisible Unicode character(s): ${strippedMeta.codePoints.joinToString(",")}",
+                        code = "SIGNED_PAYLOAD_INVISIBLE_UNICODE",
+                    ),
+                ),
+                strippedUnicode = strippedMeta,
+            )
+        }
+
+        val effectiveText = if (isSignedPayload) rawText else sanitizedText
+        val trimmed = effectiveText.trim()
         if (trimmed.isEmpty()) {
-            return EnforcementResult.Ignored(sourcePackage, receivedAtMs, "empty notification text")
+            return EnforcementResult.Ignored(
+                sourcePackage = sourcePackage,
+                receivedAtMs = receivedAtMs,
+                reason = "empty notification text",
+                strippedUnicode = strippedMeta,
+            )
         }
 
         val extracted = extractCandidate(trimmed)
         if (extracted is Extraction.Malformed) {
-            return EnforcementResult.Malformed(sourcePackage, receivedAtMs, extracted.reason)
+            return EnforcementResult.Malformed(
+                sourcePackage = sourcePackage,
+                receivedAtMs = receivedAtMs,
+                reason = extracted.reason,
+                strippedUnicode = strippedMeta,
+            )
         }
         if (extracted is Extraction.None) {
-            return EnforcementResult.Ignored(sourcePackage, receivedAtMs, "non-schema notification text")
+            return EnforcementResult.Ignored(
+                sourcePackage = sourcePackage,
+                receivedAtMs = receivedAtMs,
+                reason = "non-schema notification text",
+                strippedUnicode = strippedMeta,
+            )
         }
 
-        val candidate = (extracted as Extraction.Candidate)
+        val candidate = extracted as Extraction.Candidate
         val element: JsonElement = try {
             strictJson.parseToJsonElement(candidate.json)
         } catch (e: SerializationException) {
             return if (candidate.isLikelyEnvelope()) {
                 EnforcementResult.Malformed(
-                    sourcePackage,
-                    receivedAtMs,
-                    "malformed JSON: ${e.message ?: "parse error"}",
+                    sourcePackage = sourcePackage,
+                    receivedAtMs = receivedAtMs,
+                    reason = "malformed JSON: ${e.message ?: "parse error"}",
+                    strippedUnicode = strippedMeta,
                 )
             } else {
-                EnforcementResult.Ignored(sourcePackage, receivedAtMs, "non-schema text")
+                EnforcementResult.Ignored(
+                    sourcePackage = sourcePackage,
+                    receivedAtMs = receivedAtMs,
+                    reason = "non-schema text",
+                    strippedUnicode = strippedMeta,
+                )
             }
         } catch (e: IllegalArgumentException) {
             return if (candidate.isLikelyEnvelope()) {
                 EnforcementResult.Malformed(
-                    sourcePackage,
-                    receivedAtMs,
-                    "malformed JSON: ${e.message ?: "invalid syntax"}",
+                    sourcePackage = sourcePackage,
+                    receivedAtMs = receivedAtMs,
+                    reason = "malformed JSON: ${e.message ?: "invalid syntax"}",
+                    strippedUnicode = strippedMeta,
                 )
             } else {
-                EnforcementResult.Ignored(sourcePackage, receivedAtMs, "non-schema text")
+                EnforcementResult.Ignored(
+                    sourcePackage = sourcePackage,
+                    receivedAtMs = receivedAtMs,
+                    reason = "non-schema text",
+                    strippedUnicode = strippedMeta,
+                )
             }
         }
 
         if (element !is JsonObject) {
             return if (candidate.fromJsonFence || hasEnvelopeMarker(candidate.json)) {
                 EnforcementResult.Malformed(
-                    sourcePackage,
-                    receivedAtMs,
-                    "expected top-level JSON object for dispatch envelope",
+                    sourcePackage = sourcePackage,
+                    receivedAtMs = receivedAtMs,
+                    reason = "expected top-level JSON object for dispatch envelope",
+                    strippedUnicode = strippedMeta,
                 )
             } else {
-                EnforcementResult.Ignored(sourcePackage, receivedAtMs, "JSON payload is not a dispatch object")
+                EnforcementResult.Ignored(
+                    sourcePackage = sourcePackage,
+                    receivedAtMs = receivedAtMs,
+                    reason = "JSON payload is not a dispatch object",
+                    strippedUnicode = strippedMeta,
+                )
             }
         }
 
         if (element.keys.none { it in ALLOWED_TOP_LEVEL_KEYS }) {
             return EnforcementResult.Ignored(
-                sourcePackage,
-                receivedAtMs,
-                "JSON object does not match agent-dispatch-contracts envelope",
+                sourcePackage = sourcePackage,
+                receivedAtMs = receivedAtMs,
+                reason = "JSON object does not match agent-dispatch-contracts.v2.1 envelope",
+                strippedUnicode = strippedMeta,
             )
         }
 
-        return validateEnvelope(sourcePackage, receivedAtMs, element)
+        return validateEnvelope(sourcePackage, receivedAtMs, element, strippedMeta)
     }
 
     private sealed class Extraction {
@@ -292,24 +434,96 @@ object StructuredDispatchEnforcer {
         sourcePackage: String,
         receivedAtMs: Long,
         obj: JsonObject,
+        strippedUnicode: StrippedUnicodeMetadata,
     ): EnforcementResult {
         val violations = mutableListOf<ValidationViolation>()
 
-        // 1. additionalProperties: false on top-level
+        // 1. additionalProperties: false on root
         for (unknownKey in (obj.keys - ALLOWED_TOP_LEVEL_KEYS).sorted()) {
-            violations += ValidationViolation(unknownKey, "unknown top-level key (additionalProperties: false)")
+            violations += ValidationViolation(
+                field = unknownKey,
+                reason = "unknown top-level key (additionalProperties: false)",
+            )
         }
 
-        // 2. required top-level keys
-        for (missingKey in (REQUIRED_TOP_LEVEL_KEYS - obj.keys).sorted()) {
+        // 2. schema_version locked to v2.1 (fail closed as UNKNOWN_SCHEMA)
+        val schemaVersion = validateSchemaVersion(obj["schema_version"], violations)
+
+        // 3. required top-level keys (excluding schema_version, already reported with UNKNOWN_SCHEMA)
+        for (missingKey in (REQUIRED_TOP_LEVEL_KEYS - obj.keys - "schema_version").sorted()) {
             violations += ValidationViolation(missingKey, "missing required field")
         }
 
-        // 3. issued_tools
-        val issuedTools = validateIssuedTools(obj["issued_tools"], violations)
+        // 4. DAG metadata & hashes
+        val loopStage = validateEnumString(obj["loop_stage"], "loop_stage", VALID_LOOP_STAGES, violations)
+        val dagNode = validateNonBlankString(obj["dag_node"], "dag_node", violations)
+        val commitSha = validateRegexString(
+            obj["commit_sha"],
+            "commit_sha",
+            commitShaRegex,
+            "must be a full 40-character lowercase hex Git commit SHA",
+            violations,
+        )
+        val parentTraceSha256 = validateRegexString(
+            obj["parent_trace_sha256"],
+            "parent_trace_sha256",
+            sha256Regex,
+            "must be a full 64-character lowercase hex SHA-256 digest",
+            violations,
+        )
+        val verdict = validateEnumString(obj["verdict"], "verdict", VALID_VERDICTS, violations)
+        val maxRetries = validateBoundedInt(obj["max_retries"], "max_retries", MIN_MAX_RETRIES, MAX_MAX_RETRIES, violations)
 
-        // 4. required string fields & minLength checks
-        val agentRole = validateNonBlankString(obj["agent_role"], "agent_role", violations)
+        // 5. issued_tools and key_entities (both unique non-empty arrays of non-blank strings)
+        val issuedTools = validateUniqueStringArray(obj["issued_tools"], "issued_tools", violations)
+        val keyEntities = validateUniqueStringArray(obj["key_entities"], "key_entities", violations)
+
+        // 6. agent_role (canonical seat enum)
+        val agentRole = validateCanonicalSeat(obj["agent_role"], "agent_role", violations)
+
+        // 7. conditional PASS receipt fields & optional format checks when present
+        val receiptId = if ("receipt_id" in obj) {
+            validateNonBlankString(obj["receipt_id"], "receipt_id", violations)
+        } else {
+            null
+        }
+        val timestamp = if ("timestamp" in obj) {
+            validateRegexString(
+                obj["timestamp"],
+                "timestamp",
+                isoUtcTimestampRegex,
+                "must be an ISO-8601 UTC timestamp ending in Z",
+                violations,
+            )
+        } else {
+            null
+        }
+        val auditorId = if ("auditor_id" in obj) {
+            validateCanonicalSeat(obj["auditor_id"], "auditor_id", violations)
+        } else {
+            null
+        }
+
+        if (verdict == "PASS") {
+            if ("receipt_id" !in obj) {
+                violations += ValidationViolation("receipt_id", "required when verdict is PASS")
+            }
+            if ("timestamp" !in obj) {
+                violations += ValidationViolation("timestamp", "required when verdict is PASS")
+            }
+            if ("auditor_id" !in obj) {
+                violations += ValidationViolation("auditor_id", "required when verdict is PASS")
+            }
+            if (auditorId != null && agentRole != null && auditorId == agentRole) {
+                violations += ValidationViolation(
+                    field = "auditor_id",
+                    reason = "$SELF_CERTIFICATION_CODE: auditor_id must differ from agent_role ($agentRole) when verdict is PASS",
+                    code = SELF_CERTIFICATION_CODE,
+                )
+            }
+        }
+
+        // 8. required text fields & minLength boundaries
         val travelingSummary = validateNonBlankString(obj["traveling_summary"], "traveling_summary", violations)
         val winningStrategy = validateMinLengthString(
             obj["winning_strategy"],
@@ -330,20 +544,42 @@ object StructuredDispatchEnforcer {
             violations,
         )
 
-        // 5. key_entities: map of non-empty string keys to non-blank string values
-        val keyEntities = validateKeyEntities(obj["key_entities"], violations)
-
-        // 6. winning_messages: exact keys agent_a, agent_b, agent_c
+        // 9. winning_messages: non-empty map of canonical seat IDs -> non-blank strings
         val winningMessages = validateWinningMessages(obj["winning_messages"], violations)
 
-        // 7. optional double-loop DAG metadata
-        val dagMetadata = validateDagMetadata(obj, violations)
-
         if (violations.isNotEmpty()) {
-            return EnforcementResult.Invalid(sourcePackage, receivedAtMs, violations)
+            return EnforcementResult.Invalid(
+                sourcePackage = sourcePackage,
+                receivedAtMs = receivedAtMs,
+                violations = violations,
+                strippedUnicode = strippedUnicode,
+            )
         }
 
+        val dagMetadata = DagMetadata(
+            schemaVersion = schemaVersion!!,
+            loopStage = loopStage!!,
+            dagNode = dagNode!!,
+            commitSha = commitSha!!,
+            parentTraceSha256 = parentTraceSha256!!,
+            verdict = verdict!!,
+            maxRetries = maxRetries!!,
+            receiptId = receiptId,
+            timestamp = timestamp,
+            auditorId = auditorId,
+        )
+
         val payload = StructuredDispatchPayload(
+            schemaVersion = schemaVersion,
+            loopStage = loopStage,
+            dagNode = dagNode,
+            commitSha = commitSha,
+            parentTraceSha256 = parentTraceSha256,
+            verdict = verdict,
+            maxRetries = maxRetries,
+            receiptId = receiptId,
+            timestamp = timestamp,
+            auditorId = auditorId,
             issuedTools = issuedTools!!,
             agentRole = agentRole!!,
             travelingSummary = travelingSummary!!,
@@ -353,20 +589,24 @@ object StructuredDispatchEnforcer {
             keyEntities = keyEntities!!,
             winningMessages = winningMessages!!,
             dagMetadata = dagMetadata,
+            strippedUnicode = strippedUnicode,
         )
 
-        val packets = REQUIRED_AGENT_KEYS.map { agentKey ->
+        val packets = winningMessages.entries.map { (seatId, message) ->
             AgentHandoffPacket(
-                targetAgent = agentKey,
+                targetAgent = seatId,
                 agentRole = payload.agentRole,
+                commitSha = payload.commitSha,
+                parentTraceSha256 = payload.parentTraceSha256,
                 issuedTools = payload.issuedTools,
                 travelingSummary = payload.travelingSummary,
                 winningStrategy = payload.winningStrategy,
                 keyEntities = payload.keyEntities,
-                winningMessage = payload.winningMessages.forAgent(agentKey),
+                winningMessage = message,
                 sourcePackage = sourcePackage,
                 receivedAtMs = receivedAtMs,
-                dagMetadata = payload.dagMetadata,
+                dagMetadata = dagMetadata,
+                strippedUnicode = strippedUnicode,
             )
         }
 
@@ -375,37 +615,71 @@ object StructuredDispatchEnforcer {
             receivedAtMs = receivedAtMs,
             payload = payload,
             packets = packets,
+            strippedUnicode = strippedUnicode,
         )
     }
 
-    private fun validateIssuedTools(
+    private fun validateSchemaVersion(
         element: JsonElement?,
+        violations: MutableList<ValidationViolation>,
+    ): String? {
+        if (element == null) {
+            violations += ValidationViolation(
+                field = "schema_version",
+                reason = "$UNKNOWN_SCHEMA_CODE: missing required schema_version (expected '$SCHEMA_VERSION')",
+                code = UNKNOWN_SCHEMA_CODE,
+            )
+            return null
+        }
+        if (element !is JsonPrimitive || !element.isString) {
+            violations += ValidationViolation(
+                field = "schema_version",
+                reason = "$UNKNOWN_SCHEMA_CODE: must be string '$SCHEMA_VERSION'",
+                code = UNKNOWN_SCHEMA_CODE,
+            )
+            return null
+        }
+        val value = element.content.trim()
+        if (value != SCHEMA_VERSION) {
+            violations += ValidationViolation(
+                field = "schema_version",
+                reason = "$UNKNOWN_SCHEMA_CODE: unsupported schema_version '$value' (expected '$SCHEMA_VERSION')",
+                code = UNKNOWN_SCHEMA_CODE,
+            )
+            return null
+        }
+        return value
+    }
+
+    private fun validateUniqueStringArray(
+        element: JsonElement?,
+        field: String,
         violations: MutableList<ValidationViolation>,
     ): List<String>? {
         if (element == null) return null
         if (element !is JsonArray) {
-            violations += ValidationViolation("issued_tools", "must be a JSON array of non-blank strings")
+            violations += ValidationViolation(field, "must be a JSON array of non-blank strings")
             return null
         }
         if (element.isEmpty()) {
-            violations += ValidationViolation("issued_tools", "must contain at least 1 item")
+            violations += ValidationViolation(field, "must contain at least 1 item")
             return null
         }
         val result = ArrayList<String>(element.size)
         val seen = HashSet<String>(element.size)
         for ((index, item) in element.withIndex()) {
-            val field = "issued_tools[$index]"
+            val itemField = "$field[$index]"
             if (item !is JsonPrimitive || !item.isString) {
-                violations += ValidationViolation(field, "must be a string")
+                violations += ValidationViolation(itemField, "must be a string")
                 continue
             }
             val value = item.content.trim()
             if (value.isEmpty()) {
-                violations += ValidationViolation(field, "must not be empty or whitespace-only")
+                violations += ValidationViolation(itemField, "must not be empty or whitespace-only")
                 continue
             }
             if (!seen.add(value)) {
-                violations += ValidationViolation(field, "duplicate tool entry: '$value'")
+                violations += ValidationViolation(itemField, "duplicate entry: '$value'")
                 continue
             }
             result += value
@@ -448,110 +722,117 @@ object StructuredDispatchEnforcer {
         return value
     }
 
-    private fun validateKeyEntities(
+    private fun validateEnumString(
         element: JsonElement?,
+        field: String,
+        allowed: Set<String>,
         violations: MutableList<ValidationViolation>,
-    ): Map<String, String>? {
-        if (element == null) return null
-        if (element !is JsonObject) {
-            violations += ValidationViolation("key_entities", "must be a JSON object mapping strings to strings")
+    ): String? {
+        val value = validateNonBlankString(element, field, violations) ?: return null
+        if (value !in allowed) {
+            violations += ValidationViolation(
+                field,
+                "must be one of ${allowed.joinToString(", ")} (got '$value')",
+            )
             return null
         }
-        val result = LinkedHashMap<String, String>(element.size)
-        var ok = true
-        for ((key, value) in element.entries) {
-            val trimmedKey = key.trim()
-            if (trimmedKey.isEmpty()) {
-                violations += ValidationViolation("key_entities.<blank>", "map key must not be empty or whitespace-only")
-                ok = false
-                continue
-            }
-            val field = "key_entities.$key"
-            if (value !is JsonPrimitive || !value.isString) {
-                violations += ValidationViolation(field, "map value must be a string")
-                ok = false
-                continue
-            }
-            val trimmedValue = value.content.trim()
-            if (trimmedValue.isEmpty()) {
-                violations += ValidationViolation(field, "map value must not be empty or whitespace-only")
-                ok = false
-                continue
-            }
-            result[key] = trimmedValue
+        return value
+    }
+
+    private fun validateCanonicalSeat(
+        element: JsonElement?,
+        field: String,
+        violations: MutableList<ValidationViolation>,
+    ): String? {
+        val value = validateNonBlankString(element, field, violations) ?: return null
+        if (value !in CANONICAL_SEAT_SET) {
+            violations += ValidationViolation(
+                field,
+                "must be a canonical seat ID (${CANONICAL_SEATS.joinToString(", ")}); got '$value'",
+            )
+            return null
         }
-        return if (ok) result else null
+        return value
+    }
+
+    private fun validateRegexString(
+        element: JsonElement?,
+        field: String,
+        regex: Regex,
+        requirement: String,
+        violations: MutableList<ValidationViolation>,
+    ): String? {
+        val value = validateNonBlankString(element, field, violations) ?: return null
+        if (!regex.matches(value)) {
+            violations += ValidationViolation(field, "$requirement (got '$value')")
+            return null
+        }
+        return value
+    }
+
+    private fun validateBoundedInt(
+        element: JsonElement?,
+        field: String,
+        min: Int,
+        max: Int,
+        violations: MutableList<ValidationViolation>,
+    ): Int? {
+        if (element == null) return null
+        if (
+            element !is JsonPrimitive ||
+            element.isString ||
+            element.content.contains('.') ||
+            element.content.contains('e', ignoreCase = true)
+        ) {
+            violations += ValidationViolation(field, "must be an integer between $min and $max")
+            return null
+        }
+        val value = element.intOrNull
+        if (value == null || value !in min..max) {
+            violations += ValidationViolation(field, "must be an integer between $min and $max")
+            return null
+        }
+        return value
     }
 
     private fun validateWinningMessages(
         element: JsonElement?,
         violations: MutableList<ValidationViolation>,
-    ): WinningMessages? {
+    ): Map<String, String>? {
         if (element == null) return null
         if (element !is JsonObject) {
-            violations += ValidationViolation("winning_messages", "must be a JSON object with keys agent_a, agent_b, agent_c")
-            return null
-        }
-        for (extraKey in (element.keys - REQUIRED_AGENT_KEY_SET).sorted()) {
             violations += ValidationViolation(
-                "winning_messages.$extraKey",
-                "unknown key inside winning_messages (additionalProperties: false)",
+                "winning_messages",
+                "must be a JSON object keyed by canonical seat IDs",
             )
+            return null
         }
-        for (missingKey in (REQUIRED_AGENT_KEY_SET - element.keys).sorted()) {
+        if (element.isEmpty()) {
             violations += ValidationViolation(
-                "winning_messages.$missingKey",
-                "missing required agent message",
+                "winning_messages",
+                "must contain at least 1 canonical seat message (minProperties: 1)",
             )
-        }
-        val agentA = validateNonBlankString(element["agent_a"], "winning_messages.agent_a", violations)
-        val agentB = validateNonBlankString(element["agent_b"], "winning_messages.agent_b", violations)
-        val agentC = validateNonBlankString(element["agent_c"], "winning_messages.agent_c", violations)
-
-        return if (agentA != null && agentB != null && agentC != null && element.keys == REQUIRED_AGENT_KEY_SET) {
-            WinningMessages(agentA = agentA, agentB = agentB, agentC = agentC)
-        } else {
-            null
-        }
-    }
-
-    private fun validateDagMetadata(
-        obj: JsonObject,
-        violations: MutableList<ValidationViolation>,
-    ): DagMetadata? {
-        val present = OPTIONAL_DAG_METADATA_KEYS.filter { it in obj.keys }
-        if (present.isEmpty()) return null
-
-        val loopStage = if ("loop_stage" in obj) validateNonBlankString(obj["loop_stage"], "loop_stage", violations) else null
-        val dagNode = if ("dag_node" in obj) validateNonBlankString(obj["dag_node"], "dag_node", violations) else null
-        val parentHash = if ("parent_hash" in obj) validateNonBlankString(obj["parent_hash"], "parent_hash", violations) else null
-        val verdict = if ("verdict" in obj) validateNonBlankString(obj["verdict"], "verdict", violations) else null
-        val maxRetries = if ("max_retries" in obj) validateNonNegativeInt(obj["max_retries"], "max_retries", violations) else null
-
-        return DagMetadata(
-            loopStage = loopStage,
-            dagNode = dagNode,
-            parentHash = parentHash,
-            verdict = verdict,
-            maxRetries = maxRetries,
-        )
-    }
-
-    private fun validateNonNegativeInt(
-        element: JsonElement?,
-        field: String,
-        violations: MutableList<ValidationViolation>,
-    ): Int? {
-        if (element == null) return null
-        if (element !is JsonPrimitive || element.isString) {
-            violations += ValidationViolation(field, "must be a non-negative integer")
             return null
         }
-        val value = element.intOrNull
-        if (value == null || value < 0) {
-            violations += ValidationViolation(field, "must be a non-negative integer")
-            return null
+        val result = LinkedHashMap<String, String>(element.size)
+        var ok = true
+        for ((seatKey, value) in element.entries) {
+            val field = "winning_messages.$seatKey"
+            if (seatKey !in CANONICAL_SEAT_SET) {
+                violations += ValidationViolation(
+                    field,
+                    "non-canonical seat key inside winning_messages (additionalProperties: false)",
+                )
+                ok = false
+                continue
+            }
+            val msg = validateNonBlankString(value, field, violations)
+            if (msg == null) {
+                ok = false
+                continue
+            }
+            result[seatKey] = msg
         }
-        return value
+        return if (ok && result.isNotEmpty()) result else null
     }
 }
