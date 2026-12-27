@@ -5,7 +5,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
 import android.os.IBinder
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -40,6 +42,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
@@ -136,6 +139,7 @@ import dev.lattice.edge.ui.theme.AeroPalette
 import dev.lattice.edge.ui.theme.AeroPanelShape
 import dev.lattice.edge.ui.theme.AeroTileShape
 import dev.lattice.edge.ui.theme.ColdOccultPalette
+import dev.lattice.edge.ui.theme.InstrumentShapes
 import dev.lattice.edge.ui.theme.InstrumentSize
 import dev.lattice.edge.ui.theme.InstrumentSpacing
 import dev.lattice.edge.ui.theme.LocalInstrumentColors
@@ -366,10 +370,35 @@ internal fun RunnerContent(
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
         Column(Modifier.fillMaxSize()) {
             ScreenHeader("Runner", ready?.status ?: "No run open") { PillButton("Close", onClose) }
-            PillSegments(
-                RunnerTab.entries, tab, { it.label }, onTab,
-                Modifier.fillMaxWidth().padding(start = InstrumentSpacing.lg, end = InstrumentSpacing.lg, top = InstrumentSpacing.md),
-            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(start = InstrumentSpacing.lg, end = InstrumentSpacing.lg, top = InstrumentSpacing.md),
+                horizontalArrangement = Arrangement.spacedBy(InstrumentSpacing.xs),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                RunnerTab.entries.forEach { entryTab ->
+                    val selectedTab = entryTab == tab
+                    OutlinedButton(
+                        onClick = { onTab(entryTab) },
+                        modifier = Modifier.heightIn(min = InstrumentSpacing.minTouchTarget),
+                        shape = InstrumentShapes.small,
+                        border = BorderStroke(
+                            if (selectedTab) InstrumentSize.stroke else InstrumentSize.hairline,
+                            if (selectedTab) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                        ),
+                    ) {
+                        Text(
+                            text = entryTab.label,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Clip,
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                    }
+                }
+            }
             if (tab == RunnerTab.EGRESS) {
                 val loopbackController = remember { BoardEgressController(transport = LocalLoopbackTransport()) }
                 BoardEgressScreen(
@@ -401,16 +430,42 @@ internal fun RunnerContent(
                                 chainEdges = emptyList(),
                             )
                         }
+                        var showClassicList by rememberSaveable { mutableStateOf(false) }
+                        val runnerReady = state.view as? RunnerView.Ready
                         NativeBoardCanvasScreen(
                             gates = boardGates,
                             ringBuffer = boardRingBuffer,
+                            runnerStatus = runnerReady?.status ?: if (state.active) "ACTIVE" else "IDLE",
+                            onEditNode = { nodeId ->
+                                sheetNodeId = nodeId
+                                onTile(nodeId)
+                            },
+                            onRunNode = { nodeId ->
+                                sheetNodeId = nodeId
+                            },
                             modifier = Modifier.fillMaxWidth().height(InstrumentSize.listItemMin * 8),
                         )
                         state.result?.let { ResultPanel(it, actions) }
                         if (state.active) StepPanel(state, actions, entry, advocate) else StartPanel(actions)
+                        OutlinedButton(
+                            onClick = { showClassicList = !showClassicList },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = InstrumentSpacing.minTouchTarget),
+                            shape = InstrumentShapes.small,
+                        ) {
+                            Text(
+                                text = if (showClassicList) "Hide Classic List" else "Classic List",
+                                maxLines = 1,
+                                softWrap = false,
+                                style = MaterialTheme.typography.labelLarge,
+                            )
+                        }
                         when (val v = state.view) {
                             is RunnerView.Ready -> {
-                                Board(v, state.receipts) { nodeId -> sheetNodeId = nodeId }
+                                if (showClassicList) {
+                                    Board(v, state.receipts) { nodeId -> sheetNodeId = nodeId }
+                                }
                                 val sheetQuest = v.quests.firstOrNull { it.tile.nodeId == sheetNodeId }
                                 if (sheetQuest != null) {
                                     BoardTileSheet(

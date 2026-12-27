@@ -1,0 +1,10 @@
+# Invalid render fixture: drives C->D [valid only] error banner in UI
+nodes:
+  A | INTAKE | S1_BUILDER | files=none
+  C | VERIFY | S3_RESEARCHER | files=none
+  D | CANVAS | S1_BUILDER | files=none
+  O | ORPHAN | S4_AUDITOR | files=none
+
+edges:
+  A -> C
+  C -> D [unchecked]
