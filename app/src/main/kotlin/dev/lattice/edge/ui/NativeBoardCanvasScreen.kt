@@ -60,7 +60,7 @@ fun NativeBoardCanvasScreen(
 ) {
     var activeView by remember { mutableStateOf("canvas") }
     var probeMessage by remember { mutableStateOf("Ready (1 MiB cap)") }
-    val metrics = remember(ringBuffer.size) { ringBuffer.metrics() }
+    val metrics = remember(ringBuffer.version) { ringBuffer.metrics() }
     val tone = auditBadgeTone(auditStatus)
     val badgeColor = when (tone) {
         AuditTone.TEAL -> BoardV025Palette.Teal

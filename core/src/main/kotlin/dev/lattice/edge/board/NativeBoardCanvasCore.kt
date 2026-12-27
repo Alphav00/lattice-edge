@@ -71,6 +71,10 @@ class TelemetryRingBuffer(val maxBytes: Int = NativeBoardCanvasSpec.TELEMETRY_RI
     var usedBytes: Int = 0
         private set
 
+    @Volatile
+    var version: Long = 0L
+        private set
+
     init {
         require(maxBytes > 0) { "maxBytes must be > 0" }
     }
@@ -88,6 +92,7 @@ class TelemetryRingBuffer(val maxBytes: Int = NativeBoardCanvasSpec.TELEMETRY_RI
         }
         queue.addLast(sample)
         usedBytes += sample.payloadBytes
+        version += 1L
         return true
     }
 
@@ -98,22 +103,39 @@ class TelemetryRingBuffer(val maxBytes: Int = NativeBoardCanvasSpec.TELEMETRY_RI
     fun clear() {
         queue.clear()
         usedBytes = 0
+        version += 1L
     }
 
     @Synchronized
     fun metrics(budgetMs: Double = NativeBoardCanvasSpec.FRAME_BUDGET_MS): FrameMetrics {
-        if (queue.isEmpty()) {
+        val n = queue.size
+        if (n == 0) {
             return FrameMetrics(0, 0.0, 0.0, 0.0, 0.0, budgetMs, true)
         }
-        val sorted = queue.map { it.frameMs }.sorted()
+        val sorted = DoubleArray(n)
+        var i = 0
+        var sum = 0.0
+        for (sample in queue) {
+            val v = sample.frameMs
+            sorted[i] = v
+            sum += v
+            i += 1
+        }
+        java.util.Arrays.sort(sorted)
         val p50 = percentile(sorted, 0.50)
         val p99 = percentile(sorted, 0.99)
-        val maxVal = sorted.last()
-        val mean = sorted.sum() / sorted.size
-        val variance = sorted.sumOf { val d = it - mean; d * d } / sorted.size
-        val jitter = sqrt(variance)
+        val maxVal = sorted[n - 1]
+        val mean = sum / n.toDouble()
+        var sqSum = 0.0
+        var j = 0
+        while (j < n) {
+            val d = sorted[j] - mean
+            sqSum += d * d
+            j += 1
+        }
+        val jitter = sqrt(sqSum / n.toDouble())
         return FrameMetrics(
-            count = sorted.size,
+            count = n,
             p50Ms = p50,
             p99Ms = p99,
             maxMs = maxVal,
@@ -123,7 +145,7 @@ class TelemetryRingBuffer(val maxBytes: Int = NativeBoardCanvasSpec.TELEMETRY_RI
         )
     }
 
-    private fun percentile(sorted: List<Double>, p: Double): Double {
+    private fun percentile(sorted: DoubleArray, p: Double): Double {
         if (sorted.isEmpty()) return 0.0
         val idx = (ceil(p * sorted.size).toInt() - 1).coerceIn(0, sorted.lastIndex)
         return sorted[idx]
