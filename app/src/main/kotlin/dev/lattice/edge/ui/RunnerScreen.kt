@@ -1,10 +1,19 @@
 package dev.lattice.edge.ui
 
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.ServiceConnection
+import android.os.IBinder
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import dev.lattice.edge.board.TelemetryRingBuffer
+import dev.lattice.edge.board.evaluateNativeCanvasGates
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -33,13 +42,16 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -76,11 +88,15 @@ import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.core.content.ContextCompat
 import dev.lattice.edge.engine.ChatEngine
 import dev.lattice.edge.engine.ContextBudget
 import dev.lattice.edge.egress.BoardEgressController
 import dev.lattice.edge.egress.LocalLoopbackTransport
 import dev.lattice.edge.engine.TurnContext
+import dev.lattice.edge.harness.AutonomousBenchmarkService
+import dev.lattice.edge.harness.BenchmarkUiState
+import dev.lattice.edge.harness.ui.SelfTestScreen
 import dev.lattice.edge.model.ChatEvent
 import dev.lattice.edge.model.ChatMsg
 import dev.lattice.edge.model.Role as ChatRole
@@ -123,6 +139,7 @@ import dev.lattice.edge.ui.theme.AeroPalette
 import dev.lattice.edge.ui.theme.AeroPanelShape
 import dev.lattice.edge.ui.theme.AeroTileShape
 import dev.lattice.edge.ui.theme.ColdOccultPalette
+import dev.lattice.edge.ui.theme.InstrumentShapes
 import dev.lattice.edge.ui.theme.InstrumentSize
 import dev.lattice.edge.ui.theme.InstrumentSpacing
 import dev.lattice.edge.ui.theme.LocalInstrumentColors
@@ -136,6 +153,7 @@ import java.util.Locale
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -150,7 +168,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 /** The run files' folder inside the app's private storage. */
 private const val RUNNER_DIR = "runner"
 
-internal enum class RunnerTab(val label: String) { BOARD("Board"), QUESTS("Quests"), CFO("CFO"), DECK("Deck"), PHI("Phi"), EGRESS("Egress") }
+internal enum class RunnerTab(val label: String) { BOARD("Board"), QUESTS("Quests"), CFO("CFO"), DECK("Deck"), PHI("Phi"), EGRESS("Egress"), SELF_TEST("Self-Test") }
 
 /** Every change the tab can make. Each one returns the state read back from disk. */
 /** The result being written for one step. [seen] ties it to that step, so a late draft never lands in the next one. */
@@ -352,16 +370,45 @@ internal fun RunnerContent(
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
         Column(Modifier.fillMaxSize()) {
             ScreenHeader("Runner", ready?.status ?: "No run open") { PillButton("Close", onClose) }
-            PillSegments(
-                RunnerTab.entries, tab, { it.label }, onTab,
-                Modifier.fillMaxWidth().padding(start = InstrumentSpacing.lg, end = InstrumentSpacing.lg, top = InstrumentSpacing.md),
-            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(start = InstrumentSpacing.lg, end = InstrumentSpacing.lg, top = InstrumentSpacing.md),
+                horizontalArrangement = Arrangement.spacedBy(InstrumentSpacing.xs),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                RunnerTab.entries.forEach { entryTab ->
+                    val selectedTab = entryTab == tab
+                    OutlinedButton(
+                        onClick = { onTab(entryTab) },
+                        modifier = Modifier.heightIn(min = InstrumentSpacing.minTouchTarget),
+                        shape = InstrumentShapes.small,
+                        border = BorderStroke(
+                            if (selectedTab) InstrumentSize.stroke else InstrumentSize.hairline,
+                            if (selectedTab) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                        ),
+                    ) {
+                        Text(
+                            text = entryTab.label,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Clip,
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                    }
+                }
+            }
             if (tab == RunnerTab.EGRESS) {
                 val loopbackController = remember { BoardEgressController(transport = LocalLoopbackTransport()) }
                 BoardEgressScreen(
                     controller = loopbackController,
                     modifier = Modifier.weight(1f),
                 )
+                return@Column
+            }
+            if (tab == RunnerTab.SELF_TEST) {
+                SelfTestTabHost(modifier = Modifier.weight(1f))
                 return@Column
             }
             Column(
@@ -373,11 +420,52 @@ internal fun RunnerContent(
                 when (tab) {
                     RunnerTab.BOARD -> {
                         var sheetNodeId by rememberSaveable { mutableStateOf<String?>(null) }
+                        val boardRingBuffer = remember { TelemetryRingBuffer() }
+                        val boardGates = remember(boardRingBuffer.version) {
+                            evaluateNativeCanvasGates(
+                                fontSizesSp = List(13) { 12 },
+                                touchTargetsDp = listOf(48),
+                                ringBuffer = boardRingBuffer,
+                                chainLinks = emptyList(),
+                                chainEdges = emptyList(),
+                            )
+                        }
+                        var showClassicList by rememberSaveable { mutableStateOf(false) }
+                        val runnerReady = state.view as? RunnerView.Ready
+                        NativeBoardCanvasScreen(
+                            gates = boardGates,
+                            ringBuffer = boardRingBuffer,
+                            runnerStatus = runnerReady?.status ?: if (state.active) "ACTIVE" else "IDLE",
+                            onEditNode = { nodeId ->
+                                sheetNodeId = nodeId
+                                onTile(nodeId)
+                            },
+                            onRunNode = { nodeId ->
+                                sheetNodeId = nodeId
+                            },
+                            modifier = Modifier.fillMaxWidth().height(InstrumentSize.listItemMin * 8),
+                        )
                         state.result?.let { ResultPanel(it, actions) }
                         if (state.active) StepPanel(state, actions, entry, advocate) else StartPanel(actions)
+                        OutlinedButton(
+                            onClick = { showClassicList = !showClassicList },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = InstrumentSpacing.minTouchTarget),
+                            shape = InstrumentShapes.small,
+                        ) {
+                            Text(
+                                text = if (showClassicList) "Hide Classic List" else "Classic List",
+                                maxLines = 1,
+                                softWrap = false,
+                                style = MaterialTheme.typography.labelLarge,
+                            )
+                        }
                         when (val v = state.view) {
                             is RunnerView.Ready -> {
-                                Board(v, state.receipts) { nodeId -> sheetNodeId = nodeId }
+                                if (showClassicList) {
+                                    Board(v, state.receipts) { nodeId -> sheetNodeId = nodeId }
+                                }
                                 val sheetQuest = v.quests.firstOrNull { it.tile.nodeId == sheetNodeId }
                                 if (sheetQuest != null) {
                                     BoardTileSheet(
@@ -404,10 +492,52 @@ internal fun RunnerContent(
                     RunnerTab.DECK -> Deck(state.deck, actions, editing)
                     RunnerTab.PHI -> PhiBoard(phiDraft, onResetModel)
                     RunnerTab.EGRESS -> Unit
+                    RunnerTab.SELF_TEST -> Unit
                 }
             }
         }
     }
+}
+
+@Composable
+private fun SelfTestTabHost(modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    var boundService by remember { mutableStateOf<AutonomousBenchmarkService?>(null) }
+    val fallbackState = remember { MutableStateFlow(BenchmarkUiState()) }
+    val uiState by (boundService?.state ?: fallbackState).collectAsState()
+
+    DisposableEffect(context) {
+        val connection = object : ServiceConnection {
+            override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
+                boundService = (service as? AutonomousBenchmarkService.LocalBinder)?.service
+            }
+
+            override fun onServiceDisconnected(name: ComponentName?) {
+                boundService = null
+            }
+        }
+        val bindIntent = Intent(context, AutonomousBenchmarkService::class.java)
+        context.bindService(bindIntent, connection, Context.BIND_AUTO_CREATE)
+        onDispose {
+            runCatching { context.unbindService(connection) }
+            boundService = null
+        }
+    }
+
+    SelfTestScreen(
+        state = uiState,
+        onRunFullBattery = {
+            val intent = Intent(context, AutonomousBenchmarkService::class.java)
+                .setAction(AutonomousBenchmarkService.ACTION_START)
+            ContextCompat.startForegroundService(context, intent)
+        },
+        onCancelBattery = {
+            val intent = Intent(context, AutonomousBenchmarkService::class.java)
+                .setAction(AutonomousBenchmarkService.ACTION_STOP)
+            context.startService(intent)
+        },
+        modifier = modifier,
+    )
 }
 
 // ---- Start, answer, stop ------------------------------------------------------------------------

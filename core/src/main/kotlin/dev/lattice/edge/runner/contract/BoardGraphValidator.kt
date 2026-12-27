@@ -1,5 +1,8 @@
 package dev.lattice.edge.runner.contract
 
+import dev.lattice.edge.board.BoardDslValidator
+import dev.lattice.edge.board.DslValidationResult
+
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -1061,4 +1064,13 @@ object BoardGraphValidator {
             null
         }
     }
+
+    /**
+     * Validates a Board DSL v1.2 graph specification (`nodes:`, `edges:`, `loops:`, `governance_loops:`)
+     * using the pure-Kotlin algorithmic C-validator.
+     */
+    fun validateDsl(
+        source: String,
+        maxDepthCeiling: Int = BoardDslValidator.MAX_DEPTH_CEILING,
+    ): DslValidationResult = BoardDslValidator.validateSource(source, maxDepthCeiling)
 }

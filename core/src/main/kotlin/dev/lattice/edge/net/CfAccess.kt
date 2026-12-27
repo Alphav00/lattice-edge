@@ -60,8 +60,10 @@ object CfAccess {
     fun noRedirectClientBuilder(
         connectTimeoutMs: Long = 10_000,
         readTimeoutMs: Long = 120_000,
+        callTimeoutMs: Long = 120_000,
     ): OkHttpClient.Builder = OkHttpClient.Builder()
         .connectTimeout(connectTimeoutMs, TimeUnit.MILLISECONDS)
         .readTimeout(readTimeoutMs, TimeUnit.MILLISECONDS)
+        .callTimeout(callTimeoutMs, TimeUnit.MILLISECONDS)
         .followRedirects(false)
 }

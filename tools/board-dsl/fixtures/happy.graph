@@ -1,0 +1,29 @@
+# Valid Board DSL v1.2 pipeline fixture
+nodes:
+  A | INTAKE | S1_BUILDER | files=core/src/main/kotlin/dev/lattice/edge/board/BoardDslParser.kt
+  B | DRAFT | S2_DEBUGGER | files=tools/board-dsl/notation.py
+  C | VERIFY | S3_RESEARCHER | files=core/src/test/kotlin/dev/lattice/edge/board/BoardDslPipelineTest.kt
+  D | CANVAS | S1_BUILDER | files=app/src/main/kotlin/dev/lattice/edge/ui/NativeBoardCanvasScreen.kt
+  E | RUNNER | S1_BUILDER | files=app/src/main/kotlin/dev/lattice/edge/ui/RunnerScreen.kt
+  F | AUDIT | S4_AUDITOR | files=none
+  G | TESTS | S4_AUDITOR | files=none
+  H | GATE | S4_AUDITOR | files=none
+  I | RELEASE | S5_WEAVER | files=none
+
+edges:
+  A -> B
+  B -> C
+  C -> D [valid only]
+  C -> E [valid only]
+  D -> F
+  E -> F
+  F -> G
+  G -> H
+  H -> I [green]
+
+loops:
+  B -> C | max=3 | when=validation_failed
+  D -> F | max=2 | when=ui_fix_requested
+
+governance_loops:
+  audit -> fix -> audit | max=2 | when=s4_rework

@@ -1,0 +1,15 @@
+# Negative control fixture: triggers multiple C-validator failures
+nodes:
+  A | INTAKE | S1_BUILDER | files=shared/overlap.kt
+  B | DRAFT | S2_DEBUGGER | files=shared/overlap.kt
+  C | VERIFY | S3_RESEARCHER | files=none
+  H | GATE | S4_AUDITOR | files=none
+  I | RELEASE | S5_WEAVER | files=none
+
+edges:
+  A -> B
+  B -> A
+  H -> I [unverified]
+
+loops:
+  C -> Z | max=2 | when=retry_missing_node

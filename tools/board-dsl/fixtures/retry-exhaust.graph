@@ -1,0 +1,12 @@
+# Retry exhaustion fixture: exceeds maxDepth <= 32 ceiling
+nodes:
+  A | INTAKE | S1_BUILDER | files=none
+  B | DRAFT | S2_DEBUGGER | files=none
+  C | VERIFY | S3_RESEARCHER | files=none
+
+edges:
+  A -> B
+  B -> C
+
+loops:
+  B -> C | max=35 | when=retry_exhaust
