@@ -67,6 +67,9 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import dev.lattice.edge.board.AuditTone
+import dev.lattice.edge.board.BoardDslValidator
+import dev.lattice.edge.board.DslValidationResult
+import java.util.Locale
 import dev.lattice.edge.board.ContractGateResult
 import dev.lattice.edge.board.NativeBoardCanvasSpec
 import dev.lattice.edge.board.TelemetryRingBuffer
@@ -116,16 +119,16 @@ private data class SpotSpec(
 
 private val CORE_SPOTS = listOf(
     SpotSpec("A", "INTAKE", "S1_BUILDER", BoardCommandPalette.SpotA, 3, 3, "Parse task envelope, bind inputs, lock scope fences"),
-    SpotSpec("B", "DRAFT", "S2_PLANNER", BoardCommandPalette.SpotB, 3, 4, "Generate artifact draft & DAG edge plan"),
-    SpotSpec("C", "VERIFY", "S3_VERIFIER", BoardCommandPalette.SpotC, 2, 4, "Run static gates, ZP check & ring-buffer probes"),
+    SpotSpec("B", "DRAFT", "S2_DEBUGGER", BoardCommandPalette.SpotB, 3, 4, "Generate artifact draft & DAG edge plan"),
+    SpotSpec("C", "VERIFY", "S3_RESEARCHER", BoardCommandPalette.SpotC, 2, 4, "Run static gates, ZP check & ring-buffer probes"),
     SpotSpec("D", "AUDIT", "S4_AUDITOR", BoardCommandPalette.SpotD, 1, 3, "Independent audit seat review · HOLD until green"),
     SpotSpec("E", "RELEASE", "S5_WEAVER", BoardCommandPalette.SpotE, 0, 3, "Merge receipt, handoff packet & S6_ORCHESTRATOR sign-off"),
 )
 
 private val OPTION_A_SEATS = listOf(
     "S1_BUILDER",
-    "S2_PLANNER",
-    "S3_VERIFIER",
+    "S2_DEBUGGER",
+    "S3_RESEARCHER",
     "S4_AUDITOR",
     "S5_WEAVER",
     "S6_ORCHESTRATOR",
@@ -163,6 +166,10 @@ fun NativeBoardCanvasScreen(
     gates: List<ContractGateResult>,
     ringBuffer: TelemetryRingBuffer,
     auditStatus: String = "FPS_OK_THERMAL_PENDING_ADB",
+    dslGraphSource: String? = null,
+    runnerStatus: String? = null,
+    onEditNode: (String) -> Unit = {},
+    onRunNode: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var fullscreen by remember { mutableStateOf(false) }
@@ -170,12 +177,19 @@ fun NativeBoardCanvasScreen(
     var viewMode by remember { mutableStateOf(BoardViewMode.SPOTS_5) }
     var selectedSeatIndex by remember { mutableIntStateOf(0) }
     var negSummary by remember { mutableStateOf<String?>(null) }
+    val dslValidation = remember(dslGraphSource) {
+        dslGraphSource?.let { BoardDslValidator.validateSource(it) }
+    }
 
     val content: @Composable (Boolean, () -> Unit, Modifier) -> Unit = { isFull, onToggleFull, m ->
         BoardCommandSurface(
             gates = gates,
             ringBuffer = ringBuffer,
             auditStatus = auditStatus,
+            dslValidation = dslValidation,
+            runnerStatus = runnerStatus,
+            onEditNode = onEditNode,
+            onRunNode = onRunNode,
             isFullscreen = isFull,
             onToggleFullscreen = onToggleFull,
             activeSpotId = activeSpotId,
@@ -195,9 +209,28 @@ fun NativeBoardCanvasScreen(
                     chainLinks = emptyList(),
                     chainEdges = emptyList(),
                 )
+                val dslNegSource = """
+                    nodes:
+                      A | INTAKE | S1_BUILDER | files=shared/overlap.kt
+                      B | DRAFT | S2_DEBUGGER | files=shared/overlap.kt
+                      C | VERIFY | S3_RESEARCHER | files=none
+                      D | CANVAS | S1_BUILDER | files=none
+                    edges:
+                      A -> B
+                      B -> A
+                      C -> D [unchecked]
+                    loops:
+                      C -> Z | max=2 | when=missing_endpoint
+                """.trimIndent()
+                val dslNeg = BoardDslValidator.validateSource(dslNegSource)
                 val probe = runProbeSafely("canvas") { "neg_ok" }
                 val passed = results.count { it.passed }
-                negSummary = if (probe.ok) "NEG $passed/${results.size} OK" else "NEG ERR"
+                val dslCaught = !dslNeg.valid && dslNeg.issues.isNotEmpty()
+                negSummary = if (probe.ok && dslCaught) {
+                    "NEG $passed/${results.size} · DSL ${dslNeg.issues.size} caught"
+                } else {
+                    "NEG ERR"
+                }
             },
             modifier = m,
         )
@@ -229,6 +262,10 @@ private fun BoardCommandSurface(
     gates: List<ContractGateResult>,
     ringBuffer: TelemetryRingBuffer,
     auditStatus: String,
+    dslValidation: DslValidationResult?,
+    runnerStatus: String?,
+    onEditNode: (String) -> Unit,
+    onRunNode: (String) -> Unit,
     isFullscreen: Boolean,
     onToggleFullscreen: () -> Unit,
     activeSpotId: String,
@@ -256,7 +293,7 @@ private fun BoardCommandSurface(
     val budgetRatio = (1f - (ringBuffer.usedBytes.toFloat() / ringBuffer.maxBytes.toFloat())).coerceIn(0f, 1f)
     val doubtRatio = if (gates.isEmpty()) 0.5f else (gates.count { !it.passed }.toFloat() / gates.size.toFloat()).coerceIn(0f, 1f)
 
-    var scale by remember { mutableFloatStateOf(1f) }
+    var scale by remember { mutableFloatStateOf(0.88f) }
     var panX by remember { mutableFloatStateOf(0f) }
     var panY by remember { mutableFloatStateOf(0f) }
     var inspected by remember { mutableStateOf<InspectedNode?>(null) }
@@ -279,6 +316,30 @@ private fun BoardCommandSurface(
                 isFullscreen = isFullscreen,
                 onToggleFullscreen = onToggleFullscreen,
             )
+
+            // C->D [valid only] error banner when an invalid DSL graph is supplied
+            if (dslValidation != null && !dslValidation.valid) {
+                val firstIssue = dslValidation.issues.firstOrNull()
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = InstrumentSpacing.sm, vertical = InstrumentSpacing.xs)
+                        .semantics { contentDescription = "Invalid graph blocked by C to D valid only gate" },
+                    color = BoardCommandPalette.SurfaceElevated,
+                    shape = InstrumentShapes.small,
+                    border = BorderStroke(InstrumentSize.hairline, BoardCommandPalette.HoldRed),
+                ) {
+                    Text(
+                        text = "C->D [valid only] BLOCKED (${dslValidation.issues.size}): ${firstIssue?.code ?: "INVALID"} — ${firstIssue?.message ?: "graph failed validation"}",
+                        color = BoardCommandPalette.HoldRed,
+                        fontSize = 12.sp,
+                        fontFamily = FontFamily.Monospace,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = InstrumentSpacing.sm, vertical = InstrumentSpacing.xs),
+                    )
+                }
+            }
 
             // Interactive viewport with dot-grid background & pinch-zoom/pan
             Box(
@@ -336,29 +397,37 @@ private fun BoardCommandSurface(
                 }
             }
 
-            // Bottom telemetry strip (12sp mono floor, ring-buffer version preserved)
+            // Bottom telemetry strip (12sp mono floor, non-overlapping FlowRow, Locale.US)
+            val p99Label = if (metrics.count == 0) {
+                "p99: UNOBSERVED"
+            } else {
+                "p99=${String.format(Locale.US, "%.1f", metrics.p99Ms)}ms"
+            }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(BoardCommandPalette.Surface)
                     .padding(horizontal = InstrumentSpacing.sm, vertical = InstrumentSpacing.xs),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(InstrumentSpacing.sm),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "${NativeBoardCanvasSpec.HASH_CHAIN_LABEL} · ${NativeBoardCanvasSpec.SIGNATURE_STATUS}",
+                    text = "LOCAL_ONLY · NO_ED25519",
                     color = badgeColor,
                     fontSize = 12.sp,
                     fontFamily = FontFamily.Monospace,
                     maxLines = 1,
+                    softWrap = false,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
                 Text(
-                    text = "p99=${"%.1f".format(metrics.p99Ms)}ms",
+                    text = p99Label,
                     color = BoardCommandPalette.TextDim,
                     fontSize = 12.sp,
                     fontFamily = FontFamily.Monospace,
+                    maxLines = 1,
+                    softWrap = false,
                 )
             }
 
@@ -370,7 +439,7 @@ private fun BoardCommandSurface(
                 onZoomIn = { scale = (scale + 0.2f).coerceAtMost(2.4f) },
                 onZoomOut = { scale = (scale - 0.2f).coerceAtLeast(0.65f) },
                 onFit = {
-                    scale = 1f
+                    scale = 0.88f
                     panX = 0f
                     panY = 0f
                 },
@@ -450,11 +519,19 @@ private fun BoardCommandSurface(
                     fontSize = 13.sp,
                 )
                 Text(
-                    text = "Facets: ${node.facetsDone}/${node.facetsTotal} · Chain: ${NativeBoardCanvasSpec.HASH_CHAIN_LABEL}",
+                    text = "Facets: ${node.facetsDone}/${node.facetsTotal} · Chain: LOCAL_ONLY · NO_ED25519",
                     color = BoardCommandPalette.TextPrimary,
                     fontSize = 12.sp,
                     fontFamily = FontFamily.Monospace,
                 )
+                if (!runnerStatus.isNullOrBlank()) {
+                    Text(
+                        text = "Runner: $runnerStatus",
+                        color = BoardCommandPalette.SpotC,
+                        fontSize = 12.sp,
+                        fontFamily = FontFamily.Monospace,
+                    )
+                }
                 Text(
                     text = "Edges: DAG -> (cyan) · REFINE/FIX (amber) · FETCH/REMOVE (coral)",
                     color = BoardCommandPalette.TextDim,
@@ -462,25 +539,53 @@ private fun BoardCommandSurface(
                     fontFamily = FontFamily.Monospace,
                 )
                 Spacer(modifier = Modifier.height(InstrumentSpacing.xs))
-                Button(
-                    onClick = {
-                        onMovePawn(node.id)
-                        inspected = null
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = InstrumentSpacing.minTouchTarget),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = BoardCommandPalette.PawnGold,
-                        contentColor = BoardCommandPalette.Bg,
-                    ),
-                    shape = InstrumentShapes.small,
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(InstrumentSpacing.sm),
                 ) {
-                    Text(
-                        text = "Move Pawn to ${node.id}",
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    )
+                    OutlinedButton(
+                        onClick = {
+                            onEditNode(node.id)
+                            inspected = null
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = InstrumentSpacing.minTouchTarget),
+                        shape = InstrumentShapes.small,
+                        border = BorderStroke(InstrumentSize.hairline, BoardCommandPalette.SpotA),
+                    ) {
+                        Text(
+                            text = "Edit Node",
+                            color = BoardCommandPalette.SpotA,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                    Button(
+                        onClick = {
+                            onMovePawn(node.id)
+                            onRunNode(node.id)
+                            inspected = null
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = InstrumentSpacing.minTouchTarget),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = BoardCommandPalette.PawnGold,
+                            contentColor = BoardCommandPalette.Bg,
+                        ),
+                        shape = InstrumentShapes.small,
+                    ) {
+                        Text(
+                            text = "Run Node",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
                 }
             }
         }
@@ -626,8 +731,8 @@ private fun FiveSpotsBoardView(
             val count = CORE_SPOTS.size
             val rowStep = size.height / count.toFloat()
             val centerX = size.width / 2f
-            val cardLeft = size.width * 0.14f
-            val cardRight = size.width * 0.86f
+            val cardLeft = size.width * 0.16f
+            val cardRight = size.width * 0.84f
             val strokeW = InstrumentSize.stroke.toPx()
 
             // Cyan DAG forward arrows between adjacent spots
@@ -649,8 +754,8 @@ private fun FiveSpotsBoardView(
                 val cy = rowStep * (i + 0.5f)
                 drawCubicEdgeWithArrow(
                     start = Offset(cardLeft, cy - rowStep * 0.16f),
-                    c1 = Offset(cardLeft - size.width * 0.13f, cy - rowStep * 0.28f),
-                    c2 = Offset(cardLeft - size.width * 0.13f, cy + rowStep * 0.28f),
+                    c1 = Offset(size.width * 0.02f, cy - rowStep * 0.28f),
+                    c2 = Offset(size.width * 0.02f, cy + rowStep * 0.28f),
                     end = Offset(cardLeft, cy + rowStep * 0.16f),
                     color = BoardCommandPalette.EdgeAmber,
                     strokeWidth = strokeW,
@@ -679,7 +784,7 @@ private fun FiveSpotsBoardView(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = InstrumentSpacing.xl),
+                .padding(horizontal = InstrumentSpacing.xxl),
             verticalArrangement = Arrangement.spacedBy(InstrumentSpacing.md),
         ) {
             // Pill legend for edge colors
@@ -938,6 +1043,7 @@ private fun Lattice72GridView(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CommandControlDock(
     viewMode: BoardViewMode,
@@ -949,14 +1055,13 @@ private fun CommandControlDock(
     negSummary: String,
     onRunNegControls: () -> Unit,
 ) {
-    Row(
+    FlowRow(
         modifier = Modifier
             .fillMaxWidth()
             .background(BoardCommandPalette.SurfaceElevated)
-            .horizontalScroll(rememberScrollState())
             .padding(horizontal = InstrumentSpacing.sm, vertical = InstrumentSpacing.xs),
         horizontalArrangement = Arrangement.spacedBy(InstrumentSpacing.xs),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalArrangement = Arrangement.spacedBy(InstrumentSpacing.xs),
     ) {
         DockButton(
             label = if (viewMode == BoardViewMode.SPOTS_5) "6x12 (72)" else "5 SPOTS",
