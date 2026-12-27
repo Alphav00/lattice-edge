@@ -25,6 +25,7 @@ data class SignedBenchmarkReceipt(
     val signatureBase64: String,
     val keyAlias: String,
     val hardwareBacked: Boolean,
+    val publicKeySpkiBase64: String = "",
     val envelopeJson: String,
 )
 
@@ -44,6 +45,7 @@ class BenchmarkReceiptSigner(
         frames: FrameMetricsSnapshot,
         soak: SoakRunResult,
     ): SignedBenchmarkReceipt {
+        // Zero Gradle edits: fallback honestly to UNSUPPLIED_SENTINEL when commit SHA is not injected.
         val validCommit = if (commitSha == AutonomousBenchmarkService.UNSUPPLIED_SENTINEL) {
             AutonomousBenchmarkService.UNSUPPLIED_SENTINEL
         } else {
@@ -74,23 +76,12 @@ class BenchmarkReceiptSigner(
                 "key_entities",
                 JsonArray(listOf(JsonPrimitive("Alphav00/lattice-edge"), JsonPrimitive("dev.lattice.edge.harness"), JsonPrimitive(soak.mode)))
             )
-            put(
-                "lead_gaining_move",
-                "Capture thermal, 60fps microsecond frame jitter, and soak throughput in-process with zero ADB."
-            )
             put("loop_stage", "loop1_build")
             put("max_retries", 2)
             put("parent_trace_sha256", validTrace)
             put("schema_version", "agent-dispatch-contracts.v2.2")
             put("timestamp", timestampUtc)
-            put(
-                "traveling_summary",
-                "mode=${soak.mode}; elapsedMs=${soak.elapsedMs}; iters=${soak.iterations}; " +
-                    "${soak.throughputLabel}=${"%.3f".format(Locale.US, soak.throughputValue)}; " +
-                    "thermalPeak=${thermal.peak.name}; transitions=${thermal.transitionCount}; " +
-                    "p99Us=${frames.p99Us}; jitterUs=${"%.1f".format(Locale.US, frames.vsyncJitterUs)}; " +
-                    "dropped=${frames.droppedFrames}"
-            )
+            put("frames_summary", formatFramesSummary(frames))
             put("verdict", "HOLD")
             put(
                 "winning_strategy",
@@ -112,12 +103,14 @@ class BenchmarkReceiptSigner(
             update(payloadBytes)
         }.sign()
         val signatureBase64 = Base64.encodeToString(signature, Base64.NO_WRAP)
+        val publicKeySpkiBase64 = Base64.encodeToString(entry.certificate.publicKey.encoded, Base64.NO_WRAP)
         val hardwareBacked = isHardwareBacked(entry)
 
         val envelopeJson = buildJsonObject {
             put("payload_sha256", payloadSha256)
             put("signature_alg", "SHA256withECDSA")
             put("signature_base64", signatureBase64)
+            put("public_key_spki_base64", publicKeySpkiBase64)
             put("key_alias", keyAlias)
             put("hardware_backed", hardwareBacked)
             put("receipt", canonicalObject)
@@ -129,6 +122,7 @@ class BenchmarkReceiptSigner(
             signatureBase64 = signatureBase64,
             keyAlias = keyAlias,
             hardwareBacked = hardwareBacked,
+            publicKeySpkiBase64 = publicKeySpkiBase64,
             envelopeJson = envelopeJson,
         )
     }
@@ -173,5 +167,15 @@ class BenchmarkReceiptSigner(
     companion object {
         private const val ANDROID_KEYSTORE = "AndroidKeyStore"
         const val DEFAULT_KEY_ALIAS = "lattice_edge_benchmark_v1"
+
+        fun formatFramesSummary(frames: FrameMetricsSnapshot): String {
+            return if (frames.totalFramesObserved == 0L) {
+                "frames=0 (UNOBSERVED_BACKGROUND)"
+            } else {
+                "frames=${frames.totalFramesObserved}; p99Us=${frames.p99Us}; " +
+                    "jitterUs=${"%.1f".format(Locale.US, frames.vsyncJitterUs)}; " +
+                    "dropped=${frames.droppedFrames}"
+            }
+        }
     }
 }

@@ -1,5 +1,8 @@
 package dev.lattice.edge.board
 
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.sqrt
@@ -71,9 +74,11 @@ class TelemetryRingBuffer(val maxBytes: Int = NativeBoardCanvasSpec.TELEMETRY_RI
     var usedBytes: Int = 0
         private set
 
-    @Volatile
-    var version: Long = 0L
-        private set
+    private val _versionFlow = MutableStateFlow(0L)
+    val versionFlow: StateFlow<Long> = _versionFlow.asStateFlow()
+
+    val version: Long
+        get() = _versionFlow.value
 
     init {
         require(maxBytes > 0) { "maxBytes must be > 0" }
@@ -92,7 +97,7 @@ class TelemetryRingBuffer(val maxBytes: Int = NativeBoardCanvasSpec.TELEMETRY_RI
         }
         queue.addLast(sample)
         usedBytes += sample.payloadBytes
-        version += 1L
+        _versionFlow.value += 1L
         return true
     }
 
@@ -103,7 +108,7 @@ class TelemetryRingBuffer(val maxBytes: Int = NativeBoardCanvasSpec.TELEMETRY_RI
     fun clear() {
         queue.clear()
         usedBytes = 0
-        version += 1L
+        _versionFlow.value += 1L
     }
 
     @Synchronized
@@ -300,4 +305,41 @@ fun evaluateNativeCanvasGates(
         ContractGateResult("NC-14", rawDpLiterals == 0 && roomEdits == 0 && newGradleDeps == 0, "rawDp=$rawDpLiterals,room=$roomEdits,deps=$newGradleDeps"),
         ContractGateResult("NC-15", !legendBarOverlaps(100, 112, 8), "legendClearanceOk"),
     )
+}
+
+/**
+ * Runs real negative-control checks against the native board validators (no hardcoded OK stubs).
+ */
+fun runNativeBoardNegativeControls(): Pair<Int, Int> {
+    val sampleValid = ChainLink(
+        receiptId = "rcpt_S1_BUILDER_001_0123456789ab",
+        payloadVerdict = "PASS",
+    )
+    val sampleDangling = ChainLink(
+        receiptId = "rcpt_S4_AUDITOR_002_fedcba987654",
+        payloadVerdict = "PASS",
+        verifiedReceiptId = "rcpt_MISSING_000_000000000000",
+    )
+    val sampleEdge = ChainEdge(
+        id = "edge_001",
+        src = "S1-1",
+        dst = "S4-1",
+        kind = EdgeKind.AUDIT,
+        taint = EdgeTaint.CLEAN,
+        status = EdgeStatus.VERIFIED,
+    )
+    val checks: List<() -> Boolean> = listOf(
+        { openNvAllowed("nv_mb_00") == null },
+        { openNvAllowed("nv_mb_05") == null },
+        { openNvAllowed("constructor") == null },
+        { !inChainPass(sampleValid.copy(payloadVerdict = "HOLD")) },
+        { !inChainPass(sampleValid.copy(payloadVerdict = "NEEDS_FIXES")) },
+        { !checkChain(listOf(sampleValid.copy(receiptId = "rcpt_bad")), emptyList()).valid },
+        { !checkChain(listOf(sampleValid, sampleValid), emptyList()).valid },
+        { !checkChain(listOf(sampleDangling), emptyList()).valid },
+        { !checkChain(emptyList(), listOf(sampleEdge.copy(kind = EdgeKind.LOOP, dst = " "))).valid },
+        { auditBadgeTone("FPS_OK_THERMAL_PENDING_ADB") != AuditTone.TEAL },
+    )
+    val passed = checks.count { check -> runCatching(check).getOrDefault(false) }
+    return passed to checks.size
 }

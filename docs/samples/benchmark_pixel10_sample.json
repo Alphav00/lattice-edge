@@ -14,13 +14,12 @@
     "android.security.keystore"
   ],
   "agent_role": "S1_BUILDER",
-  "traveling_summary": "Synthetic example Pixel 10 autonomous benchmark receipt (not a live device run): mode=FALLBACK_SYNTHETIC_LOAD; targetDurationMs=900000; matrixSize=64; thermalListener=PowerManager.OnThermalStatusChangedListener; frameMetricsListener=Window.OnFrameMetricsAvailableListener; signing=AndroidKeyStore/SHA256withECDSA/PURPOSE_SIGN/DIGEST_SHA256.",
   "winning_strategy": "Convert offline mobile constraints into deterministic hardware-signed telemetry receipts with zero ADB and zero network egress during soak.",
-  "lead_gaining_move": "Capture thermal transitions, 60fps microsecond frame jitter, and soak throughput in-process with bounded primitive arrays and strict v2.2 typing.",
   "bold_move": "Ship reversible, offline-verifiable harness deliverables held at HOLD pending independent S4_AUDITOR review and live Pixel 10 execution.",
   "key_entities": [
     "Alphav00/lattice-edge",
     "dev.lattice.edge.harness",
     "Pixel 10"
-  ]
+  ],
+  "frames_summary": "frames=0 (UNOBSERVED_BACKGROUND)"
 }

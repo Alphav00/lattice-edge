@@ -31,11 +31,13 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -71,11 +73,12 @@ import dev.lattice.edge.board.ContractGateResult
 import dev.lattice.edge.board.NativeBoardCanvasSpec
 import dev.lattice.edge.board.TelemetryRingBuffer
 import dev.lattice.edge.board.auditBadgeTone
-import dev.lattice.edge.board.evaluateNativeCanvasGates
+import dev.lattice.edge.board.runNativeBoardNegativeControls
 import dev.lattice.edge.board.runProbeSafely
 import dev.lattice.edge.ui.theme.InstrumentShapes
 import dev.lattice.edge.ui.theme.InstrumentSize
 import dev.lattice.edge.ui.theme.InstrumentSpacing
+import java.util.Locale
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sin
@@ -104,6 +107,42 @@ private object BoardCommandPalette {
 
 private enum class BoardViewMode { SPOTS_5, GRID_72 }
 
+data class BoardNodeOverride(
+    val title: String,
+    val seat: String,
+    val instructions: String,
+    val done: Boolean = false,
+)
+
+data class BoardRunnerSnapshot(
+    val activeRun: Boolean = false,
+    val runLabel: String = "No active run",
+    val logHeadShort: String = "UNSUPPLIED",
+    val settledSteps: Int = 0,
+    val totalSteps: Int = 0,
+    val activeStepTitle: String? = null,
+    val overrides: Map<String, BoardNodeOverride> = emptyMap(),
+)
+
+private fun mapSpotToGridNode(id: String): String = when (id) {
+    "A" -> "S1-1"
+    "B" -> "S2-1"
+    "C" -> "S3-1"
+    "D" -> "S4-1"
+    "E" -> "S5-1"
+    else -> if (id.startsWith("S")) id else "S1-1"
+}
+
+private fun mapGridNodeToSpot(id: String): String = when {
+    id in setOf("A", "B", "C", "D", "E") -> id
+    id.startsWith("S1-") -> "A"
+    id.startsWith("S2-") -> "B"
+    id.startsWith("S3-") -> "C"
+    id.startsWith("S4-") -> "D"
+    id.startsWith("S5-") || id.startsWith("S6-") -> "E"
+    else -> "A"
+}
+
 private data class SpotSpec(
     val id: String,
     val title: String,
@@ -115,17 +154,17 @@ private data class SpotSpec(
 )
 
 private val CORE_SPOTS = listOf(
-    SpotSpec("A", "INTAKE", "S1_BUILDER", BoardCommandPalette.SpotA, 3, 3, "Parse task envelope, bind inputs, lock scope fences"),
-    SpotSpec("B", "DRAFT", "S2_PLANNER", BoardCommandPalette.SpotB, 3, 4, "Generate artifact draft & DAG edge plan"),
-    SpotSpec("C", "VERIFY", "S3_VERIFIER", BoardCommandPalette.SpotC, 2, 4, "Run static gates, ZP check & ring-buffer probes"),
-    SpotSpec("D", "AUDIT", "S4_AUDITOR", BoardCommandPalette.SpotD, 1, 3, "Independent audit seat review · HOLD until green"),
-    SpotSpec("E", "RELEASE", "S5_WEAVER", BoardCommandPalette.SpotE, 0, 3, "Merge receipt, handoff packet & S6_ORCHESTRATOR sign-off"),
+    SpotSpec("A", "INTAKE", "S1_BUILDER", BoardCommandPalette.SpotA, 0, 0, "Parse task envelope, bind inputs, lock scope fences"),
+    SpotSpec("B", "DRAFT", "S2_DEBUGGER", BoardCommandPalette.SpotB, 0, 0, "Generate artifact draft & DAG edge plan"),
+    SpotSpec("C", "VERIFY", "S3_RESEARCHER", BoardCommandPalette.SpotC, 0, 0, "Run static gates, ZP check & ring-buffer probes"),
+    SpotSpec("D", "AUDIT", "S4_AUDITOR", BoardCommandPalette.SpotD, 0, 0, "Independent audit seat review · HOLD until green"),
+    SpotSpec("E", "RELEASE", "S5_WEAVER", BoardCommandPalette.SpotE, 0, 0, "Merge receipt, handoff packet & S6_ORCHESTRATOR sign-off"),
 )
 
 private val OPTION_A_SEATS = listOf(
     "S1_BUILDER",
-    "S2_PLANNER",
-    "S3_VERIFIER",
+    "S2_DEBUGGER",
+    "S3_RESEARCHER",
     "S4_AUDITOR",
     "S5_WEAVER",
     "S6_ORCHESTRATOR",
@@ -163,6 +202,10 @@ fun NativeBoardCanvasScreen(
     gates: List<ContractGateResult>,
     ringBuffer: TelemetryRingBuffer,
     auditStatus: String = "FPS_OK_THERMAL_PENDING_ADB",
+    runnerSnapshot: BoardRunnerSnapshot = BoardRunnerSnapshot(),
+    onSaveNodeEdit: ((nodeId: String, override: BoardNodeOverride) -> Unit)? = null,
+    onRunNode: ((nodeId: String, seat: String, instructions: String) -> Unit)? = null,
+    onMarkNodeDone: ((nodeId: String, done: Boolean) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     var fullscreen by remember { mutableStateOf(false) }
@@ -176,28 +219,32 @@ fun NativeBoardCanvasScreen(
             gates = gates,
             ringBuffer = ringBuffer,
             auditStatus = auditStatus,
+            runnerSnapshot = runnerSnapshot,
+            onSaveNodeEdit = onSaveNodeEdit,
+            onRunNode = onRunNode,
+            onMarkNodeDone = onMarkNodeDone,
             isFullscreen = isFull,
             onToggleFullscreen = onToggleFull,
             activeSpotId = activeSpotId,
             onMovePawn = { activeSpotId = it },
             viewMode = viewMode,
             onToggleMode = {
-                viewMode = if (viewMode == BoardViewMode.SPOTS_5) BoardViewMode.GRID_72 else BoardViewMode.SPOTS_5
+                if (viewMode == BoardViewMode.SPOTS_5) {
+                    activeSpotId = mapSpotToGridNode(activeSpotId)
+                    viewMode = BoardViewMode.GRID_72
+                } else {
+                    activeSpotId = mapGridNodeToSpot(activeSpotId)
+                    viewMode = BoardViewMode.SPOTS_5
+                }
             },
             selectedSeatIndex = selectedSeatIndex,
             onSelectSeat = { selectedSeatIndex = it },
             negSummary = negSummary,
             onRunNegControls = {
-                val results = evaluateNativeCanvasGates(
-                    fontSizesSp = List(13) { NativeBoardCanvasSpec.MIN_FONT_SP },
-                    touchTargetsDp = listOf(NativeBoardCanvasSpec.MIN_TOUCH_TARGET_DP),
-                    ringBuffer = ringBuffer,
-                    chainLinks = emptyList(),
-                    chainEdges = emptyList(),
-                )
-                val probe = runProbeSafely("canvas") { "neg_ok" }
-                val passed = results.count { it.passed }
-                negSummary = if (probe.ok) "NEG $passed/${results.size} OK" else "NEG ERR"
+                val (passed, total) = runNativeBoardNegativeControls()
+                val probeRecovery = runProbeSafely("canvas") { error("probe_fault") }
+                val recoveryOk = !probeRecovery.ok && probeRecovery.view == "canvas"
+                negSummary = if (recoveryOk && passed == total) "NEG $passed/$total" else "NEG $passed/$total!"
             },
             modifier = m,
         )
@@ -229,6 +276,10 @@ private fun BoardCommandSurface(
     gates: List<ContractGateResult>,
     ringBuffer: TelemetryRingBuffer,
     auditStatus: String,
+    runnerSnapshot: BoardRunnerSnapshot,
+    onSaveNodeEdit: ((String, BoardNodeOverride) -> Unit)?,
+    onRunNode: ((String, String, String) -> Unit)?,
+    onMarkNodeDone: ((String, Boolean) -> Unit)?,
     isFullscreen: Boolean,
     onToggleFullscreen: () -> Unit,
     activeSpotId: String,
@@ -241,7 +292,8 @@ private fun BoardCommandSurface(
     onRunNegControls: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val metrics = remember(ringBuffer.version) { ringBuffer.metrics() }
+    val ringVersion by ringBuffer.versionFlow.collectAsState()
+    val metrics = remember(ringVersion) { ringBuffer.metrics() }
     val tone = auditBadgeTone(auditStatus)
     val badgeColor = when (tone) {
         AuditTone.TEAL -> BoardCommandPalette.SpotC
@@ -253,7 +305,14 @@ private fun BoardCommandSurface(
     val gateLabel = if (allGatesPass && tone == AuditTone.TEAL) "PASS" else "HOLD"
     val gateColor = if (gateLabel == "PASS") BoardCommandPalette.PassGreen else BoardCommandPalette.EdgeAmber
 
-    val budgetRatio = (1f - (ringBuffer.usedBytes.toFloat() / ringBuffer.maxBytes.toFloat())).coerceIn(0f, 1f)
+    val doneOverrideCount = runnerSnapshot.overrides.values.count { it.done }
+    val liveSettled = runnerSnapshot.settledSteps + doneOverrideCount
+    val liveTotal = runnerSnapshot.totalSteps.coerceAtLeast(if (liveSettled > 0) liveSettled else 0)
+    val budgetRatio = if (liveTotal > 0) {
+        (liveSettled.toFloat() / liveTotal.toFloat()).coerceIn(0f, 1f)
+    } else {
+        (1f - (ringBuffer.usedBytes.toFloat() / ringBuffer.maxBytes.toFloat())).coerceIn(0f, 1f)
+    }
     val doubtRatio = if (gates.isEmpty()) 0.5f else (gates.count { !it.passed }.toFloat() / gates.size.toFloat()).coerceIn(0f, 1f)
 
     var scale by remember { mutableFloatStateOf(1f) }
@@ -336,29 +395,42 @@ private fun BoardCommandSurface(
                 }
             }
 
-            // Bottom telemetry strip (12sp mono floor, ring-buffer version preserved)
-            Row(
+            // Bottom telemetry strip: two non-overlapping pills/lines on 411dp width
+            FlowRow(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(BoardCommandPalette.Surface)
                     .padding(horizontal = InstrumentSpacing.sm, vertical = InstrumentSpacing.xs),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(InstrumentSpacing.sm),
+                verticalArrangement = Arrangement.spacedBy(InstrumentSpacing.xxs),
             ) {
                 Text(
-                    text = "${NativeBoardCanvasSpec.HASH_CHAIN_LABEL} · ${NativeBoardCanvasSpec.SIGNATURE_STATUS}",
+                    text = "LOCAL_ONLY · NO_ED25519",
                     color = badgeColor,
                     fontSize = 12.sp,
                     fontFamily = FontFamily.Monospace,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
+                    softWrap = false,
                 )
                 Text(
-                    text = "p99=${"%.1f".format(metrics.p99Ms)}ms",
+                    text = if (metrics.count == 0) {
+                        "p99: UNOBSERVED"
+                    } else {
+                        "p99: ${"%.1f".format(Locale.US, metrics.p99Ms)}ms"
+                    },
                     color = BoardCommandPalette.TextDim,
                     fontSize = 12.sp,
                     fontFamily = FontFamily.Monospace,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+                Text(
+                    text = "run: ${runnerSnapshot.settledSteps}/${runnerSnapshot.totalSteps} · sha:${runnerSnapshot.logHeadShort}",
+                    color = BoardCommandPalette.TextDim,
+                    fontSize = 12.sp,
+                    fontFamily = FontFamily.Monospace,
+                    maxLines = 1,
+                    softWrap = false,
                 )
             }
 
@@ -449,38 +521,99 @@ private fun BoardCommandSurface(
                     color = BoardCommandPalette.TextDim,
                     fontSize = 13.sp,
                 )
+                val existingOverride = runnerSnapshot.overrides[node.id]
+                var editTitle by remember(node.id) { mutableStateOf(existingOverride?.title ?: node.title) }
+                var editSeat by remember(node.id) { mutableStateOf(existingOverride?.seat ?: node.seat) }
+                var editInstructions by remember(node.id) { mutableStateOf(existingOverride?.instructions ?: node.contract) }
+                var isDone by remember(node.id) { mutableStateOf(existingOverride?.done ?: false) }
+
                 Text(
-                    text = "Facets: ${node.facetsDone}/${node.facetsTotal} · Chain: ${NativeBoardCanvasSpec.HASH_CHAIN_LABEL}",
+                    text = "Run: ${runnerSnapshot.settledSteps}/${runnerSnapshot.totalSteps} · Head: ${runnerSnapshot.logHeadShort} · LOCAL_ONLY",
                     color = BoardCommandPalette.TextPrimary,
                     fontSize = 12.sp,
                     fontFamily = FontFamily.Monospace,
                 )
-                Text(
-                    text = "Edges: DAG -> (cyan) · REFINE/FIX (amber) · FETCH/REMOVE (coral)",
-                    color = BoardCommandPalette.TextDim,
-                    fontSize = 12.sp,
-                    fontFamily = FontFamily.Monospace,
+                OutlinedTextField(
+                    value = editTitle,
+                    onValueChange = { editTitle = it },
+                    label = { Text("Node title", fontSize = 12.sp) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedButton(
+                    onClick = {
+                        val idx = OPTION_A_SEATS.indexOf(editSeat)
+                        editSeat = OPTION_A_SEATS[(idx + 1) % OPTION_A_SEATS.size]
+                    },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = InstrumentSpacing.minTouchTarget),
+                    shape = InstrumentShapes.small,
+                    border = BorderStroke(InstrumentSize.hairline, node.accent),
+                ) {
+                    Text("Seat: $editSeat (tap to cycle)", color = node.accent, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+                }
+                OutlinedTextField(
+                    value = editInstructions,
+                    onValueChange = { editInstructions = it },
+                    label = { Text("Step instructions / plan", fontSize = 12.sp) },
+                    minLines = 2,
+                    maxLines = 4,
+                    modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(modifier = Modifier.height(InstrumentSpacing.xs))
-                Button(
-                    onClick = {
-                        onMovePawn(node.id)
-                        inspected = null
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = InstrumentSpacing.minTouchTarget),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = BoardCommandPalette.PawnGold,
-                        contentColor = BoardCommandPalette.Bg,
-                    ),
-                    shape = InstrumentShapes.small,
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(InstrumentSpacing.xs),
+                    verticalArrangement = Arrangement.spacedBy(InstrumentSpacing.xs),
                 ) {
-                    Text(
-                        text = "Move Pawn to ${node.id}",
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    )
+                    Button(
+                        onClick = {
+                            onSaveNodeEdit?.invoke(
+                                node.id,
+                                BoardNodeOverride(editTitle.trim().ifEmpty { node.title }, editSeat, editInstructions.trim(), isDone),
+                            )
+                            inspected = null
+                        },
+                        modifier = Modifier.heightIn(min = InstrumentSpacing.minTouchTarget),
+                        shape = InstrumentShapes.small,
+                    ) {
+                        Text("Save", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+                    }
+                    Button(
+                        onClick = {
+                            onRunNode?.invoke(node.id, editSeat, editInstructions.trim())
+                            inspected = null
+                        },
+                        modifier = Modifier.heightIn(min = InstrumentSpacing.minTouchTarget),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = BoardCommandPalette.SpotC,
+                            contentColor = BoardCommandPalette.Bg,
+                        ),
+                        shape = InstrumentShapes.small,
+                    ) {
+                        Text("Run Node", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            isDone = !isDone
+                            onMarkNodeDone?.invoke(node.id, isDone)
+                        },
+                        modifier = Modifier.heightIn(min = InstrumentSpacing.minTouchTarget),
+                        shape = InstrumentShapes.small,
+                        border = BorderStroke(InstrumentSize.hairline, BoardCommandPalette.PassGreen),
+                    ) {
+                        Text(if (isDone) "Done" else "Mark Done", color = BoardCommandPalette.PassGreen, fontSize = 12.sp, maxLines = 1, softWrap = false)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            onMovePawn(node.id)
+                            inspected = null
+                        },
+                        modifier = Modifier.heightIn(min = InstrumentSpacing.minTouchTarget),
+                        shape = InstrumentShapes.small,
+                        border = BorderStroke(InstrumentSize.hairline, BoardCommandPalette.PawnGold),
+                    ) {
+                        Text("Move Pawn", color = BoardCommandPalette.PawnGold, fontSize = 12.sp, maxLines = 1, softWrap = false)
+                    }
                 }
             }
         }
@@ -616,7 +749,7 @@ private fun FiveSpotsBoardView(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = InstrumentSpacing.xl, vertical = InstrumentSpacing.md),
+            .padding(horizontal = InstrumentSpacing.xs, vertical = InstrumentSpacing.md),
     ) {
         // Curved cubic-bezier edges overlay: cyan DAG (->), amber left self-loops (REFINE/FIX), coral right loopbacks (FETCH/REMOVE)
         Canvas(
@@ -626,8 +759,8 @@ private fun FiveSpotsBoardView(
             val count = CORE_SPOTS.size
             val rowStep = size.height / count.toFloat()
             val centerX = size.width / 2f
-            val cardLeft = size.width * 0.14f
-            val cardRight = size.width * 0.86f
+            val cardLeft = size.width * 0.08f
+            val cardRight = size.width * 0.92f
             val strokeW = InstrumentSize.stroke.toPx()
 
             // Cyan DAG forward arrows between adjacent spots
@@ -644,32 +777,32 @@ private fun FiveSpotsBoardView(
                 )
             }
 
-            // Amber left self-loops (REFINE / FIX) on spots B (1) and C (2)
+            // Amber left self-loops (REFINE / FIX) routed strictly outside cardLeft
             for (i in listOf(1, 2)) {
                 val cy = rowStep * (i + 0.5f)
                 drawCubicEdgeWithArrow(
-                    start = Offset(cardLeft, cy - rowStep * 0.16f),
-                    c1 = Offset(cardLeft - size.width * 0.13f, cy - rowStep * 0.28f),
-                    c2 = Offset(cardLeft - size.width * 0.13f, cy + rowStep * 0.28f),
-                    end = Offset(cardLeft, cy + rowStep * 0.16f),
+                    start = Offset(cardLeft, cy - rowStep * 0.14f),
+                    c1 = Offset(size.width * 0.01f, cy - rowStep * 0.26f),
+                    c2 = Offset(size.width * 0.01f, cy + rowStep * 0.26f),
+                    end = Offset(cardLeft, cy + rowStep * 0.14f),
                     color = BoardCommandPalette.EdgeAmber,
                     strokeWidth = strokeW,
                 )
             }
 
-            // Coral right loopbacks (FETCH / REMOVE): D (3) -> B (1) and E (4) -> C (2)
+            // Coral right loopbacks (FETCH / REMOVE) routed strictly outside cardRight
             drawCubicEdgeWithArrow(
                 start = Offset(cardRight, rowStep * 3.5f),
-                c1 = Offset(size.width * 0.98f, rowStep * 2.8f),
-                c2 = Offset(size.width * 0.98f, rowStep * 2.2f),
+                c1 = Offset(size.width * 0.99f, rowStep * 2.8f),
+                c2 = Offset(size.width * 0.99f, rowStep * 2.2f),
                 end = Offset(cardRight, rowStep * 1.5f),
                 color = BoardCommandPalette.EdgeCoral,
                 strokeWidth = strokeW,
             )
             drawCubicEdgeWithArrow(
                 start = Offset(cardRight, rowStep * 4.5f),
-                c1 = Offset(size.width * 0.96f, rowStep * 3.8f),
-                c2 = Offset(size.width * 0.96f, rowStep * 3.2f),
+                c1 = Offset(size.width * 0.98f, rowStep * 3.8f),
+                c2 = Offset(size.width * 0.98f, rowStep * 3.2f),
                 end = Offset(cardRight, rowStep * 2.5f),
                 color = BoardCommandPalette.EdgeCoral,
                 strokeWidth = strokeW,
@@ -679,7 +812,7 @@ private fun FiveSpotsBoardView(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = InstrumentSpacing.xl),
+                .padding(horizontal = InstrumentSpacing.lg),
             verticalArrangement = Arrangement.spacedBy(InstrumentSpacing.md),
         ) {
             // Pill legend for edge colors
@@ -908,8 +1041,8 @@ private fun Lattice72GridView(
                                             seat = seat,
                                             accent = accent,
                                             contract = "72-node lattice slot ($seat, lane $colIdx/12)",
-                                            facetsDone = if (colIdx <= 6) 2 else 1,
-                                            facetsTotal = 3,
+                                            facetsDone = 0,
+                                            facetsTotal = 0,
                                         ),
                                     )
                                 }
@@ -938,6 +1071,7 @@ private fun Lattice72GridView(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CommandControlDock(
     viewMode: BoardViewMode,
@@ -949,14 +1083,13 @@ private fun CommandControlDock(
     negSummary: String,
     onRunNegControls: () -> Unit,
 ) {
-    Row(
+    FlowRow(
         modifier = Modifier
             .fillMaxWidth()
             .background(BoardCommandPalette.SurfaceElevated)
-            .horizontalScroll(rememberScrollState())
             .padding(horizontal = InstrumentSpacing.sm, vertical = InstrumentSpacing.xs),
         horizontalArrangement = Arrangement.spacedBy(InstrumentSpacing.xs),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalArrangement = Arrangement.spacedBy(InstrumentSpacing.xs),
     ) {
         DockButton(
             label = if (viewMode == BoardViewMode.SPOTS_5) "6x12 (72)" else "5 SPOTS",

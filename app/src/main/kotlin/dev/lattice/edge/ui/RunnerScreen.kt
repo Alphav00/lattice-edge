@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
@@ -136,6 +137,7 @@ import dev.lattice.edge.ui.theme.AeroPalette
 import dev.lattice.edge.ui.theme.AeroPanelShape
 import dev.lattice.edge.ui.theme.AeroTileShape
 import dev.lattice.edge.ui.theme.ColdOccultPalette
+import dev.lattice.edge.ui.theme.InstrumentShapes
 import dev.lattice.edge.ui.theme.InstrumentSize
 import dev.lattice.edge.ui.theme.InstrumentSpacing
 import dev.lattice.edge.ui.theme.LocalInstrumentColors
@@ -366,10 +368,37 @@ internal fun RunnerContent(
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
         Column(Modifier.fillMaxSize()) {
             ScreenHeader("Runner", ready?.status ?: "No run open") { PillButton("Close", onClose) }
-            PillSegments(
-                RunnerTab.entries, tab, { it.label }, onTab,
-                Modifier.fillMaxWidth().padding(start = InstrumentSpacing.lg, end = InstrumentSpacing.lg, top = InstrumentSpacing.md),
-            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = InstrumentSpacing.lg, vertical = InstrumentSpacing.sm),
+                horizontalArrangement = Arrangement.spacedBy(InstrumentSpacing.xs),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                RunnerTab.entries.forEach { entryTab ->
+                    val selectedTab = entryTab == tab
+                    Surface(
+                        onClick = { onTab(entryTab) },
+                        shape = InstrumentShapes.small,
+                        color = if (selectedTab) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                        modifier = Modifier.heightIn(min = InstrumentSpacing.minTouchTarget),
+                    ) {
+                        Box(
+                            modifier = Modifier.padding(horizontal = InstrumentSpacing.md, vertical = InstrumentSpacing.xs),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = entryTab.label,
+                                maxLines = 1,
+                                softWrap = false,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (selectedTab) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
             if (tab == RunnerTab.EGRESS) {
                 val loopbackController = remember { BoardEgressController(transport = LocalLoopbackTransport()) }
                 BoardEgressScreen(
@@ -391,8 +420,12 @@ internal fun RunnerContent(
                 when (tab) {
                     RunnerTab.BOARD -> {
                         var sheetNodeId by rememberSaveable { mutableStateOf<String?>(null) }
+                        var showClassicList by rememberSaveable { mutableStateOf(false) }
+                        var showStartSheet by rememberSaveable { mutableStateOf(false) }
+                        val boardOverrides = remember { mutableStateMapOf<String, BoardNodeOverride>() }
                         val boardRingBuffer = remember { TelemetryRingBuffer() }
-                        val boardGates = remember(boardRingBuffer.version) {
+                        val boardRingVersion by boardRingBuffer.versionFlow.collectAsState()
+                        val boardGates = remember(boardRingVersion) {
                             evaluateNativeCanvasGates(
                                 fontSizesSp = List(13) { 12 },
                                 touchTargetsDp = listOf(48),
@@ -401,31 +434,84 @@ internal fun RunnerContent(
                                 chainEdges = emptyList(),
                             )
                         }
+                        val liveTotal = ready?.quests?.size ?: 0
+                        val liveSettled = state.receipts.size
+                        val headShort = state.pending?.nodeId ?: if (state.active) "ACTIVE" else "IDLE"
+                        val runnerSnapshot = BoardRunnerSnapshot(
+                            activeRun = state.active,
+                            runLabel = ready?.status ?: "No run open",
+                            logHeadShort = headShort,
+                            settledSteps = liveSettled,
+                            totalSteps = liveTotal,
+                            activeStepTitle = state.pending?.nodeId,
+                            overrides = boardOverrides.toMap(),
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(InstrumentSpacing.xs),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            PillButton(
+                                text = if (showClassicList) "Hide Classic List" else "Classic List",
+                                onClick = { showClassicList = !showClassicList },
+                            )
+                            if (!state.active) {
+                                PillButton(
+                                    text = "+ Run",
+                                    onClick = { showStartSheet = !showStartSheet },
+                                    filled = true,
+                                )
+                            }
+                        }
+                        if (showStartSheet && !state.active) {
+                            StartPanel(actions)
+                        }
                         NativeBoardCanvasScreen(
                             gates = boardGates,
                             ringBuffer = boardRingBuffer,
-                            modifier = Modifier.fillMaxWidth().height(InstrumentSize.listItemMin * 8),
-                        )
-                        state.result?.let { ResultPanel(it, actions) }
-                        if (state.active) StepPanel(state, actions, entry, advocate) else StartPanel(actions)
-                        when (val v = state.view) {
-                            is RunnerView.Ready -> {
-                                Board(v, state.receipts) { nodeId -> sheetNodeId = nodeId }
-                                val sheetQuest = v.quests.firstOrNull { it.tile.nodeId == sheetNodeId }
-                                if (sheetQuest != null) {
-                                    BoardTileSheet(
-                                        quest = sheetQuest,
-                                        view = v,
-                                        advisory = if (state.pending?.nodeId == sheetQuest.tile.nodeId) (if (advocate.key == stepKey(state, state.pending)) advocate.advisory ?: state.advisory else state.advisory) else null,
-                                        receipts = state.receipts.filter { it.nodeId == sheetQuest.tile.nodeId },
-                                        retryable = state.retryable,
-                                        onRetry = { sheetNodeId = null; actions.change { it.retry() } },
-                                        onOpenQuest = { sheetNodeId = null; onTile(sheetQuest.tile.nodeId) },
-                                        onDismiss = { sheetNodeId = null },
-                                    )
+                            runnerSnapshot = runnerSnapshot,
+                            onSaveNodeEdit = { nodeId, ov -> boardOverrides[nodeId] = ov },
+                            onRunNode = { _, _, _ ->
+                                val pendingStep = state.pending
+                                if (pendingStep != null) {
+                                    actions.draft(pendingStep)
+                                } else if (!state.active) {
+                                    showStartSheet = true
                                 }
+                            },
+                            onMarkNodeDone = { nodeId, done ->
+                                val cur = boardOverrides[nodeId]
+                                boardOverrides[nodeId] = BoardNodeOverride(
+                                    title = cur?.title ?: nodeId,
+                                    seat = cur?.seat ?: "S1_BUILDER",
+                                    instructions = cur?.instructions ?: "",
+                                    done = done,
+                                )
+                            },
+                            modifier = Modifier.fillMaxWidth().height(InstrumentSize.listItemMin * 10),
+                        )
+                        if (showClassicList) {
+                            state.result?.let { ResultPanel(it, actions) }
+                            if (state.active) StepPanel(state, actions, entry, advocate) else StartPanel(actions)
+                            when (val v = state.view) {
+                                is RunnerView.Ready -> {
+                                    Board(v, state.receipts) { nodeId -> sheetNodeId = nodeId }
+                                    val sheetQuest = v.quests.firstOrNull { it.tile.nodeId == sheetNodeId }
+                                    if (sheetQuest != null) {
+                                        BoardTileSheet(
+                                            quest = sheetQuest,
+                                            view = v,
+                                            advisory = if (state.pending?.nodeId == sheetQuest.tile.nodeId) (if (advocate.key == stepKey(state, state.pending)) advocate.advisory ?: state.advisory else state.advisory) else null,
+                                            receipts = state.receipts.filter { it.nodeId == sheetQuest.tile.nodeId },
+                                            retryable = state.retryable,
+                                            onRetry = { sheetNodeId = null; actions.change { it.retry() } },
+                                            onOpenQuest = { sheetNodeId = null; onTile(sheetQuest.tile.nodeId) },
+                                            onDismiss = { sheetNodeId = null },
+                                        )
+                                    }
+                                }
+                                is RunnerView.Refused -> if (v.reason != RunnerTabSource.NO_RUN) Refused(v.reason)
                             }
-                            is RunnerView.Refused -> if (v.reason != RunnerTabSource.NO_RUN) Refused(v.reason)
                         }
                     }
                     RunnerTab.QUESTS -> Quests(
