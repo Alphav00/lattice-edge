@@ -388,7 +388,7 @@ internal fun RunnerContent(
                         NativeBoardCanvasScreen(
                             gates = boardGates,
                             ringBuffer = boardRingBuffer,
-                            modifier = Modifier.fillMaxWidth().height(InstrumentSize.listItemMin * 5),
+                            modifier = Modifier.fillMaxWidth().height(InstrumentSize.listItemMin * 8),
                         )
                         state.result?.let { ResultPanel(it, actions) }
                         if (state.active) StepPanel(state, actions, entry, advocate) else StartPanel(actions)
