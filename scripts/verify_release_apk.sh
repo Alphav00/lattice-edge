@@ -172,6 +172,10 @@ ASSET_BYTES="$(wc -c < "${TMP}/asset.apk" | tr -d ' ')"
 ASSET_SHA256="$(sha256sum "${TMP}/asset.apk" | awk '{print $1}')"
 
 # 6. Hard verification.
+if [ "$ASSET_SIZE" != "$ASSET_BYTES" ]; then
+  echo "Asset size mismatch: release reports ${ASSET_SIZE} bytes, downloaded ${ASSET_BYTES}" >&2
+  exit 1
+fi
 if [ "$ASSET_BYTES" != "$ARTIFACT_BYTES" ]; then
   echo "Size mismatch: release asset ${ASSET_BYTES} bytes != artifact ${ARTIFACT_BYTES} bytes" >&2
   exit 1
