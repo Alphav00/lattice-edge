@@ -47,6 +47,7 @@ class ThermalTransitionTracker(
     private val maxRecordedTransitions: Int = 256,
 ) {
     private val recorded = ArrayDeque<ThermalTransition>()
+    private var initialLevel: ThermalLevel = initialLevel
     private var currentLevel: ThermalLevel = initialLevel
     private var peakLevel: ThermalLevel = initialLevel
     private var totalTransitions: Int = 0
@@ -76,7 +77,7 @@ class ThermalTransitionTracker(
         record(ThermalLevel.fromAndroidStatus(status), timestampMs)
 
     @Synchronized
-    fun summary(initial: ThermalLevel = ThermalLevel.NONE): ThermalSummary = ThermalSummary(
+    fun summary(initial: ThermalLevel = this.initialLevel): ThermalSummary = ThermalSummary(
         initial = initial,
         current = currentLevel,
         peak = peakLevel,
@@ -87,6 +88,7 @@ class ThermalTransitionTracker(
     @Synchronized
     fun reset(initialLevel: ThermalLevel = ThermalLevel.NONE) {
         recorded.clear()
+        this.initialLevel = initialLevel
         currentLevel = initialLevel
         peakLevel = initialLevel
         totalTransitions = 0
@@ -104,6 +106,9 @@ data class FrameMetricsSnapshot(
     val meanUs: Double,
     val vsyncJitterUs: Double,
     val within60FpsBudget: Boolean,
+    val totalFramesObserved: Long = sampleCount.toLong(),
+    val vsyncOverrunFrames: Int = droppedFrames,
+    val trueDroppedFrames: Int = 0,
 )
 
 /**
@@ -113,16 +118,20 @@ data class FrameMetricsSnapshot(
 class FrameMetricsAggregator(
     val capacity: Int = 4096,
     val budgetUs: Long = DEFAULT_60FPS_BUDGET_US,
+    val trueDropThresholdUs: Long = DEFAULT_TRUE_DROP_THRESHOLD_US,
 ) {
     init {
         require(capacity > 0) { "capacity must be > 0" }
         require(budgetUs > 0L) { "budgetUs must be > 0" }
+        require(trueDropThresholdUs >= budgetUs) { "trueDropThresholdUs must be >= budgetUs" }
     }
 
     private val samplesUs = LongArray(capacity)
     private var writeIndex = 0
     private var count = 0
-    private var droppedCount = 0
+    private var totalObserved = 0L
+    private var vsyncOverrunCount = 0
+    private var trueDroppedCount = 0
 
     @Synchronized
     fun recordDurationNs(durationNs: Long) {
@@ -138,8 +147,12 @@ class FrameMetricsAggregator(
         if (count < capacity) {
             count += 1
         }
+        totalObserved += 1L
         if (cleanUs > budgetUs) {
-            droppedCount += 1
+            vsyncOverrunCount += 1
+        }
+        if (cleanUs > trueDropThresholdUs) {
+            trueDroppedCount += 1
         }
     }
 
@@ -157,6 +170,9 @@ class FrameMetricsAggregator(
                 meanUs = 0.0,
                 vsyncJitterUs = 0.0,
                 within60FpsBudget = true,
+                totalFramesObserved = 0L,
+                vsyncOverrunFrames = 0,
+                trueDroppedFrames = 0,
             )
         }
         val copy = LongArray(count)
@@ -183,7 +199,7 @@ class FrameMetricsAggregator(
 
         return FrameMetricsSnapshot(
             sampleCount = count,
-            droppedFrames = droppedCount,
+            droppedFrames = vsyncOverrunCount,
             budgetUs = budgetUs,
             p50Us = percentile(copy, 0.50),
             p95Us = percentile(copy, 0.95),
@@ -192,6 +208,9 @@ class FrameMetricsAggregator(
             meanUs = mean,
             vsyncJitterUs = jitter,
             within60FpsBudget = p99 <= budgetUs,
+            totalFramesObserved = totalObserved,
+            vsyncOverrunFrames = vsyncOverrunCount,
+            trueDroppedFrames = trueDroppedCount,
         )
     }
 
@@ -199,7 +218,9 @@ class FrameMetricsAggregator(
     fun reset() {
         writeIndex = 0
         count = 0
-        droppedCount = 0
+        totalObserved = 0L
+        vsyncOverrunCount = 0
+        trueDroppedCount = 0
     }
 
     private fun percentile(sorted: LongArray, p: Double): Long {
@@ -211,6 +232,8 @@ class FrameMetricsAggregator(
     companion object {
         /** 16.667 ms expressed in microseconds for a 60 Hz display budget. */
         const val DEFAULT_60FPS_BUDGET_US: Long = 16_667L
+        /** 33.334 ms (2 VSync intervals) expressed in microseconds for true dropped frames. */
+        const val DEFAULT_TRUE_DROP_THRESHOLD_US: Long = 33_334L
     }
 }
 

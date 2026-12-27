@@ -45,10 +45,23 @@ class BenchmarkHarnessCoreTest {
     }
 
     @Test
+    fun thermalTracker_resetUpdatesStoredInitialLevel() {
+        val tracker = ThermalTransitionTracker(initialLevel = ThermalLevel.NONE)
+        tracker.record(ThermalLevel.SEVERE, 1_000L)
+        tracker.reset(initialLevel = ThermalLevel.MODERATE)
+
+        val summary = tracker.summary()
+        assertEquals(ThermalLevel.MODERATE, summary.initial)
+        assertEquals(ThermalLevel.MODERATE, summary.current)
+        assertEquals(ThermalLevel.MODERATE, summary.peak)
+        assertEquals(0, summary.transitionCount)
+    }
+
+    @Test
     fun frameMetricsAggregator_computesMicrosecondsJitterAndDroppedFrames() {
         val agg = FrameMetricsAggregator(capacity = 16, budgetUs = 16_667L)
 
-        // 8 smooth frames under 16.667 ms and 2 dropped frames above budget.
+        // 8 smooth frames under 16.667 ms and 2 frames above VSync edge (one > 33.334 ms true drop).
         listOf(
             8_000_000L,
             9_000_000L,
@@ -59,15 +72,18 @@ class BenchmarkHarnessCoreTest {
             14_000_000L,
             15_000_000L,
             20_000_000L,
-            28_000_000L,
+            35_000_000L,
         ).forEach { agg.recordDurationNs(it) }
 
         val snap = agg.snapshot()
         assertEquals(10, snap.sampleCount)
+        assertEquals(10L, snap.totalFramesObserved)
         assertEquals(2, snap.droppedFrames)
+        assertEquals(2, snap.vsyncOverrunFrames)
+        assertEquals(1, snap.trueDroppedFrames)
         assertEquals(12_000L, snap.p50Us)
-        assertEquals(28_000L, snap.p99Us)
-        assertEquals(28_000L, snap.maxUs)
+        assertEquals(35_000L, snap.p99Us)
+        assertEquals(35_000L, snap.maxUs)
         assertTrue(snap.vsyncJitterUs > 0.0)
         assertFalse(snap.within60FpsBudget)
     }
@@ -80,7 +96,10 @@ class BenchmarkHarnessCoreTest {
         }
         val snap = agg.snapshot()
         assertEquals(4, snap.sampleCount)
+        assertEquals(10L, snap.totalFramesObserved)
         assertEquals(0, snap.droppedFrames)
+        assertEquals(0, snap.vsyncOverrunFrames)
+        assertEquals(0, snap.trueDroppedFrames)
         assertTrue(snap.within60FpsBudget)
         assertEquals(14_500L, snap.maxUs)
     }
