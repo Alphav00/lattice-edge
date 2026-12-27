@@ -5,6 +5,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import dev.lattice.edge.board.TelemetryRingBuffer
+import dev.lattice.edge.board.evaluateNativeCanvasGates
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -373,6 +375,21 @@ internal fun RunnerContent(
                 when (tab) {
                     RunnerTab.BOARD -> {
                         var sheetNodeId by rememberSaveable { mutableStateOf<String?>(null) }
+                        val boardRingBuffer = remember { TelemetryRingBuffer() }
+                        val boardGates = remember(boardRingBuffer.version) {
+                            evaluateNativeCanvasGates(
+                                fontSizesSp = List(13) { 12 },
+                                touchTargetsDp = listOf(48),
+                                ringBuffer = boardRingBuffer,
+                                chainLinks = emptyList(),
+                                chainEdges = emptyList(),
+                            )
+                        }
+                        NativeBoardCanvasScreen(
+                            gates = boardGates,
+                            ringBuffer = boardRingBuffer,
+                            modifier = Modifier.fillMaxWidth().height(InstrumentSize.listItemMin * 8),
+                        )
                         state.result?.let { ResultPanel(it, actions) }
                         if (state.active) StepPanel(state, actions, entry, advocate) else StartPanel(actions)
                         when (val v = state.view) {
