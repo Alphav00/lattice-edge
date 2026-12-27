@@ -78,6 +78,8 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import dev.lattice.edge.engine.ChatEngine
 import dev.lattice.edge.engine.ContextBudget
+import dev.lattice.edge.egress.BoardEgressController
+import dev.lattice.edge.egress.LocalLoopbackTransport
 import dev.lattice.edge.engine.TurnContext
 import dev.lattice.edge.model.ChatEvent
 import dev.lattice.edge.model.ChatMsg
@@ -148,7 +150,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 /** The run files' folder inside the app's private storage. */
 private const val RUNNER_DIR = "runner"
 
-internal enum class RunnerTab(val label: String) { BOARD("Board"), QUESTS("Quests"), CFO("CFO"), DECK("Deck"), PHI("Phi") }
+internal enum class RunnerTab(val label: String) { BOARD("Board"), QUESTS("Quests"), CFO("CFO"), DECK("Deck"), PHI("Phi"), EGRESS("Egress") }
 
 /** Every change the tab can make. Each one returns the state read back from disk. */
 /** The result being written for one step. [seen] ties it to that step, so a late draft never lands in the next one. */
@@ -354,6 +356,14 @@ internal fun RunnerContent(
                 RunnerTab.entries, tab, { it.label }, onTab,
                 Modifier.fillMaxWidth().padding(start = InstrumentSpacing.lg, end = InstrumentSpacing.lg, top = InstrumentSpacing.md),
             )
+            if (tab == RunnerTab.EGRESS) {
+                val loopbackController = remember { BoardEgressController(transport = LocalLoopbackTransport()) }
+                BoardEgressScreen(
+                    controller = loopbackController,
+                    modifier = Modifier.weight(1f),
+                )
+                return@Column
+            }
             Column(
                 Modifier.weight(1f).imePadding().verticalScroll(scroll).padding(horizontal = InstrumentSpacing.lg, vertical = InstrumentSpacing.md),
                 verticalArrangement = Arrangement.spacedBy(InstrumentSpacing.md),
@@ -387,6 +397,7 @@ internal fun RunnerContent(
                     RunnerTab.CFO -> if (ready != null) Cfo(ready.cfo) else Quiet("Spend shows here once a run is open.")
                     RunnerTab.DECK -> Deck(state.deck, actions, editing)
                     RunnerTab.PHI -> PhiBoard(phiDraft, onResetModel)
+                    RunnerTab.EGRESS -> Unit
                 }
             }
         }

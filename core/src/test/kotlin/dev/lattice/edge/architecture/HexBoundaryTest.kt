@@ -227,6 +227,7 @@ class HexBoundaryTest {
 
         /** Port in `:core` to the one adapter file that adopts it. */
         val ADAPTERS = mapOf(
+            "BoardEgressTransport" to "core/src/main/kotlin/dev/lattice/edge/egress/BoardEgressTransport.kt",
             "AssistView" to "app/src/main/kotlin/dev/lattice/edge/assist/HexCoreAssist.kt",
             "ChatEngine" to "app/src/main/kotlin/dev/lattice/edge/engine/GemmaEngine.kt",
             "DecisionEngine" to "app/src/main/kotlin/dev/lattice/edge/decision/MediaPipeDecisionEngine.kt",
