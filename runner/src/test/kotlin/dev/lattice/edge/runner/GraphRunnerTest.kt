@@ -100,7 +100,14 @@ class GraphRunnerTest {
         val writer = Counting { n, _ -> SeatResult("draft $n") }
         val judge = Counting { n, _ -> SeatResult(if (n < 2) "fail" else "pass") }
         val store = MemoryCheckpointStore()
-        val out = GraphRunner(load(auditGraph, auditEdges, roomy), mapOf("cloud" to writer, "judge" to judge), store).start("t5", "x")
+        val runner = GraphRunner(load(auditGraph, auditEdges, roomy), mapOf("cloud" to writer, "judge" to judge), store)
+        val first = runner.start("t5", "x")
+        assertTrue(first is RunOutcome.Parked && first.nodeId == "b")
+        assertEquals(1, writer.calls)
+        val second = runner.resume("t5", Answer("b", output = "fail"))
+        assertTrue(second is RunOutcome.Parked && second.nodeId == "b")
+        assertEquals(2, writer.calls)
+        val out = runner.resume("t5", Answer("b", output = "pass"))
         assertEquals(RunOutcome.Finished(listOf("out")), out)
         assertEquals(2, writer.calls)
         assertEquals("draft 2", store.read("t5").last { it.nodeId == "m" && it.state == NodeState.DONE }.output)
@@ -111,7 +118,11 @@ class GraphRunnerTest {
         val writer = Counting { _, _ -> SeatResult("d") }
         val store = MemoryCheckpointStore()
         val g = load(auditGraph, auditEdges, roomy)
-        val out = GraphRunner(g, mapOf("cloud" to writer, "judge" to judge), store).start("t6", "x")
+        val runner = GraphRunner(g, mapOf("cloud" to writer, "judge" to judge), store)
+        var out = runner.start("t6", "x")
+        assertTrue(out is RunOutcome.Parked && out.nodeId == "b")
+        repeat(2) { out = runner.resume("t6", Answer("b", output = "fail")) }
+        out = runner.resume("t6", Answer("b", output = "fail"))
         assertTrue(out is RunOutcome.Parked && out.nodeId == "b")
         assertEquals(3, writer.calls)
         val picked = GraphRunner(g, mapOf("cloud" to writer, "judge" to judge), store).resume("t6", Answer("b", output = "pass"))

@@ -24,7 +24,10 @@ class SummarizePageTemplateTest {
             "decision_maker" to Seat { _, _ -> SeatResult("pass") },
         )
         val store = MemoryCheckpointStore()
-        val out = GraphRunner(graph, seats, store).start("t-ask", "https://example.com")
+        val runner = GraphRunner(graph, seats, store)
+        val parked = runner.start("t-ask", "https://example.com") as RunOutcome.Parked
+        assertEquals("check", parked.nodeId)
+        val out = runner.resume("t-ask", Answer(nodeId = "check", approve = true, output = "pass"))
         assertEquals(RunOutcome.Finished(listOf("result")), out)
         val askOutput = store.read("t-ask").single { it.nodeId == "ask" }.output!!
         assertTrue(askOutput, askOutput.contains("https://example.com"))
@@ -52,7 +55,10 @@ class SummarizePageTemplateTest {
             "cloud" to Seat { node, _ -> SeatResult(if (node.id == "summarize") "Summary." else "audit ok") },
             "decision_maker" to Seat { _, input -> decideCalls++; decideInput = input; SeatResult("pass") },
         )
-        val out = GraphRunner(graph, seats, MemoryCheckpointStore()).start("t-decide", "https://example.com")
+        val runner = GraphRunner(graph, seats, MemoryCheckpointStore())
+        val parked = runner.start("t-decide", "https://example.com") as RunOutcome.Parked
+        assertEquals("check", parked.nodeId)
+        val out = runner.resume("t-decide", Answer(nodeId = "check", approve = true, output = "pass"))
         assertEquals(RunOutcome.Finished(listOf("result")), out)
         assertEquals(1, decideCalls)
         assertEquals("audit ok", decideInput)
