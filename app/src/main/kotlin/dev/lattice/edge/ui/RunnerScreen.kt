@@ -1,5 +1,10 @@
 package dev.lattice.edge.ui
 
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.ServiceConnection
+import android.os.IBinder
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -41,7 +46,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -78,11 +85,15 @@ import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.core.content.ContextCompat
 import dev.lattice.edge.engine.ChatEngine
 import dev.lattice.edge.engine.ContextBudget
 import dev.lattice.edge.egress.BoardEgressController
 import dev.lattice.edge.egress.LocalLoopbackTransport
 import dev.lattice.edge.engine.TurnContext
+import dev.lattice.edge.harness.AutonomousBenchmarkService
+import dev.lattice.edge.harness.BenchmarkUiState
+import dev.lattice.edge.harness.ui.SelfTestScreen
 import dev.lattice.edge.model.ChatEvent
 import dev.lattice.edge.model.ChatMsg
 import dev.lattice.edge.model.Role as ChatRole
@@ -138,6 +149,7 @@ import java.util.Locale
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -152,7 +164,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 /** The run files' folder inside the app's private storage. */
 private const val RUNNER_DIR = "runner"
 
-internal enum class RunnerTab(val label: String) { BOARD("Board"), QUESTS("Quests"), CFO("CFO"), DECK("Deck"), PHI("Phi"), EGRESS("Egress") }
+internal enum class RunnerTab(val label: String) { BOARD("Board"), QUESTS("Quests"), CFO("CFO"), DECK("Deck"), PHI("Phi"), EGRESS("Egress"), SELF_TEST("Self-Test") }
 
 /** Every change the tab can make. Each one returns the state read back from disk. */
 /** The result being written for one step. [seen] ties it to that step, so a late draft never lands in the next one. */
@@ -366,6 +378,10 @@ internal fun RunnerContent(
                 )
                 return@Column
             }
+            if (tab == RunnerTab.SELF_TEST) {
+                SelfTestTabHost(modifier = Modifier.weight(1f))
+                return@Column
+            }
             Column(
                 Modifier.weight(1f).imePadding().verticalScroll(scroll).padding(horizontal = InstrumentSpacing.lg, vertical = InstrumentSpacing.md),
                 verticalArrangement = Arrangement.spacedBy(InstrumentSpacing.md),
@@ -421,10 +437,52 @@ internal fun RunnerContent(
                     RunnerTab.DECK -> Deck(state.deck, actions, editing)
                     RunnerTab.PHI -> PhiBoard(phiDraft, onResetModel)
                     RunnerTab.EGRESS -> Unit
+                    RunnerTab.SELF_TEST -> Unit
                 }
             }
         }
     }
+}
+
+@Composable
+private fun SelfTestTabHost(modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    var boundService by remember { mutableStateOf<AutonomousBenchmarkService?>(null) }
+    val fallbackState = remember { MutableStateFlow(BenchmarkUiState()) }
+    val uiState by (boundService?.state ?: fallbackState).collectAsState()
+
+    DisposableEffect(context) {
+        val connection = object : ServiceConnection {
+            override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
+                boundService = (service as? AutonomousBenchmarkService.LocalBinder)?.service
+            }
+
+            override fun onServiceDisconnected(name: ComponentName?) {
+                boundService = null
+            }
+        }
+        val bindIntent = Intent(context, AutonomousBenchmarkService::class.java)
+        context.bindService(bindIntent, connection, Context.BIND_AUTO_CREATE)
+        onDispose {
+            runCatching { context.unbindService(connection) }
+            boundService = null
+        }
+    }
+
+    SelfTestScreen(
+        state = uiState,
+        onRunFullBattery = {
+            val intent = Intent(context, AutonomousBenchmarkService::class.java)
+                .setAction(AutonomousBenchmarkService.ACTION_START)
+            ContextCompat.startForegroundService(context, intent)
+        },
+        onCancelBattery = {
+            val intent = Intent(context, AutonomousBenchmarkService::class.java)
+                .setAction(AutonomousBenchmarkService.ACTION_STOP)
+            context.startService(intent)
+        },
+        modifier = modifier,
+    )
 }
 
 // ---- Start, answer, stop ------------------------------------------------------------------------
