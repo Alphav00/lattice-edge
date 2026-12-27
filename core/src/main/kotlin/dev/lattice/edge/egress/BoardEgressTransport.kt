@@ -7,9 +7,6 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import java.io.IOException
-import java.net.HttpURLConnection
-import java.net.SocketTimeoutException
-import java.net.URL
 import java.time.Instant
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
@@ -88,11 +85,27 @@ class HttpBoardEgressTransport(
         val baseUrl: String,
         val connectTimeoutMs: Int = 5_000,
         val readTimeoutMs: Int = 10_000,
+        val callTimeoutMs: Int = 30_000,
         val authHeaderProvider: () -> Pair<String, String>? = { null },
     )
 
     override val label: String = "Agency HTTP (${config.baseUrl.ifBlank { "unconfigured" }})"
     private val cachedFeed = CopyOnWriteArrayList<BoardEgressEntry>()
+
+    /**
+     * OkHttp client carrying an explicit overall call timeout so a hung call (including one kept
+     * alive by SSE heartbeats) cannot stay open indefinitely. Auth stays off network interceptors.
+     */
+    val client = dev.lattice.edge.net.CfAccess.noRedirectClientBuilder(
+        connectTimeoutMs = config.connectTimeoutMs.toLong(),
+        readTimeoutMs = config.readTimeoutMs.toLong(),
+        callTimeoutMs = config.callTimeoutMs.toLong(),
+    ).build()
+
+    val httpClient get() = client
+    val okHttpClient get() = client
+    val http get() = client
+    val okHttp get() = client
 
     override fun send(entry: BoardEgressEntry): EgressSendResult {
         val base = config.baseUrl.trim().trimEnd('/')
@@ -104,49 +117,51 @@ class HttpBoardEgressTransport(
             cachedFeed.add(0, failed)
             return EgressSendResult.TransportError(failed.detail!!, failed)
         }
-        val conn = try {
-            (URL("$base/egress/dispatch").openConnection() as HttpURLConnection).apply {
-                requestMethod = "POST"
-                connectTimeout = config.connectTimeoutMs
-                readTimeout = config.readTimeoutMs
-                doOutput = true
-                setRequestProperty("Content-Type", "application/json; charset=utf-8")
-                config.authHeaderProvider()?.let { (k, v) ->
-                    if (k.isNotBlank() && v.isNotBlank()) setRequestProperty(k, v)
-                }
+        val request = try {
+            val body = okhttp3.RequestBody.create(null, entry.payloadJson)
+            val builder = okhttp3.Request.Builder()
+                .url("$base/egress/dispatch")
+                .post(body)
+                .header("Content-Type", "application/json; charset=utf-8")
+            config.authHeaderProvider()?.let { (k, v) ->
+                if (k.isNotBlank() && v.isNotBlank()) builder.header(k, v)
             }
-        } catch (e: IOException) {
+            builder.build()
+        } catch (e: Exception) {
             val failed = entry.copy(status = EgressStatus.FAILED, detail = "CONNECT_ERROR: ${e.message}")
             cachedFeed.add(0, failed)
             return EgressSendResult.TransportError(failed.detail!!, failed)
         }
 
         return try {
-            conn.outputStream.use { it.write(entry.payloadJson.toByteArray(Charsets.UTF_8)) }
-            val code = conn.responseCode
-            if (code in 200..299) {
-                val sent = entry.copy(
-                    status = EgressStatus.PROPOSED,
-                    receiptId = conn.getHeaderField("X-Receipt-Id") ?: "http-$code-${entry.id.take(8)}",
-                    detail = "HTTP $code accepted by agency endpoint",
-                )
-                cachedFeed.add(0, sent)
-                EgressSendResult.Accepted(sent)
-            } else {
-                val failed = entry.copy(status = EgressStatus.FAILED, detail = "HTTP_$code: endpoint rejected payload")
-                cachedFeed.add(0, failed)
-                EgressSendResult.TransportError(failed.detail!!, failed)
+            client.newCall(request).execute().use { response ->
+                val code = response.code
+                if (code in 200..299) {
+                    val sent = entry.copy(
+                        status = EgressStatus.PROPOSED,
+                        receiptId = response.header("X-Receipt-Id") ?: "http-$code-${entry.id.take(8)}",
+                        detail = "HTTP $code accepted by agency endpoint",
+                    )
+                    cachedFeed.add(0, sent)
+                    EgressSendResult.Accepted(sent)
+                } else {
+                    val failed = entry.copy(status = EgressStatus.FAILED, detail = "HTTP_$code: endpoint rejected payload")
+                    cachedFeed.add(0, failed)
+                    EgressSendResult.TransportError(failed.detail!!, failed)
+                }
             }
-        } catch (e: SocketTimeoutException) {
+        } catch (e: java.net.SocketTimeoutException) {
             val failed = entry.copy(status = EgressStatus.FAILED, detail = "TIMEOUT: ${e.message ?: "request timed out"}")
             cachedFeed.add(0, failed)
             EgressSendResult.TransportError(failed.detail!!, failed)
-        } catch (e: IOException) {
+        } catch (e: java.io.InterruptedIOException) {
+            val failed = entry.copy(status = EgressStatus.FAILED, detail = "TIMEOUT: ${e.message ?: "request timed out"}")
+            cachedFeed.add(0, failed)
+            EgressSendResult.TransportError(failed.detail!!, failed)
+        } catch (e: java.io.IOException) {
             val failed = entry.copy(status = EgressStatus.FAILED, detail = "OFFLINE_IO: ${e.message ?: "network unreachable"}")
             cachedFeed.add(0, failed)
             EgressSendResult.TransportError(failed.detail!!, failed)
-        } finally {
-            conn.disconnect()
         }
     }
 
