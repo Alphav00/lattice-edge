@@ -242,7 +242,7 @@ fun SelfTestScreen(
                         fontSize = 13.sp,
                     )
                     Text(
-                        text = "sha256=${receipt.payloadSha256.take(16)}... hw=${receipt.hardwareBacked}",
+                        text = "sha256=${receipt.payloadSha256} hw=${receipt.hardwareBacked}",
                         fontFamily = FontFamily.Monospace,
                         fontSize = 12.sp,
                     )
