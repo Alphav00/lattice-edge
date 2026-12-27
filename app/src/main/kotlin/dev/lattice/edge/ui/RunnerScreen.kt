@@ -152,6 +152,11 @@ private const val RUNNER_DIR = "runner"
 
 internal enum class RunnerTab(val label: String) { BOARD("Board"), QUESTS("Quests"), CFO("CFO"), DECK("Deck"), PHI("Phi"), EGRESS("Egress") }
 
+internal enum class EgressPreviewMode(val label: String) {
+    VISUAL_BOARD("Visual Board (72)"),
+    DISPATCH("Dispatch (v2.2)"),
+}
+
 /** Every change the tab can make. Each one returns the state read back from disk. */
 /** The result being written for one step. [seen] ties it to that step, so a late draft never lands in the next one. */
 internal class StepEntry {
@@ -357,11 +362,28 @@ internal fun RunnerContent(
                 Modifier.fillMaxWidth().padding(start = InstrumentSpacing.lg, end = InstrumentSpacing.lg, top = InstrumentSpacing.md),
             )
             if (tab == RunnerTab.EGRESS) {
-                val loopbackController = remember { BoardEgressController(transport = LocalLoopbackTransport()) }
-                BoardEgressScreen(
-                    controller = loopbackController,
-                    modifier = Modifier.weight(1f),
+                var egressMode by rememberSaveable { mutableStateOf(EgressPreviewMode.VISUAL_BOARD) }
+                PillSegments(
+                    EgressPreviewMode.entries,
+                    egressMode,
+                    { it.label },
+                    { egressMode = it },
+                    Modifier.fillMaxWidth().padding(
+                        start = InstrumentSpacing.lg,
+                        end = InstrumentSpacing.lg,
+                        top = InstrumentSpacing.sm,
+                    ),
                 )
+                when (egressMode) {
+                    EgressPreviewMode.VISUAL_BOARD -> BoardVisualPreviewScreen(modifier = Modifier.weight(1f))
+                    EgressPreviewMode.DISPATCH -> {
+                        val loopbackController = remember { BoardEgressController(transport = LocalLoopbackTransport()) }
+                        BoardEgressScreen(
+                            controller = loopbackController,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
                 return@Column
             }
             Column(
