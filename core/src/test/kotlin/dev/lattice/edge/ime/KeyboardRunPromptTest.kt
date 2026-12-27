@@ -276,6 +276,11 @@ class KeyboardRunPromptTest {
         assertEquals(0.93, requireNotNull(macroPromptOpts.topP), 0.0001)
         assertEquals(true, macroPromptReq.thinking)
         assertEquals(own.toOptions(), KeyboardPrompt.options(macroWithPrompt, k))
+        // PromptSettings also flow through includeField, page/chat reads, and result mode for a macro carrying a saved prompt body.
+        assertTrue(KeyboardPrompt.includesField(macroWithPrompt, k))
+        assertFalse(KeyboardPrompt.readsPage(macroWithPrompt, k))
+        assertFalse(KeyboardPrompt.readsChat(macroWithPrompt, k))
+        assertEquals(PromptResultMode.PREVIEW, KeyboardPrompt.resultMode(macroWithPrompt, k))
 
         // (b) Plain macro without prompt configuration stays on keyboard defaults and PromptBuilder.HEADER.
         val plainMacro = macro(Macro.AUDIT)

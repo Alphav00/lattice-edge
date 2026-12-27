@@ -178,7 +178,7 @@ fun KeyboardSettingsScreen(
                 Text("Open Tones and Translate", color = ink)
             }
         }
-        CollapsibleCard("Prompt from the keyboard", "For saved prompts and macro runs with no chip", initiallyOpen = true) {
+        CollapsibleCard("Prompt from the keyboard", "For saved prompts and macros carrying a saved prompt body", initiallyOpen = true) {
             ControlButton(onClick = onOpenPrompt, style = ControlStyle.TONAL) { ink ->
                 Text("Open Prompt from the keyboard", color = ink)
             }
