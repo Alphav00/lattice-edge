@@ -53,10 +53,19 @@ interface BoardEgressTransport {
  * round-trip on-device with zero ADB or live backend dependencies.
  */
 class LocalLoopbackTransport : BoardEgressTransport {
-    override val label: String = "Local Loopback (in-memory)"
+    override val label: String = "LOCAL_LOOPBACK (OFFLINE DEMO)"
     private val feed = CopyOnWriteArrayList<BoardEgressEntry>()
 
     override fun send(entry: BoardEgressEntry): EgressSendResult {
+        if (entry.status == EgressStatus.PASS) {
+            val verified = entry.copy(
+                status = EgressStatus.PASS,
+                receiptId = entry.receiptId ?: "loopback-${entry.id.take(8)}",
+                detail = "Verified S4_AUDITOR PASS on LOCAL_LOOPBACK (OFFLINE DEMO)",
+            )
+            feed.add(0, verified)
+            return EgressSendResult.Accepted(verified)
+        }
         val sent = entry.copy(
             status = EgressStatus.SENT,
             receiptId = entry.receiptId ?: "loopback-${entry.id.take(8)}",
@@ -167,18 +176,28 @@ class BoardEgressController(
         targetSeat: String,
         message: String,
         boldMove: String?,
+        agentRole: String = senderSeat,
+        verdict: String = "HOLD",
+        commitSha: String = defaultCommitSha,
+        parentTraceSha256: String = defaultParentTraceSha256,
+        auditorId: String? = null,
+        receiptId: String? = null,
+        timestamp: String? = null,
     ): String {
         val cleanBold = boldMove?.takeIf { it.isNotEmpty() }
         val json: JsonObject = buildJsonObject {
             put("schema_version", JsonPrimitive(StructuredDispatchEnforcer.SCHEMA_VERSION))
-            put("loop_stage", JsonPrimitive("loop1_build"))
+            put("loop_stage", JsonPrimitive(if (verdict == "PASS") "loop2_audit" else "loop1_build"))
             put("dag_node", JsonPrimitive("BOARD-EGRESS-V1"))
-            put("commit_sha", JsonPrimitive(defaultCommitSha))
-            put("parent_trace_sha256", JsonPrimitive(defaultParentTraceSha256))
-            put("verdict", JsonPrimitive("HOLD"))
+            put("commit_sha", JsonPrimitive(commitSha))
+            put("parent_trace_sha256", JsonPrimitive(parentTraceSha256))
+            put("verdict", JsonPrimitive(verdict))
             put("max_retries", JsonPrimitive(2))
+            if (receiptId != null) put("receipt_id", JsonPrimitive(receiptId))
+            if (timestamp != null) put("timestamp", JsonPrimitive(timestamp))
+            if (auditorId != null) put("auditor_id", JsonPrimitive(auditorId))
             put("issued_tools", JsonArray(listOf(JsonPrimitive("board:egress-compose-v1"))))
-            put("agent_role", JsonPrimitive(senderSeat))
+            put("agent_role", JsonPrimitive(agentRole))
             put("traveling_summary", JsonPrimitive(message.trim().ifEmpty { " " }))
             put("winning_strategy", JsonPrimitive("Direct native Compose egress validated locally against locked v2.2 before send."))
             put("lead_gaining_move", JsonPrimitive("Fail closed on invalid seats or payloads before hitting any agency endpoint."))
@@ -200,10 +219,28 @@ class BoardEgressController(
         targetSeat: String,
         message: String,
         boldMove: String? = null,
+        agentRole: String = senderSeat,
+        verdict: String = "HOLD",
+        commitSha: String = defaultCommitSha,
+        parentTraceSha256: String = defaultParentTraceSha256,
+        auditorId: String? = null,
+        receiptId: String? = null,
+        timestamp: String? = null,
     ): EgressSendResult {
         val nowMs = System.currentTimeMillis()
         val nowIso = Instant.ofEpochMilli(nowMs).toString()
-        val payloadJson = buildEnvelopeJson(targetSeat = targetSeat, message = message, boldMove = boldMove)
+        val payloadJson = buildEnvelopeJson(
+            targetSeat = targetSeat,
+            message = message,
+            boldMove = boldMove,
+            agentRole = agentRole,
+            verdict = verdict,
+            commitSha = commitSha,
+            parentTraceSha256 = parentTraceSha256,
+            auditorId = auditorId,
+            receiptId = receiptId,
+            timestamp = timestamp ?: if (verdict == "PASS") nowIso else null,
+        )
 
         val validation = StructuredDispatchEnforcer.inspectNotification(
             sourcePackage = "dev.lattice.edge.board",
@@ -227,12 +264,13 @@ class BoardEgressController(
                 val queued = BoardEgressEntry(
                     id = UUID.randomUUID().toString(),
                     targetSeat = targetSeat,
-                    senderSeat = senderSeat,
+                    senderSeat = agentRole,
                     message = message.trim(),
                     boldMove = validation.payload.boldMove,
                     payloadJson = payloadJson,
-                    status = EgressStatus.QUEUED,
+                    status = if (verdict == "PASS") EgressStatus.PASS else EgressStatus.QUEUED,
                     timestampUtc = nowIso,
+                    receiptId = receiptId ?: validation.payload.receiptId,
                 )
                 return transport.send(queued)
             }

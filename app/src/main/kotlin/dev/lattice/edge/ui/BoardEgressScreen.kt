@@ -87,11 +87,22 @@ fun BoardEgressScreen(
     var selectedSeat by rememberSaveable { mutableStateOf("S1_BUILDER") }
     var messageText by rememberSaveable { mutableStateOf("") }
     var boldMoveText by rememberSaveable { mutableStateOf("") }
+    var agentRoleOverride by rememberSaveable { mutableStateOf("HUMAN_AUTHORITY") }
+    var verdictOverride by rememberSaveable { mutableStateOf("HOLD") }
+    var auditorOverride by rememberSaveable { mutableStateOf<String?>(null) }
+    var commitShaOverride by rememberSaveable { mutableStateOf("b9010a28208513ec085891c946ed3d7af31f77d4") }
+    var parentTraceOverride by rememberSaveable { mutableStateOf("22229491322b55bc61b04a28219fbdfb8950ff89376e5a9b37ab4600359660af") }
+    var receiptIdOverride by rememberSaveable { mutableStateOf<String?>(null) }
+    var activePresetLabel by rememberSaveable { mutableStateOf<String?>(null) }
     var validationErrors by remember { mutableStateOf<List<String>>(emptyList()) }
     var lastTransportNotice by remember { mutableStateOf<String?>(null) }
     var expandedEntryId by rememberSaveable { mutableStateOf<String?>(null) }
     val feedItems = remember {
         mutableStateListOf<BoardEgressEntry>().apply { addAll(controller.feed()) }
+    }
+
+    val kpiPills = remember {
+        listOf("17 MERGED", "2,184 TESTS", "425/0 ZP", "\$0.00/MO")
     }
 
     Surface(
@@ -110,20 +121,144 @@ fun BoardEgressScreen(
             verticalArrangement = Arrangement.spacedBy(InstrumentSpacing.md),
         ) {
             item {
-                Column(verticalArrangement = Arrangement.spacedBy(InstrumentSpacing.xs)) {
-                    Text(
-                        text = "Runner Board Egress",
-                        color = BoardV025Palette.TextPrimary,
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.semantics { heading() },
+                Column(verticalArrangement = Arrangement.spacedBy(InstrumentSpacing.sm)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(InstrumentSpacing.xs)) {
+                        Text(
+                            text = "Runner Board Egress",
+                            color = BoardV025Palette.TextPrimary,
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.semantics { heading() },
+                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(InstrumentSpacing.sm),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "Contract v2.2",
+                                color = BoardV025Palette.Muted,
+                                fontSize = 12.sp,
+                                fontFamily = FontFamily.Monospace,
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .background(BoardV025Palette.Amber.copy(alpha = 0.14f), InstrumentShapes.small)
+                                    .border(InstrumentSize.hairline, BoardV025Palette.Amber, InstrumentShapes.small)
+                                    .padding(horizontal = InstrumentSpacing.sm, vertical = InstrumentSpacing.xs),
+                            ) {
+                                Text(
+                                    text = "LOCAL_LOOPBACK (OFFLINE DEMO)",
+                                    color = BoardV025Palette.Amber,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontFamily = FontFamily.Monospace,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(InstrumentSpacing.sm),
+                        verticalArrangement = Arrangement.spacedBy(InstrumentSpacing.sm),
+                    ) {
+                        kpiPills.forEach { kpi ->
+                            Box(
+                                modifier = Modifier
+                                    .sizeIn(minHeight = InstrumentSpacing.minTouchTarget)
+                                    .background(BoardV025Palette.Surface1, InstrumentShapes.medium)
+                                    .border(InstrumentSize.hairline, BoardV025Palette.Border, InstrumentShapes.medium)
+                                    .padding(horizontal = InstrumentSpacing.md, vertical = InstrumentSpacing.xs),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = kpi,
+                                    color = BoardV025Palette.Teal,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontFamily = FontFamily.Monospace,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            item {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(InstrumentSpacing.sm),
+                    verticalArrangement = Arrangement.spacedBy(InstrumentSpacing.sm),
+                ) {
+                    val presetDefs = listOf(
+                        Triple("Demo: Self-Cert FAIL", BoardV025Palette.Red) {
+                            selectedSeat = "S1_BUILDER"
+                            agentRoleOverride = "S1_BUILDER"
+                            verdictOverride = "PASS"
+                            auditorOverride = "S1_BUILDER"
+                            commitShaOverride = "b9010a28208513ec085891c946ed3d7af31f77d4"
+                            parentTraceOverride = "22229491322b55bc61b04a28219fbdfb8950ff89376e5a9b37ab4600359660af"
+                            receiptIdOverride = "rcpt-demo-self-cert"
+                            messageText = "Demo self-certification attempt (S1_BUILDER auditing own PASS)."
+                            activePresetLabel = "Demo: Self-Cert FAIL"
+                            validationErrors = emptyList()
+                            lastTransportNotice = "Preset armed: tap Validate & Send to trigger SELF_CERT fail-closed block."
+                        },
+                        Triple("Demo: 8-Hex SHA FAIL", BoardV025Palette.Amber) {
+                            selectedSeat = "S1_BUILDER"
+                            agentRoleOverride = "HUMAN_AUTHORITY"
+                            verdictOverride = "HOLD"
+                            auditorOverride = null
+                            commitShaOverride = "b9010a28"
+                            parentTraceOverride = "22229491322b55bc61b04a28219fbdfb8950ff89376e5a9b37ab4600359660af"
+                            receiptIdOverride = null
+                            messageText = "Demo truncated 8-hex commit_sha (b9010a28) validation test."
+                            activePresetLabel = "Demo: 8-Hex SHA FAIL"
+                            validationErrors = emptyList()
+                            lastTransportNotice = "Preset armed: tap Validate & Send to trigger commit_sha 40-hex block."
+                        },
+                        Triple("Demo: Valid S4 PASS", BoardV025Palette.Emerald) {
+                            selectedSeat = "S4_AUDITOR"
+                            agentRoleOverride = "S1_BUILDER"
+                            verdictOverride = "PASS"
+                            auditorOverride = "S4_AUDITOR"
+                            commitShaOverride = "b9010a28208513ec085891c946ed3d7af31f77d4"
+                            parentTraceOverride = "22229491322b55bc61b04a28219fbdfb8950ff89376e5a9b37ab4600359660af"
+                            receiptIdOverride = "rcpt-demo-s4-b9010a28"
+                            messageText = "Independent S4_AUDITOR PASS verified against /traces/0005.json on b9010a28."
+                            activePresetLabel = "Demo: Valid S4 PASS"
+                            validationErrors = emptyList()
+                            lastTransportNotice = "Preset armed: tap Validate & Send to land verified S4 PASS receipt."
+                        },
                     )
-                    Text(
-                        text = "Contract v2.2 · ${controller.transport.label}",
-                        color = BoardV025Palette.Muted,
-                        fontSize = 12.sp,
-                        fontFamily = FontFamily.Monospace,
-                    )
+                    presetDefs.forEach { (label, accent, onTap) ->
+                        val active = activePresetLabel == label
+                        Box(
+                            modifier = Modifier
+                                .sizeIn(minWidth = InstrumentSpacing.minTouchTarget, minHeight = InstrumentSpacing.minTouchTarget)
+                                .background(
+                                    if (active) accent.copy(alpha = 0.22f) else accent.copy(alpha = 0.10f),
+                                    InstrumentShapes.medium,
+                                )
+                                .border(
+                                    BorderStroke(InstrumentSize.hairline, accent),
+                                    InstrumentShapes.medium,
+                                )
+                                .clickable(role = Role.Button, onClick = onTap)
+                                .semantics { contentDescription = "$label preset chip" }
+                                .padding(horizontal = InstrumentSpacing.md, vertical = InstrumentSpacing.xs),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = label,
+                                color = accent,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                fontFamily = FontFamily.Monospace,
+                                maxLines = 1,
+                            )
+                        }
+                    }
                 }
             }
 
@@ -275,13 +410,26 @@ fun BoardEgressScreen(
                                     targetSeat = selectedSeat,
                                     message = messageText,
                                     boldMove = boldMoveText.ifEmpty { null },
+                                    agentRole = agentRoleOverride,
+                                    verdict = verdictOverride,
+                                    commitSha = commitShaOverride,
+                                    parentTraceSha256 = parentTraceOverride,
+                                    auditorId = auditorOverride,
+                                    receiptId = receiptIdOverride,
                                 )
                             ) {
                                 is EgressSendResult.Accepted -> {
                                     validationErrors = emptyList()
-                                    lastTransportNotice = "Sent to $selectedSeat · ${result.entry.receiptId ?: result.entry.id}"
+                                    lastTransportNotice = "Sent to $selectedSeat · ${result.entry.receiptId ?: result.entry.id} (${result.entry.status.name})"
                                     messageText = ""
                                     boldMoveText = ""
+                                    agentRoleOverride = "HUMAN_AUTHORITY"
+                                    verdictOverride = "HOLD"
+                                    auditorOverride = null
+                                    commitShaOverride = "b9010a28208513ec085891c946ed3d7af31f77d4"
+                                    parentTraceOverride = "22229491322b55bc61b04a28219fbdfb8950ff89376e5a9b37ab4600359660af"
+                                    receiptIdOverride = null
+                                    activePresetLabel = null
                                 }
                                 is EgressSendResult.RejectedValidation -> {
                                     validationErrors = result.reasons
