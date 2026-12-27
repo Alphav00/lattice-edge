@@ -70,6 +70,8 @@ class AutonomousBenchmarkService : Service() {
     private val binder = LocalBinder()
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var pipelineJob: Job? = null
+    @Volatile
+    private var activeRunToken: Long = 0L
 
     private lateinit var notificationManager: NotificationManager
     private lateinit var wakeLock: PowerManager.WakeLock
@@ -117,8 +119,8 @@ class AutonomousBenchmarkService : Service() {
         when (intent?.action) {
             ACTION_STOP -> cancelBattery()
             ACTION_START -> {
-                val commitSha = intent.getStringExtra(EXTRA_COMMIT_SHA) ?: DEFAULT_COMMIT_SHA
-                val parentTrace = intent.getStringExtra(EXTRA_PARENT_TRACE_SHA256) ?: DEFAULT_PARENT_TRACE_SHA256
+                val commitSha = intent.getStringExtra(EXTRA_COMMIT_SHA)?.takeIf { it.isNotBlank() } ?: UNSUPPLIED_SENTINEL
+                val parentTrace = intent.getStringExtra(EXTRA_PARENT_TRACE_SHA256)?.takeIf { it.isNotBlank() } ?: UNSUPPLIED_SENTINEL
                 startBattery(commitSha, parentTrace)
             }
         }
@@ -130,10 +132,11 @@ class AutonomousBenchmarkService : Service() {
     }
 
     fun startBattery(
-        commitSha: String = DEFAULT_COMMIT_SHA,
-        parentTraceSha256: String = DEFAULT_PARENT_TRACE_SHA256,
+        commitSha: String = UNSUPPLIED_SENTINEL,
+        parentTraceSha256: String = UNSUPPLIED_SENTINEL,
     ) {
         if (pipelineJob?.isActive == true) return
+        val runToken = ++activeRunToken
         startForeground(NOTIFICATION_ID, buildNotification("Starting certification battery", 0))
         if (!wakeLock.isHeld) {
             wakeLock.acquire(WAKE_LOCK_TIMEOUT_MS)
@@ -235,11 +238,13 @@ class AutonomousBenchmarkService : Service() {
                     statusLine = "Cancelled by user",
                 )
             } finally {
-                thermalMonitor.stop()
-                if (wakeLock.isHeld) {
-                    wakeLock.release()
+                if (activeRunToken == runToken) {
+                    thermalMonitor.stop()
+                    if (wakeLock.isHeld) {
+                        wakeLock.release()
+                    }
+                    stopForeground(STOP_FOREGROUND_DETACH)
                 }
-                stopForeground(STOP_FOREGROUND_DETACH)
             }
         }
     }
@@ -315,7 +320,6 @@ class AutonomousBenchmarkService : Service() {
         private const val BASELINE_SAMPLE_MS = 1_500L
         private const val WAKE_LOCK_TIMEOUT_MS = 20L * 60L * 1000L
 
-        const val DEFAULT_COMMIT_SHA = "11eb208a7f39f088dc00bdc4ef3997efa0337e88"
-        const val DEFAULT_PARENT_TRACE_SHA256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        const val UNSUPPLIED_SENTINEL = "UNSUPPLIED"
     }
 }

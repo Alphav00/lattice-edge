@@ -22,7 +22,8 @@ class ThermalMonitor(
     private val powerManager: PowerManager =
         context.applicationContext.getSystemService(Context.POWER_SERVICE) as PowerManager
 
-    private val initialStatus: ThermalLevel = ThermalLevel.fromAndroidStatus(powerManager.currentThermalStatus)
+    @Volatile
+    private var initialStatus: ThermalLevel = ThermalLevel.fromAndroidStatus(powerManager.currentThermalStatus)
     private val tracker = ThermalTransitionTracker(initialLevel = initialStatus)
 
     private val _summary = MutableStateFlow(tracker.summary(initial = initialStatus))
@@ -41,6 +42,7 @@ class ThermalMonitor(
     fun start() {
         if (registered) return
         val current = ThermalLevel.fromAndroidStatus(powerManager.currentThermalStatus)
+        initialStatus = current
         tracker.reset(initialLevel = current)
         _summary.value = tracker.summary(initial = current)
         powerManager.addThermalStatusListener(executor, listener)

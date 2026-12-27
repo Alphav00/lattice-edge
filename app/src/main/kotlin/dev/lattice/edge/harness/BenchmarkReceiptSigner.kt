@@ -14,6 +14,10 @@ import java.security.KeyPairGenerator
 import java.security.KeyStore
 import java.security.Signature
 import java.security.spec.ECGenParameterSpec
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
 
 data class SignedBenchmarkReceipt(
     val canonicalJson: String,
@@ -40,8 +44,19 @@ class BenchmarkReceiptSigner(
         frames: FrameMetricsSnapshot,
         soak: SoakRunResult,
     ): SignedBenchmarkReceipt {
-        val validCommit = HarnessDigest.requireCommitSha40(commitSha)
-        val validTrace = HarnessDigest.requireTraceSha64(parentTraceSha256)
+        val validCommit = if (commitSha == AutonomousBenchmarkService.UNSUPPLIED_SENTINEL) {
+            AutonomousBenchmarkService.UNSUPPLIED_SENTINEL
+        } else {
+            HarnessDigest.requireCommitSha40(commitSha)
+        }
+        val validTrace = if (parentTraceSha256 == AutonomousBenchmarkService.UNSUPPLIED_SENTINEL) {
+            AutonomousBenchmarkService.UNSUPPLIED_SENTINEL
+        } else {
+            HarnessDigest.requireTraceSha64(parentTraceSha256)
+        }
+        val timestampUtc = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply {
+            timeZone = TimeZone.getTimeZone("UTC")
+        }.format(Date())
 
         val canonicalObject = buildJsonObject {
             put("agent_role", "S1_BUILDER")
@@ -67,22 +82,16 @@ class BenchmarkReceiptSigner(
             put("max_retries", 2)
             put("parent_trace_sha256", validTrace)
             put("schema_version", "agent-dispatch-contracts.v2.2")
+            put("timestamp", timestampUtc)
             put(
                 "traveling_summary",
                 "mode=${soak.mode}; elapsedMs=${soak.elapsedMs}; iters=${soak.iterations}; " +
-                    "${soak.throughputLabel}=${"%.3f".format(soak.throughputValue)}; " +
+                    "${soak.throughputLabel}=${"%.3f".format(Locale.US, soak.throughputValue)}; " +
                     "thermalPeak=${thermal.peak.name}; transitions=${thermal.transitionCount}; " +
-                    "p99Us=${frames.p99Us}; jitterUs=${"%.1f".format(frames.vsyncJitterUs)}; " +
+                    "p99Us=${frames.p99Us}; jitterUs=${"%.1f".format(Locale.US, frames.vsyncJitterUs)}; " +
                     "dropped=${frames.droppedFrames}"
             )
             put("verdict", "HOLD")
-            put(
-                "winning_messages",
-                buildJsonObject {
-                    put("S1_BUILDER", "In-process certification battery completed offline with zero shell exec and Keystore ECDSA signature.")
-                    put("S4_AUDITOR", "Verify canonical payload SHA-256, thermal transitions, frame jitter, and signature before issuing PASS.")
-                }
-            )
             put(
                 "winning_strategy",
                 "Convert offline mobile constraints into deterministic hardware-signed telemetry receipts with zero network egress."

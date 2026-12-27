@@ -35,6 +35,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import java.util.Locale
 import dev.lattice.edge.harness.BenchmarkStage
 import dev.lattice.edge.harness.BenchmarkUiState
 import dev.lattice.edge.ui.theme.InstrumentShapes
@@ -178,7 +179,7 @@ fun SelfTestScreen(
                     fontSize = 12.sp,
                 )
                 Text(
-                    text = "Frames: n=${state.frameMetrics.sampleCount} p99=${state.frameMetrics.p99Us}us jitter=${"%.1f".format(state.frameMetrics.vsyncJitterUs)}us dropped=${state.frameMetrics.droppedFrames}",
+                    text = "Frames: n=${state.frameMetrics.sampleCount} p99=${state.frameMetrics.p99Us}us jitter=${"%.1f".format(Locale.US, state.frameMetrics.vsyncJitterUs)}us dropped=${state.frameMetrics.droppedFrames}",
                     fontFamily = FontFamily.Monospace,
                     fontSize = 12.sp,
                 )

@@ -68,14 +68,14 @@ class LiteRtBenchmarkRunner(
             iterations += 1L
             if (iterations % YIELD_EVERY_N_ITERS == 0L) {
                 val frac = (elapsed.toDouble() / soakDurationMs.toDouble()).toFloat().coerceIn(0f, 1f)
-                onProgress(frac, MODE_LITERT_LM_GEMMA4_E2B, iterations)
+                onProgress(frac, MODE_SYNTHETIC_MATMUL_WEIGHTS_PRESENT, iterations)
                 yield()
             }
         }
         val totalMs = (SystemClock.elapsedRealtime() - startMs).coerceAtLeast(1L)
         val opsPerSec = (iterations * 2.0 * matrixSize * matrixSize * matrixSize) / (totalMs / 1000.0)
         return SoakRunResult(
-            mode = MODE_LITERT_LM_GEMMA4_E2B,
+            mode = MODE_SYNTHETIC_MATMUL_WEIGHTS_PRESENT,
             elapsedMs = totalMs,
             iterations = iterations,
             throughputLabel = "gflops",
@@ -146,7 +146,7 @@ class LiteRtBenchmarkRunner(
     companion object {
         const val DEFAULT_SOAK_DURATION_MS: Long = 15L * 60L * 1000L
         const val DEFAULT_MATRIX_SIZE: Int = 64
-        const val MODE_LITERT_LM_GEMMA4_E2B: String = "LITERT_LM_GEMMA4_E2B"
+        const val MODE_SYNTHETIC_MATMUL_WEIGHTS_PRESENT: String = "SYNTHETIC_MATMUL_WEIGHTS_PRESENT"
         const val MODE_FALLBACK_SYNTHETIC_LOAD: String = "FALLBACK_SYNTHETIC_LOAD"
         private const val YIELD_EVERY_N_ITERS: Long = 8L
     }
