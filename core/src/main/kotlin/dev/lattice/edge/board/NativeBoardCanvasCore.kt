@@ -1,5 +1,8 @@
 package dev.lattice.edge.board
 
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.sqrt
@@ -19,6 +22,16 @@ object NativeBoardCanvasSpec {
     const val MIN_TOUCH_TARGET_DP: Int = 48
     const val TELEMETRY_RING_MAX_BYTES: Int = 1_048_576 // 1 MiB
     const val FONT_RULE_COUNT: Int = 21
+
+    /**
+     * Exact 21 typography rules enforced by the native Compose Board canvas.
+     * Mirrors every rendered text role in `NativeBoardCanvasScreen.kt`, all >= [MIN_FONT_SP].
+     */
+    val BOARD_FONT_RULES_SP: List<Int> = listOf(
+        12, 12, 12, 13, 16, 12, 12,
+        13, 12, 12, 12, 13, 13, 12,
+        12, 12, 12, 14, 14, 12, 12,
+    )
 
     // Bug #1: FT[9] expanded from 7 to 10 negative tests.
     const val NEGATIVE_TEST_COUNT: Int = 10
@@ -71,9 +84,10 @@ class TelemetryRingBuffer(val maxBytes: Int = NativeBoardCanvasSpec.TELEMETRY_RI
     var usedBytes: Int = 0
         private set
 
-    @Volatile
-    var version: Long = 0L
-        private set
+    private val _version = MutableStateFlow(0L)
+    val versionFlow: StateFlow<Long> = _version.asStateFlow()
+    val version: Long
+        get() = _version.value
 
     init {
         require(maxBytes > 0) { "maxBytes must be > 0" }
@@ -92,7 +106,7 @@ class TelemetryRingBuffer(val maxBytes: Int = NativeBoardCanvasSpec.TELEMETRY_RI
         }
         queue.addLast(sample)
         usedBytes += sample.payloadBytes
-        version += 1L
+        _version.value = _version.value + 1L
         return true
     }
 
@@ -103,7 +117,7 @@ class TelemetryRingBuffer(val maxBytes: Int = NativeBoardCanvasSpec.TELEMETRY_RI
     fun clear() {
         queue.clear()
         usedBytes = 0
-        version += 1L
+        _version.value = _version.value + 1L
     }
 
     @Synchronized

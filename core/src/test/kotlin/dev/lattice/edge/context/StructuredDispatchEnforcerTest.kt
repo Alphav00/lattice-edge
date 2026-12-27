@@ -209,7 +209,7 @@ class StructuredDispatchEnforcerTest {
     }
 
     @Test
-    fun legacy_v21_gangster_style_move_and_object_key_entities_normalize_and_log() {
+    fun legacy_v21_gangster_style_move_and_object_key_entities_fail_closed() {
         val hits = mutableListOf<String>()
         val legacy = """{
             "schema_version": "agent-dispatch-contracts.v2.1",
@@ -221,21 +221,21 @@ class StructuredDispatchEnforcerTest {
             "max_retries": 2,
             "issued_tools": ["github:pull_request_read"],
             "agent_role": "S1_BUILDER",
-            "traveling_summary": "Legacy transition test.",
+            "traveling_summary": "Legacy rejection parity test.",
             "winning_strategy": "${"a".repeat(45)}",
             "lead_gaining_move": "${"b".repeat(42)}",
             "gangster_style_move": "compact bold move",
             "key_entities": {"repo": "Alphav00/lattice-edge"},
-            "winning_messages": {"S1_BUILDER": "Normalized cleanly."}
+            "winning_messages": {"S1_BUILDER": "Must fail closed."}
         }""".trimIndent()
         val result = StructuredDispatchEnforcer.inspectNotification(sourcePkg, legacy, ts, onLegacyHit = { hits += it })
-        assertTrue("Expected Valid normalized v2.2, got $result", result is EnforcementResult.Valid)
-        val valid = result as EnforcementResult.Valid
-        assertEquals("compact bold move", valid.payload.boldMove)
-        assertEquals(listOf("repo:Alphav00/lattice-edge"), valid.payload.keyEntities)
-        assertNotNull(valid.payload.dagMetadata)
-        assertTrue(hits.contains("schema_version:v2.1->v2.2"))
-        assertTrue(hits.contains("field:gangster_style_move->bold_move"))
-        assertTrue(hits.contains("type:key_entities:object->array"))
+        assertTrue("Expected Invalid fail-closed result for legacy v2.1 payload, got $result", result is EnforcementResult.Invalid)
+        val violations = (result as EnforcementResult.Invalid).violations
+        assertTrue(violations.any {
+            it.field == "schema_version" && it.code == StructuredDispatchEnforcer.UNKNOWN_SCHEMA_CODE
+        })
+        assertTrue(violations.any { it.field == "gangster_style_move" })
+        assertTrue(violations.any { it.field == "key_entities" })
+        assertTrue(hits.isEmpty())
     }
 }

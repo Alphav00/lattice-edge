@@ -134,13 +134,35 @@ class NativeBoardCanvasCoreTest {
         val ring = TelemetryRingBuffer()
         ring.add(TelemetrySample(1L, frameMs = 11.2, payloadBytes = 128))
         val gates = evaluateNativeCanvasGates(
-            fontSizesSp = List(21) { 12 },
+            fontSizesSp = NativeBoardCanvasSpec.BOARD_FONT_RULES_SP,
             touchTargetsDp = listOf(48, 48, 56),
             ringBuffer = ring,
             chainLinks = listOf(validLink1, validLink2),
             chainEdges = listOf(validEdge),
+            webViewCount = 0,
+            rawDpLiterals = 0,
+            roomEdits = 0,
+            newGradleDeps = 0,
         )
         assertEquals(15, gates.size)
         assertTrue(gates.all { it.passed })
+    }
+
+    @Test fun ring_buffer_version_flow_tracks_add_and_clear() {
+        val ring = TelemetryRingBuffer()
+        assertEquals(0L, ring.versionFlow.value)
+        assertEquals(0L, ring.version)
+        assertTrue(ring.add(TelemetrySample(10L, frameMs = 8.5, payloadBytes = 64)))
+        assertEquals(1L, ring.versionFlow.value)
+        assertEquals(1L, ring.version)
+        ring.clear()
+        assertEquals(2L, ring.versionFlow.value)
+        assertEquals(2L, ring.version)
+    }
+
+    @Test fun board_font_rules_meet_nc3_count_and_12sp_floor() {
+        val rules = NativeBoardCanvasSpec.BOARD_FONT_RULES_SP
+        assertTrue(rules.size >= NativeBoardCanvasSpec.FONT_RULE_COUNT)
+        assertTrue(rules.all { it >= NativeBoardCanvasSpec.MIN_FONT_SP })
     }
 }

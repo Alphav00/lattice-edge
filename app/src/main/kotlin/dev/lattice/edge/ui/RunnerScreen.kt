@@ -12,6 +12,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import dev.lattice.edge.board.NativeBoardCanvasSpec
 import dev.lattice.edge.board.TelemetryRingBuffer
 import dev.lattice.edge.board.evaluateNativeCanvasGates
 import androidx.compose.foundation.layout.Column
@@ -421,13 +422,22 @@ internal fun RunnerContent(
                     RunnerTab.BOARD -> {
                         var sheetNodeId by rememberSaveable { mutableStateOf<String?>(null) }
                         val boardRingBuffer = remember { TelemetryRingBuffer() }
-                        val boardGates = remember(boardRingBuffer.version) {
+                        val boardRingVersion by boardRingBuffer.versionFlow.collectAsState()
+                        val boardGates = remember(boardRingVersion) {
                             evaluateNativeCanvasGates(
-                                fontSizesSp = List(13) { 12 },
-                                touchTargetsDp = listOf(48),
+                                fontSizesSp = NativeBoardCanvasSpec.BOARD_FONT_RULES_SP,
+                                touchTargetsDp = listOf(
+                                    NativeBoardCanvasSpec.MIN_TOUCH_TARGET_DP,
+                                    NativeBoardCanvasSpec.MIN_TOUCH_TARGET_DP,
+                                    NativeBoardCanvasSpec.MIN_TOUCH_TARGET_DP,
+                                ),
                                 ringBuffer = boardRingBuffer,
-                                chainLinks = emptyList(),
-                                chainEdges = emptyList(),
+                                chainLinks = BOARD_CANVAS_CHAIN_LINKS,
+                                chainEdges = BOARD_CANVAS_CHAIN_EDGES,
+                                webViewCount = NativeBoardCanvasSpec.WEBVIEW_COUNT,
+                                rawDpLiterals = 0,
+                                roomEdits = 0,
+                                newGradleDeps = 0,
                             )
                         }
                         var showClassicList by rememberSaveable { mutableStateOf(false) }
