@@ -15,6 +15,7 @@ import java.util.concurrent.TimeUnit
 object CfAccess {
     const val HEADER_CF_ID = "CF-Access-Client-Id"
     const val HEADER_CF_SECRET = "CF-Access-Client-Secret"
+    const val DEFAULT_PING_INTERVAL_SECONDS = 12L
 
     /**
      * Enforces [ZeroPlaceholderGate] (ZP-01..06) on Cloudflare Access service token credentials
@@ -61,9 +62,11 @@ object CfAccess {
         connectTimeoutMs: Long = 10_000,
         readTimeoutMs: Long = 120_000,
         callTimeoutMs: Long = 120_000,
+        pingIntervalSeconds: Long = DEFAULT_PING_INTERVAL_SECONDS,
     ): OkHttpClient.Builder = OkHttpClient.Builder()
         .connectTimeout(connectTimeoutMs, TimeUnit.MILLISECONDS)
         .readTimeout(readTimeoutMs, TimeUnit.MILLISECONDS)
         .callTimeout(callTimeoutMs, TimeUnit.MILLISECONDS)
+        .pingInterval(pingIntervalSeconds, TimeUnit.SECONDS)
         .followRedirects(false)
 }
