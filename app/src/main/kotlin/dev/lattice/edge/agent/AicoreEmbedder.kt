@@ -21,4 +21,10 @@ class AicoreEmbedder(
         if (inner.signature() == null) return null
         return inner.embed(text, title = null)
     }
+
+    override suspend fun embedDocument(text: String, title: String?): FloatArray? {
+        if (text.isBlank()) return null
+        if (inner.signature() == null) return null
+        return inner.embed(text, title = title)
+    }
 }
