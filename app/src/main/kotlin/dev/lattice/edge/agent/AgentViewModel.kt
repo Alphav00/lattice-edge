@@ -166,6 +166,7 @@ class AgentViewModel(
                             _steps.value = _steps.value + "${event.step}: ${event.name} waiting for your tap"
                             deps.broker?.supersede(event.requestId)
                             _pendingApproval.value = _pendingApproval.value?.copy(superseded = true)
+                            _steps.value = _steps.value + "${event.step}: ${event.name} no longer waiting for a tap"
                         }
                         is AgentEvent.Token -> _reply.value = _reply.value + event.text
                         is AgentEvent.Failed -> {
