@@ -438,7 +438,18 @@ class ConfirmationBroker(
     }
 
     private fun sweepRecentCallKeys(now: Long) {
-        recentCallKeys.entries.removeIf { now - it.value.timestampMs > approvalTtlMs }
+        val entries = recentCallKeys.entries.iterator()
+        while (entries.hasNext()) {
+            val (id, link) = entries.next()
+            if (now - link.timestampMs > approvalTtlMs) {
+                // The grant has lapsed with its link; drop the generation too so distinct
+                // approved calls do not grow this map for the life of the process.
+                if (grantGenerationByKey[link.callKey] == link.generation) {
+                    grantGenerationByKey.remove(link.callKey)
+                }
+                entries.remove()
+            }
+        }
     }
 
     private fun recordReceipt(
