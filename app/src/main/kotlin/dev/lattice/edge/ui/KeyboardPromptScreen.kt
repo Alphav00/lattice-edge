@@ -74,7 +74,7 @@ fun KeyboardPromptScreen(graph: AppGraph, onClose: () -> Unit) {
             .verticalScroll(rememberScrollState())
             .padding(bottom = InstrumentSpacing.xl),
     ) {
-        KeyboardScreenHeader("Prompt from the keyboard", "For saved prompts and macro runs with no chip.", onClose)
+        KeyboardScreenHeader("Prompt from the keyboard", "For saved prompts and macros carrying a saved prompt body.", onClose)
 
         CollapsibleCard("System prompt", null, initiallyOpen = true) {
             OutlinedTextField(
