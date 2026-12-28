@@ -43,7 +43,7 @@ fun interface FreeStoragePercentProvider {
  */
 object NoThinkGuard {
     private val JSON = Json { ignoreUnknownKeys = true }
-    private val THINK_TAG_RE = Regex("</?\s*think\s*>", RegexOption.IGNORE_CASE)
+    private val THINK_TAG_RE = Regex("""</?\s*think\s*>""", RegexOption.IGNORE_CASE)
 
     fun detectEndpoint(pathOrUrl: String): ChatThinkEndpoint? {
         val normalized = pathOrUrl.substringBefore('?').substringBefore('#').trimEnd('/').lowercase()
