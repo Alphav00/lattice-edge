@@ -74,6 +74,21 @@ class PdfTextTest {
     }
 
     @Test
+    fun a_pdf_over_the_page_cap_stops_at_the_cap_and_says_so() {
+        val pdf = buildString {
+            append("%PDF-1.4\n")
+            repeat(PdfText.MAX_PAGES + 1) { i ->
+                append("stream\nBT (page $i) Tj\nendstream\n")
+            }
+        }
+        val result = PdfText.extract(pdf.toByteArray(Charsets.ISO_8859_1))
+        assertTrue("$result", result is PdfTextResult.Text)
+        val text = (result as PdfTextResult.Text).text
+        assertTrue(text, text.contains("truncated"))
+        assertEquals(PdfText.MAX_PAGES, result.streams)
+    }
+
+    @Test
     fun the_pdf_text_reaches_retrieval_and_memory() = runTest {
         val read = textOf("sample.pdf")
         val document = Document(id = "pdf:1", name = "sample.pdf", text = read.text)

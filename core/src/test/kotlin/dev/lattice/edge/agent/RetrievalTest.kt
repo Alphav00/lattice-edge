@@ -123,7 +123,7 @@ class RetrievalTest {
             Hit(Chunk("d1#1", "bread.txt", 1, "oven at 250 C"), 0.8f),
         )
         val text = Retriever.fence(hits)
-        assertTrue(text, text.contains("[source bread.txt part 1."))
+        assertTrue(text, text.contains("[source bread.txt part 1]"))
         assertTrue(text, text.contains("[end of bread.txt part 1]"))
         assertTrue(text, text.contains("oven at 250 C"))
         assertTrue(text.length <= Retriever.FENCE_MAX_CHARS)

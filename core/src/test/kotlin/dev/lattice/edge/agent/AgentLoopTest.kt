@@ -221,7 +221,7 @@ class AgentLoopTest {
 
         assertEquals(1, events.filterIsInstance<AgentEvent.Retrieved>().single().count)
         val prompt = engine.lastHistory.last().content
-        assertTrue(prompt, prompt.contains("[source bread.txt part 1."))
+        assertTrue(prompt, prompt.contains("[source bread.txt part 1]"))
         assertTrue(prompt, prompt.contains("10 g salt"))
         assertEquals(AgentEvent.Done, events.last())
     }
@@ -291,7 +291,25 @@ class AgentLoopTest {
         val events = loop(engine, runner).run(compile(chain), templates, mapOf("probe" to "milk")).toList()
         assertTrue(events.any { it is AgentEvent.ToolRefused })
         assertTrue(events.none { it is AgentEvent.ToolRan })
-        assertTrue(events.last() is AgentEvent.Done)
+        assertTrue(events.last() is AgentEvent.ToolRefused)
+    }
+
+    @Test
+    fun a_run_with_a_deadline_stops_a_hanging_engine() = runTest {
+        val engine = object : ChatEngine {
+            override val id = EngineId.GEMMA
+            override suspend fun available() = true
+            override fun stream(history: List<ChatMsg>, tools: List<dev.lattice.edge.model.ToolSpec>): Flow<ChatEvent> =
+                stream(history, tools, TurnContext())
+            override fun stream(history: List<ChatMsg>, tools: List<dev.lattice.edge.model.ToolSpec>, turn: TurnContext): Flow<ChatEvent> = flow {
+                kotlinx.coroutines.delay(10_000)
+                emit(ChatEvent.Done)
+            }
+        }
+        val chain = Chain("h", "H", listOf(ChainStep.Model("m")))
+        val events = loop(engine, FakeRunner()).run(compile(chain), templates, emptyMap(), deadlineMs = 100).toList()
+        assertTrue(events.last() is AgentEvent.Failed)
+        assertTrue((events.last() as AgentEvent.Failed).message.contains("timed out"))
     }
 
     @Test
