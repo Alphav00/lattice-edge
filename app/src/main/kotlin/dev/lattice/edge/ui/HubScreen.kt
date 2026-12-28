@@ -134,7 +134,7 @@ import dev.lattice.edge.ui.theme.InstrumentSize
  */
 
 /** Where a hub node leads. */
-enum class HubTarget { CHAT, PROMPTS, MEMORY, STATUS, SETTINGS, KEYBOARD, HEX_LAB, RUNNER }
+enum class HubTarget { CHAT, PROMPTS, MEMORY, STATUS, SETTINGS, KEYBOARD, HEX_LAB, RUNNER, AGENT }
 
 /** One orbiting node: title, a short value, and the route shape / state mark for it (null = no shape). */
 data class HubNode(
@@ -292,6 +292,8 @@ internal fun hubNodes(ui: HubUi): List<HubNode> {
         ),
         // The one way into Runner. Runs start by hand; nothing here starts one.
         HubNode(HubTarget.RUNNER, "Runner", "Manual"),
+        // The phone agent: a picked file, the notes, and a draft the user approves before it is saved.
+        HubNode(HubTarget.AGENT, "Agent", "Chains"),
     )
 }
 
@@ -957,4 +959,3 @@ private val GLOBE_POINTS: FloatArray = FloatArray((GLOBE_RINGS + 1) * GLOBE_SEG 
         }
     }
 }
-
