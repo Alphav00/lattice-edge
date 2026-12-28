@@ -123,7 +123,12 @@ class AgentLoop(
                                 this@flow.emit(AgentEvent.ToolRefused(step.id, step.toolName, output))
                                 return@withTimeout
                             } else if (isPendingApproval(output)) {
-                                this@flow.emit(AgentEvent.PendingApproval(step.id, step.toolName, pendingRequestId(output)))
+                                val rid = pendingRequestId(output)
+                                if (rid == null) {
+                                    this@flow.emit(AgentEvent.Failed(step.id, "pending approval missing request id"))
+                                    return@withTimeout
+                                }
+                                this@flow.emit(AgentEvent.PendingApproval(step.id, step.toolName, rid))
                                 return@withTimeout
                             } else {
                                 this@flow.emit(AgentEvent.ToolRan(step.id, step.toolName, output))
@@ -162,12 +167,20 @@ class AgentLoop(
             onEvent = { event ->
                 when (event) {
                     is ChatEvent.ToolCall -> emitFn(AgentEvent.ToolAsked(step.id, event.name, event.argumentsJson))
-                    is ChatEvent.ToolResult -> if (isRefusal(event.output)) {
+                    is ChatEvent.ToolResult -> if (toolPending != null) {
+                        // pending already recorded: drop this and any later result
+                    } else if (isRefusal(event.output)) {
                         toolRefused = event.output
                         emitFn(AgentEvent.ToolRefused(step.id, event.name, event.output))
                     } else if (isPendingApproval(event.output)) {
-                        toolPending = event.name to event.output
-                        emitFn(AgentEvent.PendingApproval(step.id, event.name, pendingRequestId(event.output)))
+                        val rid = pendingRequestId(event.output)
+                        if (rid == null) {
+                            toolRefused = event.output
+                            emitFn(AgentEvent.ToolRefused(step.id, event.name, event.output))
+                        } else {
+                            toolPending = event.name to event.output
+                            emitFn(AgentEvent.PendingApproval(step.id, event.name, rid))
+                        }
                     } else emitFn(AgentEvent.ToolRan(step.id, event.name, event.output))
                     else -> Unit
                 }
@@ -189,11 +202,11 @@ class AgentLoop(
         var failure: String? = null
         engine.stream(fitted, binding.bound, TurnContext(toolBudget = runBudget)).collect { event ->
             when (event) {
-                is ChatEvent.Token -> {
+                is ChatEvent.Token -> if (toolPending == null) {
                     text.append(event.text)
                     emitFn(AgentEvent.Token(step.id, event.text))
                 }
-                is ChatEvent.ToolCall -> dispatch.call(event.name, event.argumentsJson)
+                is ChatEvent.ToolCall -> if (toolPending == null) dispatch.call(event.name, event.argumentsJson)
                 is ChatEvent.Error -> failure = event.message
                 is ChatEvent.Thinking, is ChatEvent.Working, is ChatEvent.ToolResult, ChatEvent.Done -> Unit
             }
