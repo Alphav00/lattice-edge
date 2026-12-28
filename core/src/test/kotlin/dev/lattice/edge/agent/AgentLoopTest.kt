@@ -122,7 +122,6 @@ class AgentLoopTest {
 
     @Test
     fun the_turn_budget_caps_tool_calls_across_two_model_steps_of_one_run() = runTest {
-        // Two model steps, 7 calls each: only a budget shared by the whole run stops the 13th call.
         val calls = (1..7).map { ChatEvent.ToolCall("c$it", "get_time", "{}") }
         val engine = FakeEngine(calls + listOf(ChatEvent.Token("first"), ChatEvent.Done, ChatEvent.Token("second"), ChatEvent.Done))
         val runner = FakeRunner()
@@ -214,6 +213,7 @@ class AgentLoopTest {
             "ask-doc",
             "Ask a document",
             listOf(ChainStep.Prompt("q", "notes-answer"), ChainStep.Retrieve("find", topK = 1), ChainStep.Model("m")),
+            inputs = listOf("question", "notes"),
         )
         val events = loop(engine, FakeRunner(), retriever)
             .run(compile(chain), templates, mapOf("question" to "how much salt", "notes" to "none"))
@@ -238,6 +238,7 @@ class AgentLoopTest {
                 ChainStep.Prompt("fill", "notes-answer", mapOf("notes" to "[[probe]]")),
                 ChainStep.Model("ask"),
             ),
+            inputs = listOf("question"),
         )
         val events = loop(engine, runner)
             .run(compile(chain), templates, mapOf("question" to "how much salt"))
@@ -272,9 +273,35 @@ class AgentLoopTest {
 
         assertEquals(Role.SYSTEM, engine.lastHistory.first().role)
         assertTrue(engine.lastHistory.first().summary)
-        // 6 kept exchanges (12 rows), the summary row, and the new USER question.
         assertEquals(14, engine.lastHistory.size)
         assertEquals(Role.USER, engine.lastHistory.last().role)
         assertEquals("next", engine.lastHistory.last().content)
+    }
+
+    @Test
+    fun a_denied_tool_is_reported_as_refused_not_ran() = runTest {
+        val engine = FakeEngine(listOf(ChatEvent.Done))
+        val runner = object : ToolRunner {
+            override suspend fun run(name: String, argumentsJson: String): String = "Saved"
+            override suspend fun runOnDevice(name: String, argumentsJson: String): String =
+                "The user did not approve remember. It was NOT done. Tell the user."
+            override suspend fun runWithContext(name: String, argumentsJson: String, context: dev.lattice.edge.tools.ToolExecutionContext): String = run(name, argumentsJson)
+        }
+        val chain = Chain("c", "C", listOf(ChainStep.Tool("save", "remember", mapOf("note" to "[[probe]]"))))
+        val events = loop(engine, runner).run(compile(chain), templates, mapOf("probe" to "milk")).toList()
+        assertTrue(events.any { it is AgentEvent.ToolRefused })
+        assertTrue(events.none { it is AgentEvent.ToolRan })
+        assertTrue(events.last() is AgentEvent.Done)
+    }
+
+    @Test
+    fun an_uncompiled_chain_emits_failed_and_runs_no_step() = runTest {
+        val engine = FakeEngine(listOf(ChatEvent.Token("ok"), ChatEvent.Done))
+        val chain = Chain("open", "Open", listOf(ChainStep.Prompt("draft", "draft-note")))
+        val compiled = compile(chain)
+        assertTrue(!compiled.ok)
+        val events = loop(engine, FakeRunner()).run(compiled, templates, mapOf("probe" to "x")).toList()
+        assertTrue(events.any { it is AgentEvent.Failed })
+        assertTrue(events.none { it is AgentEvent.StepStarted })
     }
 }
