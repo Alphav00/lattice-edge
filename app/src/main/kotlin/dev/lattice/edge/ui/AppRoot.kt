@@ -47,6 +47,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import dev.lattice.edge.ime.data.SavedPromptEntity
 import dev.lattice.edge.ime.data.StarterPromptPackSeeder
 import dev.lattice.edge.BuildConfig
+import dev.lattice.edge.agent.AgentScreen
 import dev.lattice.edge.hash.sha256
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -172,6 +173,8 @@ fun AppRoot(
     var hexLabOpen by rememberSaveable { mutableStateOf(false) }
     // Runner: start, answer and stop one run by hand, opened from its Hub node.
     var runnerOpen by rememberSaveable { mutableStateOf(false) }
+    // Agent: the three demo chains, opened from its Hub node.
+    var agentOpen by rememberSaveable { mutableStateOf(false) }
     // The decision helper's own screen, full screen over the tabs; opened from Settings or a Decide chat.
     var decideOpen by rememberSaveable { mutableStateOf(false) }
     val decisionState by graph.decisions.state.collectAsStateWithLifecycle()
@@ -227,6 +230,11 @@ fun AppRoot(
         BackHandler { runnerOpen = false }
         AppFrame(tab, { tab = it; runnerOpen = false }, hex = false) {
             RunnerScreen(graph.gemma, onClose = { runnerOpen = false }, onResetModel = { graph.gemma.release() })
+        }
+    } else if (agentOpen) {
+        BackHandler { agentOpen = false }
+        AppFrame(tab, { tab = it; agentOpen = false }, hex = false) {
+            AgentScreen(graph.agentDeps, onBack = { agentOpen = false })
         }
     } else if (hexLabOpen) {
         BackHandler { hexLabOpen = false }
@@ -292,6 +300,7 @@ fun AppRoot(
                         HubTarget.MEMORY -> memoryOpen = true
                         HubTarget.HEX_LAB -> hexLabOpen = true
                         HubTarget.RUNNER -> runnerOpen = true
+                        HubTarget.AGENT -> agentOpen = true
                         HubTarget.STATUS -> tab = TAB_STATUS
                         // Keyboard setup lives in Settings (enable the IME, per-app rules).
                         HubTarget.SETTINGS, HubTarget.KEYBOARD -> tab = TAB_SETTINGS
