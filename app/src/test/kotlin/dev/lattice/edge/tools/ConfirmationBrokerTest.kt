@@ -323,6 +323,23 @@ class ConfirmationBrokerTest {
         assertTrue(map.containsKey(asked2.requestId))
     }
 
+    @Test fun a_swept_link_drops_its_grant_generation_too() = runTest {
+        var now = 1_000L
+        val broker = ConfirmationBroker(approvalTtlMs = 100L, clock = { now })
+        broker.uiVisible(true)
+        val asked = broker.confirmWithOutcome("open_url", "Open https://example.com", "s-1", rpcWaitMs = 5L)
+        broker.answer(asked.requestId!!, true)
+        val generations = broker.javaClass.getDeclaredField("grantGenerationByKey")
+        generations.isAccessible = true
+        @Suppress("UNCHECKED_CAST")
+        val map = generations.get(broker) as MutableMap<String, Long>
+        assertEquals(1, map.size)
+        now += 200L
+        // A fresh confirm triggers pruneExpired, which sweeps the old link and its generation.
+        broker.confirmWithOutcome("get_time", "Time", "s-1", rpcWaitMs = 5L)
+        assertEquals(0, map.size)
+    }
+
     @Test fun supersede_null_in_one_session_leaves_another_session_live() = runTest {
         val broker = ConfirmationBroker(approvalTtlMs = 60_000L, clock = { 1_000L })
         broker.uiVisible(true)
