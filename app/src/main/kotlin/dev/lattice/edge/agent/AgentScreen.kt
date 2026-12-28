@@ -21,8 +21,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import dev.lattice.edge.engine.ChatEngine
@@ -39,9 +37,7 @@ class AgentDeps(
 )
 
 @Composable
-fun AgentScreen(deps: AgentDeps, onBack: () -> Unit) {
-    val scope = rememberCoroutineScope()
-    val vm = remember { AgentViewModel(deps, scope) }
+fun AgentScreen(vm: AgentViewModel, onBack: () -> Unit) {
     val task by vm.task.collectAsState()
     val input by vm.input.collectAsState()
     val picked by vm.picked.collectAsState()
@@ -65,7 +61,11 @@ fun AgentScreen(deps: AgentDeps, onBack: () -> Unit) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 TextButton(onClick = { vm.cancel(); onBack() }) { Text("Back") }
                 Text("Agent", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                TextButton(onClick = { vm.clear() }) { Text("Clear") }
+                if (running) {
+                    TextButton(onClick = { vm.cancel() }) { Text("Stop") }
+                } else {
+                    TextButton(onClick = { vm.clear() }) { Text("Clear") }
+                }
             }
 
             for (option in AgentTask.entries) {

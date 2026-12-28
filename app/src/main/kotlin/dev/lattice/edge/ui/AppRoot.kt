@@ -234,7 +234,7 @@ fun AppRoot(
     } else if (agentOpen) {
         BackHandler { agentOpen = false }
         AppFrame(tab, { tab = it; agentOpen = false }, hex = false) {
-            AgentScreen(graph.agentDeps, onBack = { agentOpen = false })
+            AgentScreen(graph.agentViewModel, onBack = { agentOpen = false })
         }
     } else if (hexLabOpen) {
         BackHandler { hexLabOpen = false }

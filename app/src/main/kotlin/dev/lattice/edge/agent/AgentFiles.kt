@@ -64,7 +64,7 @@ object AgentFiles {
             val bytes = try {
                 context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
             } catch (e: Exception) {
-                return ReadResult.Refused("The file could not be read: ${e.message ?: e.javaClass.simpleName}")
+                return ReadResult.Refused("The file could not be read.")
             }
             if (bytes == null) return ReadResult.Refused("The file could not be opened.")
             return when (val read = PdfText.extract(bytes)) {
@@ -84,7 +84,7 @@ object AgentFiles {
                 stream.bufferedReader().use { reader -> reader.readText() }
             }
         } catch (e: Exception) {
-            return ReadResult.Refused("The file could not be read: ${e.message ?: e.javaClass.simpleName}")
+            return ReadResult.Refused("The file could not be read.")
         } ?: return ReadResult.Refused("The file could not be opened.")
         if (text.isBlank()) return ReadResult.Refused("The file is empty.")
         val cut = if (text.length > MAX_TEXT_CHARS) text.substring(0, MAX_TEXT_CHARS) else text
