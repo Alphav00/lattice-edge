@@ -158,20 +158,31 @@ class AppGraph(val app: Application) {
         webSearch = { query -> searchOnSearxng(query) },
     )
 
-    /** One template library for the whole app, so two screens cannot hold divergent copies. */
-    private val agentTemplates by lazy { dev.lattice.edge.agent.AgentFiles.templates(app) }
+    /** One template library for the whole app, so two screens cannot hold divergent copies. Read on IO. */
+    private val agentTemplates by lazy {
+        kotlinx.coroutines.runBlocking(kotlinx.coroutines.Dispatchers.IO) {
+            dev.lattice.edge.agent.AgentFiles.templates(app)
+        }
+    }
 
     /**
      * The agent screen's dependencies, in one place, so a later rebase touches one small block.
      * Built once: the embedder holds the phone's model handle, so a new copy per call would re-acquire it.
+     * Uses the one memory embedder and one fallback engine.
      */
     val agentDeps: dev.lattice.edge.agent.AgentDeps by lazy {
         dev.lattice.edge.agent.AgentDeps(
             context = app,
-            engine = gemma,
+            engine = dev.lattice.edge.agent.FallbackChatEngine(gemma, gguf),
             runner = toolRunner,
             templates = agentTemplates,
+            embedder = dev.lattice.edge.agent.AicoreEmbedder(inner = memoryEmbedder),
         )
+    }
+
+    /** The agent screen's state holder, kept in the app graph so it survives rotation. */
+    val agentViewModel: dev.lattice.edge.agent.AgentViewModel by lazy {
+        dev.lattice.edge.agent.AgentViewModel(agentDeps, appScope)
     }
 
     private suspend fun inspectRunnerStatus(threadId: String): String = withContext(Dispatchers.IO) {
@@ -604,7 +615,7 @@ class AppGraph(val app: Application) {
         // One failed release (native code) must not end the loop for the process lifetime (Gemini #145 F3, H7).
         appScope.launch {
             guardedLoop("idle unload", report = { debugLog.add("memory", detail = it) }) {
-                kotlinx.coroutines.delay(EngineCoordinator.IDLE_CHECK_MS)
+                kotlinx.coroutines.delay(EngineCoordinator.IDLE_UNLOAD_MS)
                 val scale = thermalMonitor.policy.value.idleUnloadWindowScale
                 coordinator.releaseIdle((EngineCoordinator.IDLE_UNLOAD_MS * scale).toLong())
             }
