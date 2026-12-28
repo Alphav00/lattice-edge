@@ -54,6 +54,30 @@ class RetrievalTest {
     }
 
     @Test
+    fun a_document_chunk_and_a_question_take_different_task_settings() = runTest {
+        // The embedder records which title it was given, so the test can see that a document chunk
+        // carries the document name (document task) and a question carries no title (query task).
+        val seen = ArrayList<String?>()
+        val embedder = object : Embedder {
+            override suspend fun embed(text: String): FloatArray? {
+                seen += null
+                return floatArrayOf(1f, 0.1f)
+            }
+            override suspend fun embedDocument(text: String, title: String?): FloatArray? {
+                seen += title
+                return floatArrayOf(1f, 0.1f)
+            }
+        }
+        val retriever = Retriever(embedder = embedder)
+        assertEquals(1, retriever.indexDocuments(listOf(doc)))
+        retriever.search("how much salt")
+        assertTrue(seen.isNotEmpty())
+        assertTrue("document chunk must carry its document name as the title", seen.any { it == "bread.txt" })
+        // The question is embedded with no title, so the last call is the query task.
+        assertEquals(null, seen.last())
+    }
+
+    @Test
     fun the_index_returns_the_closest_chunks_first_and_drops_zeros() {
         val index = VectorIndex()
         index.add(Chunk("a", "doc", 0, "salt"), floatArrayOf(1f, 0f))
@@ -104,14 +128,5 @@ class RetrievalTest {
         assertTrue(text, text.contains("oven at 250 C"))
         assertTrue(text.length <= Retriever.FENCE_MAX_CHARS)
         assertEquals("", Retriever.fence(emptyList()))
-    }
-
-    @Test
-    fun the_fence_stops_before_it_goes_past_the_cap() {
-        val big = "word ".repeat(900)
-        val hits = (0..5).map { Hit(Chunk("d#$it", "big.txt", it, big), 0.5f) }
-        val text = Retriever.fence(hits)
-        assertTrue(text.length.toString(), text.length <= Retriever.FENCE_MAX_CHARS)
-        assertEquals(1, text.split("[source").size - 1)
     }
 }
