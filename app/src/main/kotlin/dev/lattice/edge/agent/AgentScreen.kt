@@ -28,9 +28,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import dev.lattice.edge.engine.ChatEngine
+import dev.lattice.edge.model.ChatMsg
+import dev.lattice.edge.model.Role
 import dev.lattice.edge.tools.ToolRunner
 import dev.lattice.edge.ui.theme.InstrumentSpacing
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Everything the screen needs from the app, given by [dev.lattice.edge.AppGraph.agentDeps]. */
 class AgentDeps(
@@ -61,20 +65,26 @@ fun AgentScreen(deps: AgentDeps, onBack: () -> Unit) {
     // The running job, so Back and Clear stop it instead of leaving a model working for a screen
     // nobody is looking at.
     var job by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    // Turns kept across runs so a follow-up question sees the earlier answer. In memory only.
+    val history = remember { mutableStateListOf<ChatMsg>() }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
-        when (val read = AgentFiles.readPicked(deps.context, uri)) {
-            is ReadResult.Ok -> {
-                picked = read.picked
-                failure = null
-                steps.clear()
-                steps += "picked ${read.picked.name} (${read.picked.text.length} characters)"
-            }
-            is ReadResult.Refused -> {
-                // The old file must not stay behind a refusal: Run would silently summarise it.
-                picked = null
-                failure = read.reason
+        scope.launch {
+            // Reading and (for a PDF) inflating the content streams happen off the main thread.
+            val read = withContext(Dispatchers.IO) { AgentFiles.readPicked(deps.context, uri) }
+            when (read) {
+                is ReadResult.Ok -> {
+                    picked = read.picked
+                    failure = null
+                    steps.clear()
+                    steps += "picked ${read.picked.name} (${read.picked.text.length} characters)"
+                }
+                is ReadResult.Refused -> {
+                    // The old file must not stay behind a refusal: Run would silently summarise it.
+                    picked = null
+                    failure = read.reason
+                }
             }
         }
     }
@@ -90,7 +100,7 @@ fun AgentScreen(deps: AgentDeps, onBack: () -> Unit) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 TextButton(onClick = { job?.cancel(); onBack() }) { Text("Back") }
                 Text("Agent", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                TextButton(onClick = { job?.cancel(); steps.clear(); reply = ""; failure = null; running = false }) {
+                TextButton(onClick = { job?.cancel(); steps.clear(); reply = ""; failure = null; running = false; picked = null; input = "" }) {
                     Text("Clear")
                 }
             }
@@ -160,23 +170,31 @@ fun AgentScreen(deps: AgentDeps, onBack: () -> Unit) {
                                     failure = "Pick a file first."
                                     return@launch
                                 }
-                                Retriever(deps.embedder).also {
-                                    val indexed = it.indexDocuments(
+                                steps += "reading ${source.name}"
+                                val r = Retriever(deps.embedder)
+                                val indexed = withContext(Dispatchers.IO) {
+                                    r.indexDocuments(
                                         listOf(Document(id = "picked", name = source.name, text = source.text)),
                                     )
-                                    if (indexed == 0) {
-                                        failure = "This phone has no embedding model, so the file cannot be searched. Nothing was sent."
-                                        return@launch
-                                    }
-                                    steps += "indexed $indexed passages"
                                 }
+                                if (indexed == 0) {
+                                    failure = "This phone has no embedding model, so the file cannot be searched. Nothing was sent."
+                                    return@launch
+                                }
+                                steps += "indexed $indexed passages"
+                                r
                             } else {
                                 null
                             }
+                            val questionText = when (task) {
+                                AgentTask.SUMMARY -> input.ifBlank { "Summarise this document." }
+                                AgentTask.NOTES -> input
+                                AgentTask.DRAFT -> input
+                            }
                             val start = when (task) {
-                                AgentTask.SUMMARY -> mapOf("question" to input.ifBlank { "Summarise this document." })
-                                AgentTask.NOTES -> mapOf("question" to input)
-                                AgentTask.DRAFT -> mapOf("topic" to input)
+                                AgentTask.SUMMARY -> mapOf("question" to questionText)
+                                AgentTask.NOTES -> mapOf("question" to questionText)
+                                AgentTask.DRAFT -> mapOf("topic" to questionText)
                             }
                             if (task != AgentTask.SUMMARY && input.isBlank()) {
                                 failure = "Type the words the step needs first."
@@ -188,20 +206,24 @@ fun AgentScreen(deps: AgentDeps, onBack: () -> Unit) {
                                 runner = deps.runner,
                                 retriever = retriever,
                             )
-                            loop.run(compiled, deps.templates, start).collect { event ->
+                            loop.run(compiled, deps.templates, start, conversation = history.toList()).collect { event ->
                                 when (event) {
                                     is AgentEvent.StepStarted -> steps += "${event.step} (${event.kind}) started"
                                     is AgentEvent.Retrieved -> steps += "${event.step}: ${event.count} passages"
                                     is AgentEvent.ToolAsked -> steps += "${event.step}: asks the user for ${event.name}"
                                     is AgentEvent.ToolRan -> steps += "${event.step}: ${event.name} says ${event.output.take(120)}"
+                                    is AgentEvent.ToolRefused -> steps += "${event.step}: ${event.name} refused: ${event.output.take(120)}"
                                     is AgentEvent.Token -> reply += event.text
                                     is AgentEvent.Failed -> {
-                                        // Half a draft under a failure reads like an answer: drop it.
                                         reply = ""
                                         failure = event.message
                                         steps += "${event.step}: stopped"
                                     }
-                                    AgentEvent.Done -> steps += "done"
+                                    AgentEvent.Done -> {
+                                        steps += "done"
+                                        history += ChatMsg(Role.USER, questionText)
+                                        if (reply.isNotBlank()) history += ChatMsg(Role.ASSISTANT, reply)
+                                    }
                                 }
                             }
                         } catch (e: kotlinx.coroutines.CancellationException) {
