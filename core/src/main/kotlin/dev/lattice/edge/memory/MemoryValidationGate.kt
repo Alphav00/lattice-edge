@@ -18,6 +18,7 @@ object MemoryValidationGate {
     private val SHA256_PATTERN = Regex("^[a-f0-9]{64}$")
     private val HTML_ENTITY_PATTERN = Regex("&(amp|lt|gt|quot|apos|nbsp);|&#[0-9]{1,7};|&#x[0-9a-fA-F]{1,6};")
     private val DUMMY_DOMAIN_PATTERN = Regex("""\b([a-z0-9-]+\.)?example\.(com|org|net)\b|\bdummy\.local\b""", RegexOption.IGNORE_CASE)
+    private val BRACKETED_TEMPLATE_TOKEN_PATTERN = Regex("""\[(recipient|name|date|topic|details|email|phone|address|company|title|subject|time|location)\]""", RegexOption.IGNORE_CASE)
 
     private val ROOT_REQUIRED = setOf(
         "record_id", "namespace", "key", "value", "version",
@@ -256,6 +257,9 @@ object MemoryValidationGate {
         }
         DUMMY_DOMAIN_PATTERN.find(text)?.let {
             return MemoryFailure(MemoryErrorCode.ERR_ZERO_PLACEHOLDER_VIOLATION, "G2", "Dummy domain '${it.value}' detected in $targetId", recordId = recordId)
+        }
+        BRACKETED_TEMPLATE_TOKEN_PATTERN.find(text)?.let {
+            return MemoryFailure(MemoryErrorCode.ERR_ZERO_PLACEHOLDER_VIOLATION, "G2", "Unfilled template token '${it.value}' detected in $targetId", recordId = recordId)
         }
         ZeroPlaceholderGate.scanText(text, targetId)?.let { failure ->
             return MemoryFailure(

@@ -137,7 +137,7 @@ object ZeroPlaceholderGate {
     // For wordBoundary (ZP-01), findWordBounded checks neighbouring code points against Python's \w, so the
     // JVM and Android ICU match Python 3.13 without relying on a regex \b.
     internal val RULES: List<ZpRule> = listOf(
-        ZpRule("ZP-06", "ERR_UNFILLED_BRACKET_TOKEN", """\[T[B]D\]|\[Insert\s+[^\]]+\]|\[XX\]%""", ignoreCase = false, wordBoundary = false),
+        ZpRule("ZP-06", "ERR_UNFILLED_BRACKET_TOKEN", """\[T[B]D\]|\[(?:[Ii]nsert|[Yy]our|[Aa]dd|[Bb]riefly|[Ee]nter|[Ff]ill)\s+[^\]]+\]|\[XX\]%""", ignoreCase = false, wordBoundary = false),
         ZpRule("ZP-01", "ERR_PLACEHOLDER_MARKER", """TO[D]O|FIX[M]E|X[X]X|T[B]D|CHANGE[M]E""", ignoreCase = false, wordBoundary = true),
         ZpRule("ZP-02", "ERR_ELLIPSIS_STUB", """(?<!\.)\.\.\.(?!\.)""", ignoreCase = false, wordBoundary = false),
         ZpRule("ZP-03", "ERR_UNRESOLVED_TEMPLATE", """<placeholde[r][^>]*>|<<NEEDS:[^>]+>>|\{\{[A-Za-z0-9_.-]+\}\}""", ignoreCase = false, wordBoundary = false),
