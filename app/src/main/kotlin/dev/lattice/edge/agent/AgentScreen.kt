@@ -129,7 +129,10 @@ fun AgentScreen(vm: AgentViewModel, onBack: () -> Unit) {
             }
 
             pendingApproval?.let {
-                Text("Waiting for your tap: ${it.tool}", style = MaterialTheme.typography.bodyLarge)
+                Text(
+                    if (it.superseded) "No longer waiting for a tap: ${it.tool}" else "Waiting for your tap: ${it.tool}",
+                    style = MaterialTheme.typography.bodyLarge,
+                )
             }
 
             if (reply.isNotBlank()) {
