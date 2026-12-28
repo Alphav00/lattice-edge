@@ -4,6 +4,7 @@ import dev.lattice.edge.engine.PromptSized
 import dev.lattice.edge.engine.TurnStats
 import dev.lattice.edge.model.ChatEvent
 import dev.lattice.edge.router.RouterEvent
+import dev.lattice.edge.screen.ScreenRedactor
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -65,6 +66,22 @@ class DebugLog(
     }
 
     /**
+     * Records an immutable, structured TRACE-level drop-log entry for a dropped, rejected,
+     * timed-out, or failed tool call. All text fields are redacted before storage.
+     */
+    fun recordTraceDrop(entry: TraceDropLog): DebugEvent {
+        val event = entry.toDebugEvent()
+        add(
+            kind = event.kind,
+            engine = event.engine,
+            durationMs = event.durationMs,
+            detail = event.detail,
+            atMillis = event.atMillis,
+        )
+        return event
+    }
+
+    /**
      * Adds events saved by an earlier run, read off the main thread after the log was made (hardening r1):
      * the start-up no longer waits for the file. Events this run already logged are kept; the list is
      * sorted again and cut to [capacity]. Not passed to the sink: those events are already in the journal.
@@ -88,6 +105,32 @@ class DebugLog(
     companion object {
         const val DEFAULT_CAPACITY = 100
         const val MAX_DETAIL = 300
+        const val TRACE_LEVEL = "TRACE"
+        const val TRACE_DROP_KIND = "trace_drop"
+
+        private val TRACE_EMAIL = Regex("[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+        private val TRACE_URL_USERINFO = Regex("(?<=://)[^/@\s]+@")
+        private val TRACE_URL_QUERY = Regex("(?<=[A-Za-z0-9/])\?\S+")
+        private val TRACE_BEARER = Regex("(?i)\bBearer\s+[A-Za-z0-9._~+/=-]+")
+        private val TRACE_SECRET_KV = Regex(
+            "(?i)\b(api[_-]?key|token|secret|password|passwd|auth|authorization|cookie|cf[-_]?access[-_]?client[-_]?secret)\s*[:=]\s*\S+",
+        )
+        private val TRACE_TOKEN_CHARS = Regex("[^A-Za-z0-9._:-]+")
+
+        /** Strips control characters and redacts common secret/PII patterns for TRACE drop-logs. */
+        fun redactForTrace(text: String, limit: Int = MAX_DETAIL): String {
+            var t = clean(text)
+            t = TRACE_URL_USERINFO.replace(t, "")
+            t = TRACE_URL_QUERY.replace(t, "?[query]")
+            t = TRACE_EMAIL.replace(t, "[email]")
+            t = TRACE_BEARER.replace(t, "Bearer [redacted]")
+            t = TRACE_SECRET_KV.replace(t) { match -> "${match.groupValues[1]}=[redacted]" }
+            return cut(ScreenRedactor.mask(t), limit)
+        }
+
+        /** Sanitizes short machine-word identifiers (tool names, reason codes). */
+        fun sanitizeTraceToken(raw: String, fallback: String = "unknown", limit: Int = 64): String =
+            TRACE_TOKEN_CHARS.replace(clean(raw), "_").trim('_').ifEmpty { fallback }.take(limit)
 
         private fun clean(s: String): String = s.replace('\t', ' ').replace('\n', ' ').replace('\r', ' ').trim()
 
@@ -235,4 +278,48 @@ class TurnRecorder(
     }
 
     private fun elapsed(): Long? = if (startedAt == 0L) null else clock() - startedAt
+}
+
+/** Classification for an immutable TRACE-level tool drop-log entry. */
+enum class TraceDropReason {
+    DROPPED,
+    REJECTED,
+    TIMED_OUT,
+    FAILED,
+}
+
+/**
+ * Immutable, structured TRACE-level record emitted when a tool call is dropped, rejected,
+ * timed out, or fails. Never stores raw argument payloads or unredacted secrets/PII.
+ */
+data class TraceDropLog(
+    val toolName: String,
+    val reason: TraceDropReason,
+    val reasonCode: String,
+    val argChars: Int,
+    val durationMs: Long,
+    val atMillis: Long = System.currentTimeMillis(),
+    val level: String = DebugLog.TRACE_LEVEL,
+    val detail: String = "",
+) {
+    /** Structured single-line detail string with secret/PII redaction and truncation applied. */
+    fun toDetail(): String = buildString {
+        append("level=").append(DebugLog.sanitizeTraceToken(level, DebugLog.TRACE_LEVEL, 16))
+        append(" tool=").append(DebugLog.sanitizeTraceToken(toolName, "unknown_tool", 64))
+        append(" reason=").append(reason.name)
+        append(" code=").append(DebugLog.sanitizeTraceToken(reasonCode, reason.name.lowercase(), 32))
+        append(" argChars=").append(argChars.coerceAtLeast(0))
+        if (detail.isNotBlank()) {
+            append(" detail=").append(DebugLog.redactForTrace(detail, 140))
+        }
+    }.let { DebugLog.cut(it, DebugLog.MAX_DETAIL) }
+
+    /** Converts this record to an immutable [DebugEvent] suitable for [DebugLog] and [JournalFormat]. */
+    fun toDebugEvent(): DebugEvent = DebugEvent(
+        atMillis = atMillis,
+        kind = DebugLog.TRACE_DROP_KIND,
+        engine = null,
+        durationMs = durationMs.coerceAtLeast(0L),
+        detail = toDetail(),
+    )
 }
