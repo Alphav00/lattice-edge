@@ -317,6 +317,24 @@ class ConfirmationBroker(
         }
     }
 
+    /**
+     * Marks a queued request as superseded: a run that was waiting for the user's tap has finished,
+     * so a late Allow (or Deny) for it does nothing and grants nothing. Revokes any live approval.
+     */
+    fun supersede(id: Long?) {
+        if (id == null) return
+        synchronized(answerLock) {
+            val req = queued.remove(id) ?: _pending.value?.takeIf { it.id == id }
+            if (req != null) {
+                inflightByKey.remove(req.callKey, req)
+                approvals.revoke(req.callKey)
+                req.answered.set(true)
+                if (!req.answer.isCompleted) req.answer.complete(false)
+            }
+            syncPendingStates()
+        }
+    }
+
     fun invalidateSession(sessionId: String) {
         val normSession = sessionId.ifBlank { "default" }
         synchronized(answerLock) {
