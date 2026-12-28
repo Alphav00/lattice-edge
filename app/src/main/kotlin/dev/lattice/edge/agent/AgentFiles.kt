@@ -6,7 +6,7 @@ import android.provider.OpenableColumns
 import java.io.File
 
 /** The text of one picked file, with the name shown as its source. */
-data class PickedText(val name: String, val text: String)
+data class PickedText(val name: String, val text: String, val truncated: Boolean = false)
 
 /** What reading a picked file gave back: its text, or one sentence the screen can show. */
 sealed interface ReadResult {
@@ -69,8 +69,9 @@ object AgentFiles {
             if (bytes == null) return ReadResult.Refused("The file could not be opened.")
             return when (val read = PdfText.extract(bytes)) {
                 is PdfTextResult.Text -> {
-                    val cut = if (read.text.length > MAX_TEXT_CHARS) read.text.substring(0, MAX_TEXT_CHARS) else read.text
-                    ReadResult.Ok(PickedText(name, cut))
+                    val truncated = read.text.length > MAX_TEXT_CHARS
+                    val cut = if (truncated) read.text.substring(0, MAX_TEXT_CHARS) else read.text
+                    ReadResult.Ok(PickedText(name, cut, truncated))
                 }
                 is PdfTextResult.NoText -> ReadResult.Refused(read.reason)
             }
@@ -87,8 +88,9 @@ object AgentFiles {
             return ReadResult.Refused("The file could not be read.")
         } ?: return ReadResult.Refused("The file could not be opened.")
         if (text.isBlank()) return ReadResult.Refused("The file is empty.")
-        val cut = if (text.length > MAX_TEXT_CHARS) text.substring(0, MAX_TEXT_CHARS) else text
-        return ReadResult.Ok(PickedText(name, cut))
+        val truncated = text.length > MAX_TEXT_CHARS
+        val cut = if (truncated) text.substring(0, MAX_TEXT_CHARS) else text
+        return ReadResult.Ok(PickedText(name, cut, truncated))
     }
 
     private fun displayName(context: Context, uri: Uri): String? = try {

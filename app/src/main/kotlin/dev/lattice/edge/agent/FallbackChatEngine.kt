@@ -21,7 +21,8 @@ class FallbackChatEngine(
     private val primary: ChatEngine,
     private val fallback: ChatEngine,
 ) : ChatEngine {
-    override val id = primary.id
+    override val id
+        get() = if (usedFallback) fallback.id else primary.id
 
     @Volatile
     private var usedFallback: Boolean = false
