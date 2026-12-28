@@ -59,12 +59,20 @@ import dev.lattice.edge.model.EngineId
 import dev.lattice.edge.model.ModelChoice
 import dev.lattice.edge.net.AndroidNetworkMonitor
 import dev.lattice.edge.net.CfAccess
+import dev.lattice.edge.net.OpenAiCompatChatTransport
+import dev.lattice.edge.net.OpenAiCompatEndpointConfig
+import dev.lattice.edge.net.OutboundChatConfirmationPolicy
+import dev.lattice.edge.net.SecretHandleResolver
+import dev.lattice.edge.net.SecretStoreHandleResolver
+import dev.lattice.edge.net.ToolsBrokerConfirmationPrompt
 import dev.lattice.edge.net.WebFetch
 import dev.lattice.edge.net.WebSearchAccess
 import dev.lattice.edge.router.Router
 import dev.lattice.edge.router.ToolOffer
 import dev.lattice.edge.screen.PictureLease
+import dev.lattice.edge.screen.McpConnectorTarget
 import dev.lattice.edge.screen.ScreenPicture
+import dev.lattice.edge.screen.UserConfirmationPrompt
 import dev.lattice.edge.tools.AndroidToolRunner
 import dev.lattice.edge.tools.ConfirmationBroker
 import dev.lattice.edge.tools.LocalTools
@@ -128,6 +136,32 @@ class AppGraph(val app: Application) {
     val dreamLease = DreamLease()
 
     val broker = ConfirmationBroker()
+
+    /** Canonical `:app` adapter resolving API keys by opaque handle from [SecretStore]. */
+    val secretHandleResolver: SecretHandleResolver = SecretStoreHandleResolver(secrets)
+
+    /** Canonical `:app` adapter bridging outbound chat confirmation to [broker] (`sha256_12` only). */
+    val outboundChatConfirmationPrompt: UserConfirmationPrompt = ToolsBrokerConfirmationPrompt(
+        broker = broker,
+        sessionIdProvider = ::activeSessionId,
+    )
+
+    /** Factory creating a fail-closed [OpenAiCompatChatTransport] wired to canonical `:app` adapters. */
+    fun openAiCompatChatTransport(
+        config: OpenAiCompatEndpointConfig,
+        connector: McpConnectorTarget = McpConnectorTarget.VERCEL_MCP,
+        privateMode: Boolean = false,
+        neverAiPackages: Set<String> = emptySet(),
+    ): OpenAiCompatChatTransport = OpenAiCompatChatTransport(
+        config = config,
+        secretResolver = secretHandleResolver,
+        confirmationPolicy = OutboundChatConfirmationPolicy(
+            connector = connector,
+            privateMode = privateMode,
+            neverAiPackages = neverAiPackages,
+            prompt = outboundChatConfirmationPrompt,
+        ),
+    )
 
     val memoryStore = MemoryStoreRepository(db, broker)
 

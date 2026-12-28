@@ -221,9 +221,8 @@ class HexBoundaryTest {
          */
         val NOT_A_PORT = mapOf(
             "FieldPort" to "base interface of RefinePort; RefinePort is the bound port",
-            "UserConfirmationPrompt" to "screen-context share path has no producer and no adapter; unbound by design",
             "Dissent" to "callback seam for the independent check; RuleDissent in core is the rule engine and a Decide-model one comes later",
-            "SecretHandleResolver" to "callback seam for resolving an API key by opaque handle from SecretStore.getNamed(handle); pure-JVM transport has no :app adapter yet",
+            "FreeStoragePercentProvider" to "callback seam for Phase I Pulse Strip non-Room FREE:<X>% hook; Android StatFs adapter deferred to Phase II",
         )
 
         /** Port in `:core` to the one adapter file that adopts it. */
@@ -245,6 +244,8 @@ class HexBoundaryTest {
             "NeuralEngine" to "app/src/main/kotlin/dev/lattice/edge/tts/NeuralTts.kt",
             "PlaybackHooks" to "app/src/main/kotlin/dev/lattice/edge/tts/SpeechController.kt",
             "SpeechSynthesizer" to "app/src/main/kotlin/dev/lattice/edge/tts/AndroidTts.kt",
+            "SecretHandleResolver" to "app/src/main/kotlin/dev/lattice/edge/net/SecretStoreHandleResolver.kt",
+            "UserConfirmationPrompt" to "app/src/main/kotlin/dev/lattice/edge/net/ToolsBrokerConfirmationPrompt.kt",
         )
     }
 }

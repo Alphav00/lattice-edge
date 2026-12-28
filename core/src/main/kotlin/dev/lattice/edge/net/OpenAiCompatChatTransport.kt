@@ -179,6 +179,7 @@ class OpenAiCompatChatTransport(
         .connectTimeout(config.connectTimeoutMs, TimeUnit.MILLISECONDS)
         .readTimeout(config.readTimeoutMs, TimeUnit.MILLISECONDS)
         .callTimeout(config.callTimeoutMs, TimeUnit.MILLISECONDS)
+        .pingInterval(CfAccess.DEFAULT_PING_INTERVAL_SECONDS, TimeUnit.SECONDS)
         .dns(object : Dns {
             override fun lookup(hostname: String): List<InetAddress> {
                 val all = resolve(hostname)
