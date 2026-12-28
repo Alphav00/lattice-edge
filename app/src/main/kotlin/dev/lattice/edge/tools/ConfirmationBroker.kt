@@ -104,6 +104,9 @@ class ConfirmationBroker(
     private val queued = ConcurrentHashMap<Long, Request>()
     private val inflightByKey = ConcurrentHashMap<String, Request>()
     private val approvals = ToolCallApprovals(approvalTtlMs)
+    /** Short-lived id -> callKey link, so a supersede that arrives after the request left queued (because
+     *  answer already granted) can still revoke the live approval. Kept for about [approvalTtlMs]. */
+    private val recentCallKeys = ConcurrentHashMap<Long, Pair<String, Long>>()
 
     /** Serialises answering, cancelling and expiring requests, so each request is settled once. */
     private val answerLock = Any()
@@ -310,7 +313,12 @@ class ConfirmationBroker(
             if (req != null && !req.answer.isCompleted && req.answered.compareAndSet(false, true)) {
                 inflightByKey.remove(req.callKey, req)
                 // One approval for this call's exact content; the waiting call (or the next identical one) uses it up.
-                if (allow) approvals.grant(req.callKey, req.sessionId, clock()) else approvals.revoke(req.callKey)
+                if (allow) {
+                    approvals.grant(req.callKey, req.sessionId, clock())
+                    recentCallKeys[req.id] = req.callKey to clock()
+                } else {
+                    approvals.revoke(req.callKey)
+                }
                 req.answer.complete(allow)
             }
             syncPendingStates()
@@ -319,17 +327,29 @@ class ConfirmationBroker(
 
     /**
      * Marks a queued request as superseded: a run that was waiting for the user's tap has finished,
-     * so a late Allow (or Deny) for it does nothing and grants nothing. Revokes any live approval.
+     * so a late Allow (or Deny) for it does nothing and grants nothing. Revokes any live approval,
+     * including one granted just before this call by an answer that already removed the request.
      */
     fun supersede(id: Long?) {
-        if (id == null) return
         synchronized(answerLock) {
+            val now = clock()
+            recentCallKeys.values.removeIf { now - it.second > approvalTtlMs }
+            if (id == null) {
+                // No id to target: revoke every grant we still hold a link for, so an unparsable
+                // marker cannot leave a live approval behind.
+                for ((key, _) in recentCallKeys.values) approvals.revoke(key)
+                recentCallKeys.clear()
+                return
+            }
             val req = queued.remove(id) ?: _pending.value?.takeIf { it.id == id }
             if (req != null) {
                 inflightByKey.remove(req.callKey, req)
                 approvals.revoke(req.callKey)
+                recentCallKeys[id] = req.callKey to now
                 req.answered.set(true)
                 if (!req.answer.isCompleted) req.answer.complete(false)
+            } else {
+                recentCallKeys.remove(id)?.let { (key, _) -> approvals.revoke(key) }
             }
             syncPendingStates()
         }
