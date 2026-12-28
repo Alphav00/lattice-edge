@@ -252,4 +252,42 @@ class AgentLoopTest {
         assertTrue(events.none { it is AgentEvent.ToolRan })
         assertTrue(events.last() is AgentEvent.Failed)
     }
+
+    @Test
+    fun a_pending_marker_without_an_id_emits_no_pending_approval_and_fails() = runTest {
+        val engine = FakeEngine(listOf(ChatEvent.Done))
+        val runner = object : ToolRunner {
+            override suspend fun run(name: String, argumentsJson: String): String =
+                "PENDING_APPROVAL: tool=$name status=QUEUED receipt=r"
+            override suspend fun runOnDevice(name: String, argumentsJson: String): String = run(name, argumentsJson)
+            override suspend fun runWithContext(name: String, argumentsJson: String, context: dev.lattice.edge.tools.ToolExecutionContext): String = run(name, argumentsJson)
+        }
+        val chain = Chain("c", "C", listOf(ChainStep.Tool("save", "remember", mapOf("note" to "[[probe]]"))))
+        val events = loop(engine, runner).run(compile(chain), templates, mapOf("probe" to "milk")).toList()
+        assertTrue(events.none { it is AgentEvent.PendingApproval })
+        assertTrue(events.any { it is AgentEvent.Failed })
+        assertTrue(events.none { it == AgentEvent.Done })
+    }
+
+    @Test
+    fun a_pending_marker_without_an_id_inside_a_model_stream_fails_without_pending() = runTest {
+        val engine = FakeEngine(
+            listOf(
+                ChatEvent.ToolCall("c1", "remember", "{\"note\":\"milk\"}"),
+                ChatEvent.Token("Saved."),
+                ChatEvent.Done,
+            ),
+        )
+        val runner = object : ToolRunner {
+            override suspend fun run(name: String, argumentsJson: String): String =
+                "PENDING_APPROVAL: tool=$name status=QUEUED receipt=r"
+            override suspend fun runOnDevice(name: String, argumentsJson: String): String = run(name, argumentsJson)
+            override suspend fun runWithContext(name: String, argumentsJson: String, context: dev.lattice.edge.tools.ToolExecutionContext): String = run(name, argumentsJson)
+        }
+        val chain = Chain("draft-and-save", "Draft", listOf(ChainStep.Model("m", tools = listOf("remember"))))
+        val events = loop(engine, runner).run(compile(chain), templates, emptyMap()).toList()
+        assertTrue(events.none { it is AgentEvent.PendingApproval })
+        assertTrue(events.filterIsInstance<AgentEvent.Failed>().isNotEmpty())
+        assertTrue(events.none { it == AgentEvent.Done })
+    }
 }
