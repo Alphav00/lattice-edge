@@ -417,7 +417,7 @@ class AppGraph(val app: Application) {
             .launchIn(appScope)
     }
 
-    val network = AndroidNetworkMonitor(app)
+    val network = AndroidNetworkMonitor(app, onDiagnosticEvent = { kind, detail -> debugLog.add(kind, detail = detail) })
     /**
      * The background model (Chi 2026-12-17): context summaries and memory formation run on a second conversation
      * over the loaded Gemma weights, between turns, with Gemini Nano as the fallback. On the phone only.
@@ -583,6 +583,7 @@ class AppGraph(val app: Application) {
     init {
         // How the process ended last time: native crash, ANR, low-memory kill.
         journal.start()
+        network.registerDefaultNetworkCallback()
         // A heavy model nobody asked for in 10 minutes is unloaded (#145); the next ask loads it again.
         // One failed release (native code) must not end the loop for the process lifetime (Gemini #145 F3, H7).
         appScope.launch {
@@ -598,6 +599,11 @@ class AppGraph(val app: Application) {
         // progress lines carry a percent sign and would flood the list, so they are skipped.
         gemma.state.drop(1).filter { '%' !in it }.onEach { debugLog.add("engine_state", EngineId.GEMMA.name, detail = it) }.launchIn(appScope)
         gguf.state.drop(1).filter { '%' !in it }.onEach { debugLog.add("engine_state", EngineId.GGUF.name, detail = it) }.launchIn(appScope)
+    }
+
+    /** Cleanly unregisters the single AppGraph-owned default network callback on teardown. */
+    fun unregisterNetworkCallback() {
+        network.unregisterNetworkCallback()
     }
 
     /** Emoji reactions on replies and the emoji lexicon (Memory > Reactions). */
