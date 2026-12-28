@@ -67,7 +67,11 @@ object Chunker {
  * without one returns null and retrieval stays off. Null must never be read as "no match".
  */
 fun interface Embedder {
+    /** Embed a question or any text with no document title (the query task). */
     suspend fun embed(text: String): FloatArray?
+
+    /** Embed a document chunk; [title] is the document name (the document task). */
+    suspend fun embedDocument(text: String, title: String?): FloatArray? = embed(text)
 }
 
 /** Cosine similarity of two vectors; 0 when either is empty or they differ in length. */
@@ -145,7 +149,7 @@ class Retriever(
             if (chunks.isEmpty()) continue
             for (chunk in chunks) {
                 if (pending.size >= maxChunks) break
-                val vector = embedder.embed("${document.name}\n${chunk.text}") ?: return 0
+                val vector = embedder.embedDocument("${document.name}\n${chunk.text}", document.name) ?: return 0
                 if (vector.isEmpty()) return 0
                 pending += chunk to vector
             }
