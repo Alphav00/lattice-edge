@@ -15,6 +15,10 @@ kotlin {
 }
 
 dependencies {
+    // The agent layer compiles a chain into the Runner's graph format, so the Runner's own types
+    // (RunnerGraph, NodeKind, RunLimits) are part of this module's API. The Runner is pure
+    // Kotlin/JVM and does not depend on :core, so there is no cycle.
+    api(project(":runner"))
     api(libs.kotlinx.coroutines.core)
     api(libs.kotlinx.serialization.json)
     api(libs.okhttp)
