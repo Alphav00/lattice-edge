@@ -197,6 +197,7 @@ class AgentLoopTest {
         val chain = Chain("c", "C", listOf(ChainStep.Tool("save", "remember", mapOf("note" to "[[probe]]"))))
         val events = loop(engine, runner).run(compile(chain), templates, mapOf("probe" to "milk")).toList()
         assertTrue(events.any { it is AgentEvent.PendingApproval })
+        assertEquals(42L, events.filterIsInstance<AgentEvent.PendingApproval>().first().requestId)
         assertTrue(events.none { it is AgentEvent.ToolRan })
         assertTrue(events.none { it == AgentEvent.Done })
     }
@@ -219,8 +220,14 @@ class AgentLoopTest {
         val chain = Chain("draft-and-save", "Draft", listOf(ChainStep.Model("m", tools = listOf("remember"))))
         val events = loop(engine, runner).run(compile(chain), templates, emptyMap()).toList()
         assertTrue(events.filterIsInstance<AgentEvent.PendingApproval>().isNotEmpty())
+        val pendingIdx = events.indexOfFirst { it is AgentEvent.PendingApproval }
+        assertTrue(pendingIdx >= 0)
+        val afterPending = events.drop(pendingIdx + 1)
+        assertTrue("Token after PendingApproval", afterPending.none { it is AgentEvent.Token })
+        assertTrue("ToolRan after PendingApproval", afterPending.none { it is AgentEvent.ToolRan })
         assertTrue(events.none { it == AgentEvent.Done })
         assertTrue(events.none { it is AgentEvent.ToolRan })
+        assertEquals(7L, events.filterIsInstance<AgentEvent.PendingApproval>().first().requestId)
     }
 
     @Test
