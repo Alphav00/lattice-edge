@@ -21,6 +21,7 @@ sealed interface AgentEvent {
     data class Token(val step: String, val text: String) : AgentEvent
     data class ToolAsked(val step: String, val name: String, val arguments: String) : AgentEvent
     data class ToolRan(val step: String, val name: String, val output: String) : AgentEvent
+    data class ToolRefused(val step: String, val name: String, val output: String) : AgentEvent
     data class Retrieved(val step: String, val count: Int) : AgentEvent
     data class Failed(val step: String, val message: String) : AgentEvent
     data object Done : AgentEvent
@@ -136,7 +137,8 @@ class AgentLoop(
                     } catch (e: Exception) {
                         "Tool ${step.toolName} failed: ${e.message ?: e.javaClass.simpleName}"
                     }
-                    emit(AgentEvent.ToolRan(step.id, step.toolName, output))
+                    if (isRefusal(output)) emit(AgentEvent.ToolRefused(step.id, step.toolName, output))
+                    else emit(AgentEvent.ToolRan(step.id, step.toolName, output))
                     output
                 }
             }
@@ -145,10 +147,6 @@ class AgentLoop(
         emit(AgentEvent.Done)
     }
 
-    /**
-     * One model step: stream the reply, report every tool call and its result, return the reply text.
-     * Null means the step failed and the failure was already reported.
-     */
     private suspend fun runModelStep(
         step: ChainStep.Model,
         probe: String,
@@ -167,7 +165,8 @@ class AgentLoop(
             onEvent = { event ->
                 when (event) {
                     is ChatEvent.ToolCall -> emitFn(AgentEvent.ToolAsked(step.id, event.name, event.argumentsJson))
-                    is ChatEvent.ToolResult -> emitFn(AgentEvent.ToolRan(step.id, event.name, event.output))
+                    is ChatEvent.ToolResult -> if (isRefusal(event.output)) emitFn(AgentEvent.ToolRefused(step.id, event.name, event.output))
+                        else emitFn(AgentEvent.ToolRan(step.id, event.name, event.output))
                     else -> Unit
                 }
             },
@@ -178,8 +177,6 @@ class AgentLoop(
             step.system.takeIf { it.isNotBlank() }?.let { ChatMsg(Role.SYSTEM, it) },
         )
         val messages = history + system + ChatMsg(Role.USER, probe)
-        // Fit the prompt to the engine's window, like every other chat path: a fenced file plus recalled
-        // notes plus history can be longer than a phone model takes. No window known means no fit.
         val windowTokens = engine.contextTokens
         val fitted = if (windowTokens != null && windowTokens > 0) {
             ContextBudget.fit(messages, ContextBudget.windowFor(windowTokens, engine.replyTokens)).history
@@ -209,6 +206,13 @@ class AgentLoop(
             return null
         }
         return text.toString()
+    }
+
+    private fun isRefusal(output: String): Boolean {
+        val lower = output.lowercase()
+        return "not done" in lower || "did not approve" in lower ||
+            "was not saved" in lower || "not saved" in lower || "blocked:" in lower ||
+            lower.contains(" failed") || lower.contains("denied")
     }
 
     private fun kindOf(step: ChainStep): String = when (step) {
