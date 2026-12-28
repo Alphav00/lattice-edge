@@ -15,6 +15,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.withTimeout
 
 sealed interface AgentEvent {
@@ -125,6 +126,7 @@ class AgentLoop(
                             } else if (isPendingApproval(output)) {
                                 val rid = pendingRequestId(output)
                                 if (rid == null) {
+                                    this@flow.emit(AgentEvent.PendingApproval(step.id, step.toolName, null))
                                     this@flow.emit(AgentEvent.Failed(step.id, "pending approval missing request id"))
                                     return@withTimeout
                                 }
@@ -160,7 +162,7 @@ class AgentLoop(
             emitFn(AgentEvent.ToolRan(step.id, binding.unbound.first(), "not offered: the model cannot bind it"))
         }
         var toolRefused: String? = null
-        var toolPending: Pair<String, String>? = null
+        var toolPending: Pair<String, Long?>? = null
         val dispatch = ToolDispatch(
             binding = binding,
             runner = runner,
@@ -174,13 +176,8 @@ class AgentLoop(
                         emitFn(AgentEvent.ToolRefused(step.id, event.name, event.output))
                     } else if (isPendingApproval(event.output)) {
                         val rid = pendingRequestId(event.output)
-                        if (rid == null) {
-                            toolRefused = event.output
-                            emitFn(AgentEvent.ToolRefused(step.id, event.name, event.output))
-                        } else {
-                            toolPending = event.name to event.output
-                            emitFn(AgentEvent.PendingApproval(step.id, event.name, rid))
-                        }
+                        toolPending = event.name to rid
+                        emitFn(AgentEvent.PendingApproval(step.id, event.name, rid))
                     } else emitFn(AgentEvent.ToolRan(step.id, event.name, event.output))
                     else -> Unit
                 }
@@ -200,13 +197,13 @@ class AgentLoop(
         }
         val text = StringBuilder()
         var failure: String? = null
-        engine.stream(fitted, binding.bound, TurnContext(toolBudget = runBudget)).collect { event ->
+        engine.stream(fitted, binding.bound, TurnContext(toolBudget = runBudget)).takeWhile { toolPending == null }.collect { event ->
             when (event) {
-                is ChatEvent.Token -> if (toolPending == null) {
+                is ChatEvent.Token -> {
                     text.append(event.text)
                     emitFn(AgentEvent.Token(step.id, event.text))
                 }
-                is ChatEvent.ToolCall -> if (toolPending == null) dispatch.call(event.name, event.argumentsJson)
+                is ChatEvent.ToolCall -> dispatch.call(event.name, event.argumentsJson)
                 is ChatEvent.Error -> failure = event.message
                 is ChatEvent.Thinking, is ChatEvent.Working, is ChatEvent.ToolResult, ChatEvent.Done -> Unit
             }
@@ -218,6 +215,9 @@ class AgentLoop(
         }
         val pending = toolPending
         if (pending != null) {
+            if (pending.second == null) {
+                emitFn(AgentEvent.Failed(step.id, "pending approval missing request id"))
+            }
             return null
         }
         val refused = toolRefused
