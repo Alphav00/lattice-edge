@@ -1,0 +1,175 @@
+package dev.lattice.edge.agent
+
+import android.net.Uri
+import dev.lattice.edge.engine.ChatEngine
+import dev.lattice.edge.model.ChatMsg
+import dev.lattice.edge.model.Role
+import dev.lattice.edge.tools.ToolRunner
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * The state of the agent screen, kept outside the Composable so it survives recomposition and
+ * rotation. Plain Kotlin: no AndroidX dependency is added for it.
+ */
+class AgentViewModel(
+    val deps: AgentDeps,
+    private val scope: CoroutineScope,
+) {
+    private val _task = MutableStateFlow(AgentTask.SUMMARY)
+    val task: StateFlow<AgentTask> = _task.asStateFlow()
+
+    private val _input = MutableStateFlow("")
+    val input: StateFlow<String> = _input.asStateFlow()
+
+    private val _picked = MutableStateFlow<PickedText?>(null)
+    val picked: StateFlow<PickedText?> = _picked.asStateFlow()
+
+    private val _running = MutableStateFlow(false)
+    val running: StateFlow<Boolean> = _running.asStateFlow()
+
+    private val _reply = MutableStateFlow("")
+    val reply: StateFlow<String> = _reply.asStateFlow()
+
+    private val _failure = MutableStateFlow<String?>(null)
+    val failure: StateFlow<String?> = _failure.asStateFlow()
+
+    private val _steps = MutableStateFlow<List<String>>(emptyList())
+    val steps: StateFlow<List<String>> = _steps.asStateFlow()
+
+    private val _history = MutableStateFlow<List<ChatMsg>>(emptyList())
+    val history: StateFlow<List<ChatMsg>> = _history.asStateFlow()
+
+    private var job: Job? = null
+
+    fun selectTask(t: AgentTask) {
+        _task.value = t
+        _steps.value = emptyList()
+        _reply.value = ""
+        _failure.value = null
+    }
+
+    fun setInput(s: String) {
+        _input.value = s
+    }
+
+    fun pick(uri: Uri) {
+        scope.launch {
+            val read = withContext(Dispatchers.IO) { AgentFiles.readPicked(deps.context, uri) }
+            when (read) {
+                is ReadResult.Ok -> {
+                    _picked.value = read.picked
+                    _failure.value = null
+                    _steps.value = emptyList()
+                    _steps.value = listOf("picked ${read.picked.name} (${read.picked.text.length} characters)")
+                }
+                is ReadResult.Refused -> {
+                    _picked.value = null
+                    _failure.value = read.reason
+                }
+            }
+        }
+    }
+
+    fun clear() {
+        job?.cancel()
+        job = null
+        _steps.value = emptyList()
+        _reply.value = ""
+        _failure.value = null
+        _running.value = false
+        _picked.value = null
+        _input.value = ""
+    }
+
+    fun cancel() {
+        job?.cancel()
+    }
+
+    fun run() {
+        val task = _task.value
+        val chain = AgentTasks.chain(task)
+        val compiled = ChainCompiler.compile(chain, deps.templates, AgentTasks.tools)
+        _steps.value = emptyList()
+        _reply.value = ""
+        _failure.value = null
+        _running.value = true
+        job = scope.launch {
+            try {
+                val retriever = if (task == AgentTask.SUMMARY) {
+                    val source = _picked.value
+                    if (source == null) {
+                        _failure.value = "Pick a file first."
+                        return@launch
+                    }
+                    _steps.value = _steps.value + "reading ${source.name}"
+                    val r = Retriever(deps.embedder)
+                    val indexed = withContext(Dispatchers.IO) {
+                        r.indexDocuments(listOf(Document(id = "picked", name = source.name, text = source.text)))
+                    }
+                    if (indexed == 0) {
+                        _failure.value = "This phone has no embedding model, so the file cannot be searched. Nothing was sent."
+                        return@launch
+                    }
+                    _steps.value = _steps.value + "indexed $indexed passages"
+                    r
+                } else {
+                    null
+                }
+                val questionText = when (task) {
+                    AgentTask.SUMMARY -> _input.value.ifBlank { "Summarise this document." }
+                    AgentTask.NOTES -> _input.value
+                    AgentTask.DRAFT -> _input.value
+                }
+                val start = when (task) {
+                    AgentTask.SUMMARY -> mapOf("question" to questionText)
+                    AgentTask.NOTES -> mapOf("question" to questionText)
+                    AgentTask.DRAFT -> mapOf("topic" to questionText)
+                }
+                if (task != AgentTask.SUMMARY && _input.value.isBlank()) {
+                    _failure.value = "Type the words the step needs first."
+                    return@launch
+                }
+                val loop = AgentLoop(
+                    engine = deps.engine,
+                    tools = AgentTasks.tools,
+                    runner = deps.runner,
+                    retriever = retriever,
+                )
+                loop.run(compiled, deps.templates, start, conversation = _history.value.toList()).collect { event ->
+                    when (event) {
+                        is AgentEvent.StepStarted -> _steps.value = _steps.value + "${event.step} (${event.kind}) started"
+                        is AgentEvent.Retrieved -> _steps.value = _steps.value + "${event.step}: ${event.count} passages"
+                        is AgentEvent.ToolAsked -> _steps.value = _steps.value + "${event.step}: asks the user for ${event.name}"
+                        is AgentEvent.ToolRan -> _steps.value = _steps.value + "${event.step}: ${event.name} says ${event.output.take(120)}"
+                        is AgentEvent.ToolRefused -> _steps.value = _steps.value + "${event.step}: ${event.name} refused: ${event.output.take(120)}"
+                        is AgentEvent.Token -> _reply.value = _reply.value + event.text
+                        is AgentEvent.Failed -> {
+                            _reply.value = ""
+                            _failure.value = event.message
+                            _steps.value = _steps.value + "${event.step}: stopped"
+                        }
+                        AgentEvent.Done -> {
+                            _steps.value = _steps.value + "done"
+                            _history.value = _history.value + ChatMsg(Role.USER, questionText)
+                            val r = _reply.value
+                            if (r.isNotBlank()) _history.value = _history.value + ChatMsg(Role.ASSISTANT, r)
+                        }
+                    }
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _failure.value = e.message ?: e.javaClass.simpleName
+            } finally {
+                _running.value = false
+            }
+        }
+    }
+}

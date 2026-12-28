@@ -1,0 +1,76 @@
+package dev.lattice.edge.agent
+
+import androidx.test.core.app.ApplicationProvider
+import dev.lattice.edge.engine.ChatEngine
+import dev.lattice.edge.model.EngineId
+import dev.lattice.edge.model.ChatEvent
+import dev.lattice.edge.model.ChatMsg
+import dev.lattice.edge.tools.ToolRunner
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class AgentViewModelTest {
+    private fun newVm() = AgentViewModel(
+        deps = AgentDeps(
+            context = ApplicationProvider.getApplicationContext(),
+            engine = object : ChatEngine {
+                override val id = EngineId.GEMMA
+                override suspend fun available() = true
+                override fun stream(history: List<ChatMsg>, tools: List<dev.lattice.edge.model.ToolSpec>) =
+                    kotlinx.coroutines.flow.emptyFlow<ChatEvent>()
+            },
+            runner = ToolRunner { _, _ -> "ok" },
+            templates = InMemoryTemplateStore(emptyList()),
+            embedder = AicoreEmbedder(),
+        ),
+        scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined),
+    )
+
+    @Test fun starts_on_summary_task() = runBlocking {
+        val vm = newVm()
+        assertEquals(AgentTask.SUMMARY, vm.task.first())
+        assertEquals("", vm.input.first())
+        assertNull(vm.picked.first())
+        assertTrue(!vm.running.first())
+        assertTrue(vm.steps.first().isEmpty())
+        assertTrue(vm.history.first().isEmpty())
+    }
+
+    @Test fun select_task_changes_task_and_clears_steps() = runBlocking {
+        val vm = newVm()
+        vm.selectTask(AgentTask.NOTES)
+        assertEquals(AgentTask.NOTES, vm.task.first())
+        assertTrue(vm.steps.first().isEmpty())
+        assertEquals("", vm.reply.first())
+        assertNull(vm.failure.first())
+    }
+
+    @Test fun set_input_updates_input() = runBlocking {
+        val vm = newVm()
+        vm.setInput("hello")
+        assertEquals("hello", vm.input.first())
+    }
+
+    @Test fun clear_resets_all_state() = runBlocking {
+        val vm = newVm()
+        vm.selectTask(AgentTask.NOTES)
+        vm.setInput("hello")
+        vm.clear()
+        assertEquals(AgentTask.NOTES, vm.task.first()) // task stays
+        assertEquals("", vm.input.first())
+        assertNull(vm.picked.first())
+        assertEquals("", vm.reply.first())
+        assertNull(vm.failure.first())
+        assertTrue(vm.steps.first().isEmpty())
+        assertTrue(!vm.running.first())
+    }
+}

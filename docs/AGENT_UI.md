@@ -27,6 +27,10 @@ confirmation for anything with a side effect, and no text stored that the user d
 The exit test of each sprint is a command whose real output goes in the PR body. A sprint is not
 done when the code compiles; it is done when its test line prints `BUILD SUCCESSFUL`.
 
+### State
+
+The agent screen keeps no state in the Composable. A plain Kotlin holder (`AgentViewModel`) owns the task, input, picked file, running flag, reply, failure, step list and history. The screen reads it through StateFlow and delegates taps to it. This keeps the state across recomposition and rotation.
+
 ## The three journeys, as taps on the Pixel
 
 Every journey starts with the app already installed and the keyboard untouched.
