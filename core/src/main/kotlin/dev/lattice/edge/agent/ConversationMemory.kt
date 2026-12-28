@@ -78,7 +78,7 @@ object ConversationMemory {
             val answered = exchange.dropWhile { it !== exchange.first { m -> m.role == Role.USER } }
                 .firstOrNull { it.role == Role.ASSISTANT }?.content?.trim().orEmpty()
             val line = buildString {
-                append("- Chi asked: ").append(cut(asked, policy.lineMaxChars))
+                append("- User asked: ").append(cut(asked, policy.lineMaxChars))
                 if (answered.isNotEmpty()) append("; you answered: ").append(cut(answered, policy.lineMaxChars))
             }
             lines += line
