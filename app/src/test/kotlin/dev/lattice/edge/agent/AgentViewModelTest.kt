@@ -100,4 +100,43 @@ class AgentViewModelTest {
         kotlinx.coroutines.withTimeout(2000) { while (vm.running.value) kotlinx.coroutines.delay(10) }
         assertTrue(!vm.running.value)
     }
+
+    @Test fun a_pending_approval_step_line_appears_once_and_changes_text() = runBlocking {
+        val vm = AgentViewModel(
+            deps = AgentDeps(
+                context = ApplicationProvider.getApplicationContext(),
+                engine = object : ChatEngine {
+                    override val id = EngineId.GEMMA
+                    override suspend fun available() = true
+                    override fun stream(history: List<ChatMsg>, tools: List<dev.lattice.edge.model.ToolSpec>) =
+                        kotlinx.coroutines.flow.flow<ChatEvent> {
+                            emit(ChatEvent.Token("Buy oat milk."))
+                            emit(ChatEvent.Done)
+                        }
+                    override fun stream(history: List<ChatMsg>, tools: List<dev.lattice.edge.model.ToolSpec>, turn: dev.lattice.edge.engine.TurnContext) =
+                        kotlinx.coroutines.flow.flow<ChatEvent> {
+                            emit(ChatEvent.Token("Buy oat milk."))
+                            emit(ChatEvent.Done)
+                        }
+                },
+                runner = object : ToolRunner {
+                    override suspend fun run(name: String, argumentsJson: String): String =
+                        "PENDING_APPROVAL: tool=$name requestId=42 status=QUEUED receipt=r"
+                    override suspend fun runOnDevice(name: String, argumentsJson: String): String = run(name, argumentsJson)
+                    override suspend fun runWithContext(name: String, argumentsJson: String, context: dev.lattice.edge.tools.ToolExecutionContext): String = run(name, argumentsJson)
+                },
+                templates = InMemoryTemplateStore(StarterTemplates.all),
+                embedder = AicoreEmbedder(),
+            ),
+            scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined),
+        )
+        vm.selectTask(AgentTask.DRAFT)
+        vm.setInput("milk")
+        vm.run()
+        kotlinx.coroutines.withTimeout(5000) { while (vm.running.value) kotlinx.coroutines.delay(10) }
+        val steps = vm.steps.value
+        assertEquals(1, steps.count { it.contains("no longer waiting for a tap") })
+        assertEquals(0, steps.count { it.endsWith("waiting for your tap") })
+        assertTrue(steps.any { it.contains("no longer waiting for a tap") })
+    }
 }
