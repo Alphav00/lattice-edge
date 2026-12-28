@@ -314,8 +314,10 @@ class ConfirmationBroker(
                 inflightByKey.remove(req.callKey, req)
                 // One approval for this call's exact content; the waiting call (or the next identical one) uses it up.
                 if (allow) {
-                    approvals.grant(req.callKey, req.sessionId, clock())
-                    recentCallKeys[req.id] = req.callKey to clock()
+                    val now = clock()
+                    sweepRecentCallKeys(now)
+                    approvals.grant(req.callKey, req.sessionId, now)
+                    recentCallKeys[req.id] = req.callKey to now
                 } else {
                     approvals.revoke(req.callKey)
                 }
@@ -333,12 +335,20 @@ class ConfirmationBroker(
     fun supersede(id: Long?) {
         synchronized(answerLock) {
             val now = clock()
-            recentCallKeys.values.removeIf { now - it.second > approvalTtlMs }
+            sweepRecentCallKeys(now)
             if (id == null) {
-                // No id to target: revoke every grant we still hold a link for, so an unparsable
-                // marker cannot leave a live approval behind.
+                // No id to target: clear every queued request and revoke every grant we hold a link
+                // for, so an unparsable marker cannot leave anything queued or granted behind.
+                for (req in queued.values.toList()) {
+                    queued.remove(req.id)
+                    inflightByKey.remove(req.callKey, req)
+                    approvals.revoke(req.callKey)
+                    req.answered.set(true)
+                    if (!req.answer.isCompleted) req.answer.complete(false)
+                }
                 for ((key, _) in recentCallKeys.values) approvals.revoke(key)
                 recentCallKeys.clear()
+                syncPendingStates()
                 return
             }
             val req = queued.remove(id) ?: _pending.value?.takeIf { it.id == id }
@@ -372,6 +382,7 @@ class ConfirmationBroker(
     private fun pruneExpired(now: Long) {
         approvals.pruneExpired(now)
         synchronized(answerLock) {
+            sweepRecentCallKeys(now)
             val expired = queued.values.filter { now - it.createdAtMs > approvalTtlMs }
             if (expired.isNotEmpty()) {
                 for (req in expired) {
@@ -388,6 +399,10 @@ class ConfirmationBroker(
         val ordered = queued.values.sortedBy { it.id }
         _queuedRequests.value = ordered
         _pending.value = ordered.firstOrNull()
+    }
+
+    private fun sweepRecentCallKeys(now: Long) {
+        recentCallKeys.entries.removeIf { now - it.value.second > approvalTtlMs }
     }
 
     private fun recordReceipt(
