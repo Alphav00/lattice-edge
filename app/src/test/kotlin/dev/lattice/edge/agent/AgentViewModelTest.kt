@@ -1,1 +1,103 @@
-cGFja2FnZSBkZXYubGF0dGljZS5lZGdlLmFnZW50CgppbXBvcnQgYW5kcm9pZHgudGVzdC5jb3JlLmFwcC5BcHBsaWNhdGlvblByb3ZpZGVyCmltcG9ydCBkZXYubGF0dGljZS5lZGdlLmVuZ2luZS5DaGF0RW5naW5lCmltcG9ydCBkZXYubGF0dGljZS5lZGdlLm1vZGVsLkVuZ2luZUlkCmltcG9ydCBkZXYubGF0dGljZS5lZGdlLm1vZGVsLkNoYXRFdmVudAppbXBvcnQgZGV2LmxhdHRpY2UuZWRnZS5tb2RlbC5DaGF0TXNnCmltcG9ydCBkZXYubGF0dGljZS5lZGdlLnRvb2xzLlRvb2xSdW5uZXIKaW1wb3J0IGtvdGxpbnguY29yb3V0aW5lcy5mbG93LmZpcnN0CmltcG9ydCBrb3RsaW54LmNvcm91dGluZXMucnVuQmxvY2tpbmcKaW1wb3J0IG9yZy5qdW5pdC5Bc3NlcnQuYXNzZXJ0RXF1YWxzCmltcG9ydCBvcmcuanVuaXQuQXNzZXJ0LmFzc2VydE51bGwKaW1wb3J0IG9yZy5qdW5pdC5Bc3NlcnQuYXNzZXJ0VHJ1ZQppbXBvcnQgb3JnLmp1bml0LlRlc3QKaW1wb3J0IG9yZy5qdW5pdC5ydW5uZXIuUnVuV2l0aAppbXBvcnQgb3JnLnJvYm9sZWN0cmljLlJvYm9sZWN0cmljVGVzdFJ1bm5lcgppbXBvcnQgb3JnLnJvYm9sZWN0cmljLmFubm90YXRpb24uQ29uZmlnCgpAUnVuV2l0aChSb2JvbGVjdHJpY1Rlc3RSdW5uZXI6OmNsYXNzKQpAQ29uZmlnKHNkayA9IFszNF0pCmNsYXNzIEFnZW50Vmlld01vZGVsVGVzdCB7CiAgICBwcml2YXRlIGZ1biBuZXdWbSgpID0gQWdlbnRWaWV3TW9kZWwoCiAgICAgICAgZGVwcyA9IEFnZW50RGVwcygKICAgICAgICAgICAgY29udGV4dCA9IEFwcGxpY2F0aW9uUHJvdmlkZXIuZ2V0QXBwbGljYXRpb25Db250ZXh0KCksCiAgICAgICAgICAgIGVuZ2luZSA9IG9iamVjdCA6IENoYXRFbmdpbmUgewogICAgICAgICAgICAgICAgb3ZlcnJpZGUgdmFsIGlkID0gRW5naW5lSWQuR0VNTUEKICAgICAgICAgICAgICAgIG92ZXJyaWRlIHN1c3BlbmQgZnVuIGF2YWlsYWJsZSgpID0gdHJ1ZQogICAgICAgICAgICAgICAgb3ZlcnJpZGUgZnVuIHN0cmVhbShoaXN0b3J5OiBMaXN0PENoYXRNc2c+LCB0b29sczogTGlzdDxkZXYubGF0dGljZS5lZGdlLm1vZGVsLlRvb2xTcGVjPikgPQogICAgICAgICAgICAgICAgICAgIGtvdGxpbnguY29yb3V0aW5lcy5mbG93LmVtcHR5RmxvdzxDaGF0RXZlbnQ+KCkKICAgICAgICAgICAgfSwKICAgICAgICAgICAgcnVubmVyID0gVG9vbFJ1bm5lciB7IF8sIF8gLT4gIm9rIiB9LAogICAgICAgICAgICB0ZW1wbGF0ZXMgPSBJbk1lbW9yeVRlbXBsYXRlU3RvcmUoZW1wdHlMaXN0KCkpLAogICAgICAgICAgICBlbWJlZGRlciA9IEFpY29yZUVtYmVkZGVyKCksCiAgICAgICAgKSwKICAgICAgICBzY29wZSA9IGtvdGxpbnguY29yb3V0aW5lcy5Db3JvdXRpbmVTY29wZShrb3RsaW54LmNvcm91dGluZXMuRGlzcGF0Y2hlcnMuVW5jb25maW5lZCksCiAgICApCgogICAgQFRlc3QgZnVuIHN0YXJ0c19vbl9zdW1tYXJ5X3Rhc2soKSA9IHJ1bkJsb2NraW5nIHsKICAgICAgICB2YWwgdm0gPSBuZXdWbSgpCiAgICAgICAgYXNzZXJ0RXF1YWxzKEFnZW50VGFzay5TVU1NQVJZLCB2bS50YXNrLmZpcnN0KCkpCiAgICAgICAgYXNzZXJ0RXF1YWxzKCIiLCB2bS5pbnB1dC5maXJzdCgpKQogICAgICAgIGFzc2VydE51bGwodm0ucGlja2VkLmZpcnN0KCkpCiAgICAgICAgYXNzZXJ0VHJ1ZSghdm0ucnVubmluZy5maXJzdCgpKQogICAgICAgIGFzc2VydFRydWUodm0uc3RlcHMuZmlyc3QoKS5pc0VtcHR5KCkpCiAgICAgICAgYXNzZXJ0VHJ1ZSh2bS5oaXN0b3J5LmZpcnN0KCkuaXNFbXB0eSgpKQogICAgfQoKICAgIEBUZXN0IGZ1biBzZWxlY3RfdGFza19jaGFuZ2VzX3Rhc2tfYW5kX2NsZWFyc19zdGVwcygpID0gcnVuQmxvY2tpbmcgewogICAgICAgIHZhbCB2bSA9IG5ld1ZtKCkKICAgICAgICB2bS5zZWxlY3RUYXNrKEFnZW50VGFzay5OT1RFUykKICAgICAgICBhc3NlcnRFcXVhbHMoQWdlbnRUYXNrLk5PVEVTLCB2bS50YXNrLmZpcnN0KCkpCiAgICAgICAgYXNzZXJ0VHJ1ZSh2bS5zdGVwcy5maXJzdCgpLmlzRW1wdHkoKSkKICAgICAgICBhc3NlcnRFcXVhbHMoIiIsIHZtLnJlcGx5LmZpcnN0KCkpCiAgICAgICAgYXNzZXJ0TnVsbCh2bS5mYWlsdXJlLmZpcnN0KCkpCiAgICB9CgogICAgQFRlc3QgZnVuIHNldF9pbnB1dF91cGRhdGVzX2lucHV0KCkgPSBydW5CbG9ja2luZyB7CiAgICAgICAgdmFsIHZtID0gbmV3Vm0oKQogICAgICAgIHZtLnNldElucHV0KCJoZWxsbyIpCiAgICAgICAgYXNzZXJ0RXF1YWxzKCJoZWxsbyIsIHZtLmlucHV0LmZpcnN0KCkpCiAgICB9CgogICAgQFRlc3QgZnVuIGNsZWFyX3Jlc2V0c19hbGxfc3RhdGUoKSA9IHJ1bkJsb2NraW5nIHsKICAgICAgICB2YWwgdm0gPSBuZXdWbSgpCiAgICAgICAgdm0uc2VsZWN0VGFzayhBZ2VudFRhc2suTk9URVMpCiAgICAgICAgdm0uc2V0SW5wdXQoImhlbGxvIikKICAgICAgICB2bS5jbGVhcigpCiAgICAgICAgYXNzZXJ0RXF1YWxzKEFnZW50VGFzay5OT1RFUywgdm0udGFzay5maXJzdCgpKSAvLyB0YXNrIHN0YXlzCiAgICAgICAgYXNzZXJ0RXF1YWxzKCIiLCB2bS5pbnB1dC5maXJzdCgpKQogICAgICAgIGFzc2VydE51bGwodm0ucGlja2VkLmZpcnN0KCkpCiAgICAgICAgYXNzZXJ0RXF1YWxzKCIiLCB2bS5yZXBseS5maXJzdCgpKQogICAgICAgIGFzc2VydE51bGwodm0uZmFpbHVyZS5maXJzdCgpKQogICAgICAgIGFzc2VydFRydWUodm0uc3RlcHMuZmlyc3QoKS5pc0VtcHR5KCkpCiAgICAgICAgYXNzZXJ0VHJ1ZSghdm0ucnVubmluZy5maXJzdCgpKQogICAgfQp9Cg==
+package dev.lattice.edge.agent
+
+import androidx.test.core.app.ApplicationProvider
+import dev.lattice.edge.engine.ChatEngine
+import dev.lattice.edge.model.EngineId
+import dev.lattice.edge.model.ChatEvent
+import dev.lattice.edge.model.ChatMsg
+import dev.lattice.edge.tools.ToolRunner
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class AgentViewModelTest {
+    private fun newVm() = AgentViewModel(
+        deps = AgentDeps(
+            context = ApplicationProvider.getApplicationContext(),
+            engine = object : ChatEngine {
+                override val id = EngineId.GEMMA
+                override suspend fun available() = true
+                override fun stream(history: List<ChatMsg>, tools: List<dev.lattice.edge.model.ToolSpec>) =
+                    kotlinx.coroutines.flow.emptyFlow<ChatEvent>()
+            },
+            runner = ToolRunner { _, _ -> "ok" },
+            templates = InMemoryTemplateStore(emptyList()),
+            embedder = AicoreEmbedder(),
+        ),
+        scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined),
+    )
+
+    @Test fun starts_on_summary_task() = runBlocking {
+        val vm = newVm()
+        assertEquals(AgentTask.SUMMARY, vm.task.first())
+        assertEquals("", vm.input.first())
+        assertNull(vm.picked.first())
+        assertTrue(!vm.running.first())
+        assertTrue(vm.steps.first().isEmpty())
+        assertTrue(vm.history.first().isEmpty())
+    }
+
+    @Test fun select_task_changes_task_and_clears_steps() = runBlocking {
+        val vm = newVm()
+        vm.selectTask(AgentTask.NOTES)
+        assertEquals(AgentTask.NOTES, vm.task.first())
+        assertTrue(vm.steps.first().isEmpty())
+        assertEquals("", vm.reply.first())
+        assertNull(vm.failure.first())
+    }
+
+    @Test fun set_input_updates_input() = runBlocking {
+        val vm = newVm()
+        vm.setInput("hello")
+        assertEquals("hello", vm.input.first())
+    }
+
+    @Test fun clear_resets_all_state() = runBlocking {
+        val vm = newVm()
+        vm.selectTask(AgentTask.NOTES)
+        vm.setInput("hello")
+        vm.clear()
+        assertEquals(AgentTask.NOTES, vm.task.first()) // task stays
+        assertEquals("", vm.input.first())
+        assertNull(vm.picked.first())
+        assertEquals("", vm.reply.first())
+        assertNull(vm.failure.first())
+        assertTrue(vm.steps.first().isEmpty())
+        assertTrue(!vm.running.first())
+    }
+
+    @Test fun stop_cancels_the_running_loop() = runBlocking {
+        val vm = AgentViewModel(
+            deps = AgentDeps(
+                context = ApplicationProvider.getApplicationContext(),
+                engine = object : ChatEngine {
+                    override val id = EngineId.GEMMA
+                    override suspend fun available() = true
+                    override fun stream(history: List<ChatMsg>, tools: List<dev.lattice.edge.model.ToolSpec>) =
+                        kotlinx.coroutines.flow.flow<ChatEvent> { kotlinx.coroutines.delay(Long.MAX_VALUE) }
+                    override fun stream(history: List<ChatMsg>, tools: List<dev.lattice.edge.model.ToolSpec>, turn: dev.lattice.edge.engine.TurnContext) =
+                        kotlinx.coroutines.flow.flow<ChatEvent> { kotlinx.coroutines.delay(Long.MAX_VALUE) }
+                },
+                runner = ToolRunner { _, _ -> "ok" },
+                templates = InMemoryTemplateStore(StarterTemplates.all),
+                embedder = AicoreEmbedder(),
+            ),
+            scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default),
+        )
+        vm.selectTask(AgentTask.NOTES)
+        vm.setInput("hi")
+        vm.run()
+        kotlinx.coroutines.withTimeout(2000) { while (!vm.running.value) kotlinx.coroutines.delay(10) }
+        vm.cancel()
+        kotlinx.coroutines.withTimeout(2000) { while (vm.running.value) kotlinx.coroutines.delay(10) }
+        assertTrue(!vm.running.value)
+    }
+}

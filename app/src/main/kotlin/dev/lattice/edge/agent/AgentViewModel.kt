@@ -70,7 +70,7 @@ class AgentViewModel(
                     _picked.value = read.picked
                     _failure.value = null
                     _steps.value = emptyList()
-                    _steps.value = listOf("picked ${read.picked.name} (${read.picked.text.length} characters)")
+                    _steps.value = listOf("picked ${read.picked.name} (${read.picked.text.length} characters)" + if (read.picked.truncated) " (truncated)" else "")
                 }
                 is ReadResult.Refused -> {
                     _picked.value = null
@@ -157,7 +157,7 @@ class AgentViewModel(
                         is AgentEvent.Token -> _reply.value = _reply.value + event.text
                         is AgentEvent.Failed -> {
                             _reply.value = ""
-                            _failure.value = "Something went wrong. Try again."
+                            _failure.value = event.message.ifBlank { "Something went wrong. Try again." }
                             _steps.value = _steps.value + "${event.step}: stopped"
                         }
                         AgentEvent.Done -> {
@@ -171,7 +171,7 @@ class AgentViewModel(
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _failure.value = "Something went wrong. Try again."
+                _failure.value = e.message?.ifBlank { null } ?: "Something went wrong. Try again."
             } finally {
                 _running.value = false
             }
