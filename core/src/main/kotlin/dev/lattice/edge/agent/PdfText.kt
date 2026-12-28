@@ -35,6 +35,12 @@ object PdfText {
     /** The largest inflated content stream this build reads, in bytes (16 MB). */
     const val MAX_STREAM_BYTES = 16 * 1024 * 1024
 
+    /** The most content streams (pages) this build reads from one PDF. */
+    const val MAX_PAGES = 50
+
+    /** The most text, in characters, this build keeps from one PDF. */
+    const val MAX_TOTAL_CHARS = 1_000_000
+
     fun extract(bytes: ByteArray): PdfTextResult {
         if (bytes.size < 8 || !looksLikePdf(bytes)) {
             return PdfTextResult.NoText("not a PDF file")
@@ -44,12 +50,27 @@ object PdfText {
         val whole = String(bytes, Charsets.ISO_8859_1)
         val out = StringBuilder()
         var streamsWithText = 0
-        for (stream in contentStreams(whole, bytes)) {
+        var totalChars = 0
+        var truncated = false
+        val streams = contentStreams(whole, bytes)
+        for ((i, stream) in streams.withIndex()) {
+            if (i >= MAX_PAGES) {
+                truncated = true
+                break
+            }
             val content = decodeText(stream)
             if (content.isBlank()) continue
+            if (totalChars + content.length > MAX_TOTAL_CHARS) {
+                truncated = true
+                break
+            }
             out.append(content)
             if (out.isNotEmpty() && !out.endsWith("\n")) out.append('\n')
             streamsWithText++
+            totalChars += content.length
+        }
+        if (truncated) {
+            out.append("\n[truncated: document exceeded the page or size cap]")
         }
         val text = tidy(out.toString())
         if (text.isBlank()) return PdfTextResult.NoText(NO_TEXT)
@@ -125,11 +146,6 @@ object PdfText {
         }
     }
 
-    /**
-     * Walks the content stream and keeps only what a page shows as text: the string operands of
-     * `Tj`, `TJ`, `'` and `"`, with a line break at every position change (`Td`, `TD`, `T*`) and a
-     * space where the `TJ` array's kerning is wide enough to separate two words.
-     */
     private fun showText(content: String): String {
         val out = StringBuilder()
         val operand = StringBuilder()
@@ -162,7 +178,7 @@ object PdfText {
                     val read = readHex(content, i)
                     if (read != null) {
                         if (inArray) array.append(read.first) else operand.append(read.first)
-                        i = read.second
+                        i++
                     } else {
                         i++
                     }
@@ -220,7 +236,7 @@ object PdfText {
     }
 
     /** A `( )` string: its text and the index after the closing bracket. Null when it never closes. */
-    private fun readLiteral(content: String, open: Int): Pair<String, Int>? {
+    private fun readLiteral(content: String, outerOpen: Int): Pair<String, Int>? {
         val out = StringBuilder()
         var i = open + 1
         while (i < content.length) {
@@ -253,7 +269,7 @@ object PdfText {
                     }
                     i++
                 }
-                ')' -> return out.toString() to i + 1
+                ')' -> return out.toString() to (i + 1)
                 else -> {
                     out.append(c)
                     i++
@@ -281,10 +297,9 @@ object PdfText {
                 String(bytes, 2, bytes.size - 2, Charsets.UTF_16BE)
             else -> String(bytes, Charsets.ISO_8859_1)
         }
-        return text to close + 1
+        return text to (close + 1)
     }
 
-    /** One line per shown line, no runs of blank lines, no trailing spaces. */
     private fun tidy(raw: String): String {
         val lines = raw.split('\n', '\r').map { it.trimEnd() }
         val out = StringBuilder()
