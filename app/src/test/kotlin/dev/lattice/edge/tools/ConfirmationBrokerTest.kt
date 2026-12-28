@@ -287,4 +287,39 @@ class ConfirmationBrokerTest {
         assertFalse(later.allowed)
         assertEquals(ConfirmationStatus.PENDING_QUEUED, later.status)
     }
+
+    @Test fun a_pending_marker_without_an_id_leaves_no_queued_request_and_no_grant() = runTest {
+        val broker = ConfirmationBroker(approvalTtlMs = 60_000L)
+        broker.uiVisible(true)
+        val asked = broker.confirmWithOutcome("open_url", "Open https://example.com", "s-1", rpcWaitMs = 5L)
+        assertEquals(ConfirmationStatus.PENDING_QUEUED, asked.status)
+        // A grant lands just before the run ends without a usable id.
+        broker.answer(asked.requestId!!, true)
+        broker.supersede(null)
+        assertEquals(0, broker.queuedRequests.value.size)
+        assertNull(broker.pending.value)
+        // The grant is revoked: the next identical call is not cached.
+        val later = broker.confirmWithOutcome("open_url", "Open https://example.com", "s-1", rpcWaitMs = 5L)
+        assertFalse(later.allowed)
+        assertEquals(ConfirmationStatus.PENDING_QUEUED, later.status)
+    }
+
+    @Test fun old_recent_call_keys_entries_are_dropped() = runTest {
+        var now = 1_000L
+        val broker = ConfirmationBroker(approvalTtlMs = 100L, clock = { now })
+        broker.uiVisible(true)
+        val asked = broker.confirmWithOutcome("open_url", "Open https://example.com", "s-1", rpcWaitMs = 5L)
+        broker.answer(asked.requestId!!, true)
+        // Advance beyond the TTL so the entry becomes old.
+        now = 1_000L + 200L
+        // Trigger a sweep by answering a fresh request.
+        val asked2 = broker.confirmWithOutcome("open_url2", "Open https://example.com/2", "s-1", rpcWaitMs = 5L)
+        broker.answer(asked2.requestId!!, true)
+        val field = broker.javaClass.getDeclaredField("recentCallKeys")
+        field.isAccessible = true
+        @Suppress("UNCHECKED_CAST")
+        val map = field.get(broker) as Map<Long, Any>
+        assertFalse(map.containsKey(asked.requestId))
+        assertTrue(map.containsKey(asked2.requestId))
+    }
 }
