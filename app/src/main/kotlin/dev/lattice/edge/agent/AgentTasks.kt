@@ -29,6 +29,7 @@ object AgentTasks {
             ChainStep.Prompt("fill", "file-summary", mapOf("document" to "[[probe]]")),
             ChainStep.Model("ask"),
         ),
+        inputs = listOf("question"),
     )
 
     val NOTES = Chain(
@@ -39,6 +40,7 @@ object AgentTasks {
             ChainStep.Prompt("fill", "notes-answer", mapOf("notes" to "[[probe]]")),
             ChainStep.Model("ask"),
         ),
+        inputs = listOf("question"),
     )
 
     val DRAFT = Chain(
@@ -49,6 +51,7 @@ object AgentTasks {
             ChainStep.Model("ask"),
             ChainStep.Tool("save", LocalTools.REMEMBER, mapOf("note" to "[[probe]]")),
         ),
+        inputs = listOf("topic"),
     )
 
     fun chain(task: AgentTask): Chain = when (task) {
