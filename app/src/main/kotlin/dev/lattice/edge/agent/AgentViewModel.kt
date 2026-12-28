@@ -50,9 +50,12 @@ class AgentViewModel(
 
     fun selectTask(t: AgentTask) {
         _task.value = t
+        _input.value = ""
+        _picked.value = null
         _steps.value = emptyList()
         _reply.value = ""
         _failure.value = null
+        _history.value = emptyList()
     }
 
     fun setInput(s: String) {
@@ -86,6 +89,7 @@ class AgentViewModel(
         _running.value = false
         _picked.value = null
         _input.value = ""
+        _history.value = emptyList()
     }
 
     fun cancel() {
@@ -93,6 +97,7 @@ class AgentViewModel(
     }
 
     fun run() {
+        if (_running.value) return
         val task = _task.value
         val chain = AgentTasks.chain(task)
         val compiled = ChainCompiler.compile(chain, deps.templates, AgentTasks.tools)
@@ -117,7 +122,7 @@ class AgentViewModel(
                         _failure.value = "This phone has no embedding model, so the file cannot be searched. Nothing was sent."
                         return@launch
                     }
-                    _steps.value = _steps.value + "indexed $indexed passages"
+                    _steps.value = _steps.value + "indexed $indexed passages" + if (r.truncated) " (truncated)" else ""
                     r
                 } else {
                     null
@@ -152,7 +157,7 @@ class AgentViewModel(
                         is AgentEvent.Token -> _reply.value = _reply.value + event.text
                         is AgentEvent.Failed -> {
                             _reply.value = ""
-                            _failure.value = event.message
+                            _failure.value = "Something went wrong. Try again."
                             _steps.value = _steps.value + "${event.step}: stopped"
                         }
                         AgentEvent.Done -> {
@@ -166,7 +171,7 @@ class AgentViewModel(
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _failure.value = e.message ?: e.javaClass.simpleName
+                _failure.value = "Something went wrong. Try again."
             } finally {
                 _running.value = false
             }
