@@ -158,6 +158,22 @@ class AppGraph(val app: Application) {
         webSearch = { query -> searchOnSearxng(query) },
     )
 
+    /** One template library for the whole app, so two screens cannot hold divergent copies. */
+    private val agentTemplates by lazy { dev.lattice.edge.agent.AgentFiles.templates(app) }
+
+    /**
+     * The agent screen's dependencies, in one place, so a later rebase touches one small block.
+     * Built once: the embedder holds the phone's model handle, so a new copy per call would re-acquire it.
+     */
+    val agentDeps: dev.lattice.edge.agent.AgentDeps by lazy {
+        dev.lattice.edge.agent.AgentDeps(
+            context = app,
+            engine = gemma,
+            runner = toolRunner,
+            templates = agentTemplates,
+        )
+    }
+
     private suspend fun inspectRunnerStatus(threadId: String): String = withContext(Dispatchers.IO) {
         val dir = File(app.filesDir, "runner")
         if (!dir.isDirectory) return@withContext "runner_status: thread=$threadId status=EMPTY records=0 (no runner directory yet)"
