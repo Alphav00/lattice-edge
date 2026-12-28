@@ -34,6 +34,7 @@ class AgentDeps(
     val runner: ToolRunner,
     val templates: TemplateStore,
     val embedder: AicoreEmbedder = AicoreEmbedder(),
+    val broker: dev.lattice.edge.tools.ConfirmationBroker? = null,
 )
 
 @Composable
@@ -45,6 +46,7 @@ fun AgentScreen(vm: AgentViewModel, onBack: () -> Unit) {
     val reply by vm.reply.collectAsState()
     val failure by vm.failure.collectAsState()
     val steps by vm.steps.collectAsState()
+    val pendingApproval by vm.pendingApproval.collectAsState()
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) vm.pick(uri)
@@ -124,6 +126,10 @@ fun AgentScreen(vm: AgentViewModel, onBack: () -> Unit) {
 
             failure?.let {
                 Text("! $it", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyLarge)
+            }
+
+            pendingApproval?.let {
+                Text("Waiting for your tap: ${it.tool}", style = MaterialTheme.typography.bodyLarge)
             }
 
             if (reply.isNotBlank()) {
