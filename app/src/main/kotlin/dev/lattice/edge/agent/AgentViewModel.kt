@@ -40,6 +40,9 @@ class AgentViewModel(
     private val _failure = MutableStateFlow<String?>(null)
     val failure: StateFlow<String?> = _failure.asStateFlow()
 
+    private val _pendingApproval = MutableStateFlow<PendingApproval?>(null)
+    val pendingApproval: StateFlow<PendingApproval?> = _pendingApproval.asStateFlow()
+
     private val _steps = MutableStateFlow<List<String>>(emptyList())
     val steps: StateFlow<List<String>> = _steps.asStateFlow()
 
@@ -56,6 +59,7 @@ class AgentViewModel(
         _reply.value = ""
         _failure.value = null
         _history.value = emptyList()
+        _pendingApproval.value = null
     }
 
     fun setInput(s: String) {
@@ -87,6 +91,7 @@ class AgentViewModel(
         _reply.value = ""
         _failure.value = null
         _running.value = false
+        _pendingApproval.value = null
         _picked.value = null
         _input.value = ""
         _history.value = emptyList()
@@ -104,6 +109,7 @@ class AgentViewModel(
         _steps.value = emptyList()
         _reply.value = ""
         _failure.value = null
+        _pendingApproval.value = null
         _running.value = true
         job = scope.launch {
             try {
@@ -154,6 +160,11 @@ class AgentViewModel(
                         is AgentEvent.ToolAsked -> _steps.value = _steps.value + "${event.step}: asks the user for ${event.name}"
                         is AgentEvent.ToolRan -> _steps.value = _steps.value + "${event.step}: ${event.name} says ${event.output.take(120)}"
                         is AgentEvent.ToolRefused -> _steps.value = _steps.value + "${event.step}: ${event.name} refused: ${event.output.take(120)}"
+                        is AgentEvent.PendingApproval -> {
+                            _pendingApproval.value = PendingApproval(event.step, event.name, event.requestId)
+                            _steps.value = _steps.value + "${event.step}: ${event.name} waiting for your tap"
+                            deps.broker?.supersede(event.requestId)
+                        }
                         is AgentEvent.Token -> _reply.value = _reply.value + event.text
                         is AgentEvent.Failed -> {
                             _reply.value = ""
@@ -178,3 +189,5 @@ class AgentViewModel(
         }
     }
 }
+
+data class PendingApproval(val step: String, val tool: String, val requestId: Long?)
