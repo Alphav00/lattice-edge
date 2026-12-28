@@ -56,7 +56,7 @@ Refused on purpose: a file that is not text or PDF shows "this file cannot be re
 4. Type the question in the one line box, for example "how much salt in my bread".
 5. Tap **Run**.
 6. Read the answer, and the quoted note line under it.
-7. If the notes hold no answer, read "the notes do not hold that" and no quote.
+7. If the notes hold no answer, say so in one sentence and quote nothing.
 8. Tap **Back**.
 
 ### J3 Two steps that end in an approved save
@@ -95,7 +95,7 @@ One screen, one column, no tabs. Tokens only: `InstrumentSpacing` and `Instrumen
 | Steps                                            |
 |   [ok] draft     filled the template             |
 |   [ok] find      read 4 passages from bread.txt  |
-|   [..] ask       thinking                        |
+|   [..] ask       started                        |
 |                                                  |
 | Reply                                            |
 |   Bread needs about 10 g of salt for 500 g of    |
