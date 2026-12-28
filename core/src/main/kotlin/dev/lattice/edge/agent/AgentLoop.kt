@@ -12,10 +12,11 @@ import dev.lattice.edge.tools.ToolCallBudget
 import dev.lattice.edge.tools.ToolDispatch
 import dev.lattice.edge.tools.ToolRunner
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.withTimeout
 
-/** What one agent run reports while it walks its chain. */
 sealed interface AgentEvent {
     data class StepStarted(val step: String, val kind: String) : AgentEvent
     data class Token(val step: String, val text: String) : AgentEvent
@@ -27,124 +28,114 @@ sealed interface AgentEvent {
     data object Done : AgentEvent
 }
 
-/**
- * Runs one compiled [Chain] on the phone: prompt steps fill templates, retrieve steps add fenced
- * document passages, model steps stream from the chosen [ChatEngine], tool steps run one tool.
- *
- * The rules that keep a phone turn safe and short:
- *  - nothing runs unless [ChainCompiler] found no errors;
- *  - one [ToolCallBudget] per run, shared by every model step, so the 12-call turn cap holds;
- *  - a model step offers only the tools it names, bound by [ToolBinding];
- *  - a failed step stops the run with [AgentEvent.Failed]: no step is skipped and no output is invented;
- *  - side effects still go through the app's tool runner, which asks the user first.
- */
 class AgentLoop(
     private val engine: ChatEngine,
     private val tools: List<ToolSpec>,
     private val runner: ToolRunner,
     private val retriever: Retriever? = null,
     private val conversationPolicy: ConversationPolicy = ConversationPolicy(),
-    /** A fixed budget for tests; null (the app) gives every run its own, so a reused loop starts fresh. */
     private val budget: ToolCallBudget? = null,
 ) {
-    /**
-     * Runs [compiled] with [input] as the starting text (also the value of `[[probe]]`), [conversation]
-     * as the history before this run, and [systemPrefix] as the first SYSTEM line.
-     */
     fun run(
         compiled: CompiledChain,
         templates: TemplateStore,
         input: Map<String, String> = emptyMap(),
         conversation: List<ChatMsg> = emptyList(),
         systemPrefix: String = "",
+        deadlineMs: Long = DEFAULT_DEADLINE_MS,
     ): Flow<AgentEvent> = flow {
-        if (!compiled.ok) {
-            emit(AgentEvent.Failed(compiled.chain.id, compiled.errors.joinToString("; ")))
-            return@flow
-        }
-        val chain = compiled.chain
-        // One budget per run, shared by every model step and every explicit tool step of this run.
-        val runBudget = budget ?: ToolCallBudget()
-        val window = ConversationMemory.window(conversation, conversationPolicy)
-        var probe = input["probe"] ?: input["question"] ?: ""
-        for (step in chain.steps) {
-            emit(AgentEvent.StepStarted(step.id, kindOf(step)))
-            val next = when (step) {
-                is ChainStep.Prompt -> {
-                    val template = templates.get(step.templateId)
-                    if (template == null) {
-                        emit(AgentEvent.Failed(step.id, "no template ${step.templateId}"))
-                        return@flow
-                    }
-                    val values = buildMap {
-                        putAll(input)
-                        put("probe", probe)
-                        // A step value may carry the text from the step before, so a chain can pip a
-                        // tool result into a prompt hole without the app naming the same text twice.
-                        step.values.forEach { (key, value) -> put(key, value.replace(PROBE_HOLE, probe)) }
-                    }
-                    when (val rendered = TemplateSyntax.renderAll(template, values)) {
-                        is Rendered.Ok -> rendered.text
-                        is Rendered.Missing -> {
-                            emit(AgentEvent.Failed(step.id, "missing ${rendered.names.joinToString()}"))
-                            return@flow
+        try {
+            withTimeout(deadlineMs) {
+                if (!compiled.ok) {
+                    this@flow.emit(AgentEvent.Failed(compiled.chain.id, compiled.errors.joinToString("; ")))
+                    return@withTimeout
+                }
+                val chain = compiled.chain
+                val runBudget = budget ?: ToolCallBudget()
+                val window = ConversationMemory.window(conversation, conversationPolicy)
+                var probe = input["probe"] ?: input["question"] ?: ""
+                for (step in chain.steps) {
+                    this@flow.emit(AgentEvent.StepStarted(step.id, kindOf(step)))
+                    val next = when (step) {
+                        is ChainStep.Prompt -> {
+                            val template = templates.get(step.templateId)
+                            if (template == null) {
+                                this@flow.emit(AgentEvent.Failed(step.id, "no template ${step.templateId}"))
+                                return@withTimeout
+                            }
+                            val values = buildMap {
+                                putAll(input)
+                                put("probe", probe)
+                                step.values.forEach { (key, value) -> put(key, value.replace(PROBE_HOLE, probe)) }
+                            }
+                            when (val rendered = TemplateSyntax.renderAll(template, values)) {
+                                is Rendered.Ok -> rendered.text
+                                is Rendered.Missing -> {
+                                    this@flow.emit(AgentEvent.Failed(step.id, "missing ${rendered.names.joinToString()}"))
+                                    return@withTimeout
+                                }
+                            }
+                        }
+                        is ChainStep.Retrieve -> {
+                            val hits = retriever?.search(probe.ifBlank { input["question"].orEmpty() }, step.topK).orEmpty()
+                            this@flow.emit(AgentEvent.Retrieved(step.id, hits.size))
+                            val fenced = Retriever.fence(hits)
+                            if (fenced.isEmpty()) {
+                                val why = when {
+                                    retriever == null -> "document search is not set up"
+                                    retriever.indexedChunks == 0 -> "no file text is indexed; pick a file first"
+                                    else -> "no passage in the picked file matched the question"
+                                }
+                                this@flow.emit(AgentEvent.Failed(step.id, why))
+                                return@withTimeout
+                            }
+                            listOf(probe, fenced).filter { it.isNotBlank() }.joinToString("\n\n")
+                        }
+                        is ChainStep.Model -> {
+                            val text = runModelStep(
+                                step = step,
+                                probe = probe,
+                                history = window.history(systemPrefix),
+                                runBudget = runBudget,
+                                emitFn = { this@flow.emit(it) },
+                            )
+                            if (text == null) return@withTimeout
+                            text
+                        }
+                        is ChainStep.Tool -> {
+                            val args = buildMap {
+                                for ((key, value) in step.arguments) put(key, value.replace(PROBE_HOLE, probe))
+                            }
+                            val json = toJson(args)
+                            this@flow.emit(AgentEvent.ToolAsked(step.id, step.toolName, json))
+                            val attempt = runBudget.nextAttempt()
+                            val output = if (attempt > runBudget.maxCalls) {
+                                "Tool call limit (${runBudget.maxCalls}) reached for this turn; ${step.toolName} was NOT run."
+                            } else try {
+                                runner.runOnDevice(step.toolName, json)
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                "Tool ${step.toolName} failed."
+                            }
+                            if (isRefusal(output)) {
+                                this@flow.emit(AgentEvent.ToolRefused(step.id, step.toolName, output))
+                                return@withTimeout
+                            } else {
+                                this@flow.emit(AgentEvent.ToolRan(step.id, step.toolName, output))
+                            }
+                            output
                         }
                     }
+                    probe = next
                 }
-
-                is ChainStep.Retrieve -> {
-                    val hits = retriever?.search(probe.ifBlank { input["question"].orEmpty() }, step.topK).orEmpty()
-                    emit(AgentEvent.Retrieved(step.id, hits.size))
-                    val fenced = Retriever.fence(hits)
-                    if (fenced.isEmpty()) {
-                        val why = when {
-                            retriever == null -> "document search is not set up"
-                            retriever.indexedChunks == 0 -> "no file text is indexed; pick a file first"
-                            else -> "no passage in the picked file matched the question"
-                        }
-                        emit(AgentEvent.Failed(step.id, why))
-                        return@flow
-                    }
-                    listOf(probe, fenced).filter { it.isNotBlank() }.joinToString("\n\n")
-                }
-
-                is ChainStep.Model -> {
-                    val text = runModelStep(
-                        step = step,
-                        probe = probe,
-                        history = window.history(systemPrefix),
-                        runBudget = runBudget,
-                        emitFn = { emit(it) },
-                    )
-                    if (text == null) return@flow
-                    text
-                }
-
-                is ChainStep.Tool -> {
-                    val args = buildMap {
-                        for ((key, value) in step.arguments) put(key, value.replace(PROBE_HOLE, probe))
-                    }
-                    val json = toJson(args)
-                    emit(AgentEvent.ToolAsked(step.id, step.toolName, json))
-                    // An explicit tool step spends the same turn budget as a tool call from the model.
-                    val attempt = runBudget.nextAttempt()
-                    val output = if (attempt > runBudget.maxCalls) {
-                        "Tool call limit (${runBudget.maxCalls}) reached for this turn; ${step.toolName} was NOT run."
-                    } else try {
-                        runner.runOnDevice(step.toolName, json)
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        "Tool ${step.toolName} failed: ${e.message ?: e.javaClass.simpleName}"
-                    }
-                    if (isRefusal(output)) emit(AgentEvent.ToolRefused(step.id, step.toolName, output))
-                    else emit(AgentEvent.ToolRan(step.id, step.toolName, output))
-                    output
-                }
+                this@flow.emit(AgentEvent.Done)
             }
-            probe = next
+        } catch (e: TimeoutCancellationException) {
+            emit(AgentEvent.Failed(compiled.chain.id, "timed out after $deadlineMs ms"))
+        } catch (e: CancellationException) {
+            throw e
         }
-        emit(AgentEvent.Done)
     }
 
     private suspend fun runModelStep(
@@ -159,14 +150,17 @@ class AgentLoop(
         if (binding.unbound.isNotEmpty()) {
             emitFn(AgentEvent.ToolRan(step.id, binding.unbound.first(), "not offered: the model cannot bind it"))
         }
+        var toolRefused: String? = null
         val dispatch = ToolDispatch(
             binding = binding,
             runner = runner,
             onEvent = { event ->
                 when (event) {
                     is ChatEvent.ToolCall -> emitFn(AgentEvent.ToolAsked(step.id, event.name, event.argumentsJson))
-                    is ChatEvent.ToolResult -> if (isRefusal(event.output)) emitFn(AgentEvent.ToolRefused(step.id, event.name, event.output))
-                        else emitFn(AgentEvent.ToolRan(step.id, event.name, event.output))
+                    is ChatEvent.ToolResult -> if (isRefusal(event.output)) {
+                        toolRefused = event.output
+                        emitFn(AgentEvent.ToolRefused(step.id, event.name, event.output))
+                    } else emitFn(AgentEvent.ToolRan(step.id, event.name, event.output))
                     else -> Unit
                 }
             },
@@ -199,6 +193,11 @@ class AgentLoop(
         val error = failure
         if (error != null) {
             emitFn(AgentEvent.Failed(step.id, error))
+            return null
+        }
+        val refused = toolRefused
+        if (refused != null) {
+            emitFn(AgentEvent.Failed(step.id, refused))
             return null
         }
         if (text.isEmpty()) {
@@ -242,5 +241,6 @@ class AgentLoop(
 
     private companion object {
         const val PROBE_HOLE = "[[probe]]"
+        const val DEFAULT_DEADLINE_MS = 120_000L
     }
 }
