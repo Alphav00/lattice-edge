@@ -51,16 +51,29 @@ object AgentFiles {
     fun templates(context: Context): TemplateStore = templates(File(context.filesDir, TEMPLATE_FILE))
 
     /**
-     * Reads a picked file as text. Plain text is read as UTF-8 up to [MAX_TEXT_CHARS]. A PDF is
-     * refused with a sentence, because this build has no PDF text reader on the phone: the Android
-     * framework can only draw PDF pages as pictures, and a new library is outside this work order.
+     * Reads a picked file as text. Plain text is read as UTF-8 up to [MAX_TEXT_CHARS]. A PDF is read
+     * with [PdfText] (no new library): its Flate-compressed content streams are inflated with the JDK
+     * and the text operators decoded. A PDF with no text layer gives the "no text in this file"
+     * sentence instead of an empty string.
      */
     fun readPicked(context: Context, uri: Uri): ReadResult {
         val name = displayName(context, uri) ?: "picked file"
         val type = context.contentResolver.getType(uri).orEmpty()
         val lower = name.lowercase()
         if (type == "application/pdf" || lower.endsWith(".pdf")) {
-            return ReadResult.Refused("PDF is not read on the phone yet. Pick a text file (.txt or .md).")
+            val bytes = try {
+                context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+            } catch (e: Exception) {
+                return ReadResult.Refused("The file could not be read: ${e.message ?: e.javaClass.simpleName}")
+            }
+            if (bytes == null) return ReadResult.Refused("The file could not be opened.")
+            return when (val read = PdfText.extract(bytes)) {
+                is PdfTextResult.Text -> {
+                    val cut = if (read.text.length > MAX_TEXT_CHARS) read.text.substring(0, MAX_TEXT_CHARS) else read.text
+                    ReadResult.Ok(PickedText(name, cut))
+                }
+                is PdfTextResult.NoText -> ReadResult.Refused(read.reason)
+            }
         }
         val isText = type.startsWith("text/") || lower.endsWith(".txt") || lower.endsWith(".md") || type == "application/json"
         if (!isText) {
