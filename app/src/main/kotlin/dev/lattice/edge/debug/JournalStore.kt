@@ -65,6 +65,11 @@ class JournalStore(
         }
     }
 
+    /** Appends an immutable, structured TRACE-level drop-log entry for a dropped, rejected, timed-out, or failed tool call. */
+    fun appendTraceDrop(entry: TraceDropLog) {
+        append(entry.toDebugEvent())
+    }
+
     /** A line for the Status screen: how much is kept, and where to find it. */
     fun summary(): String {
         val files = journalFiles()

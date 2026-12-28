@@ -318,6 +318,12 @@ class CompositeToolRunner(
      * argument text or the result text.
      */
     private val onCall: (name: String, argChars: Int, ms: Long, outcome: String) -> Unit = { _, _, _, _ -> },
+    /**
+     * Receives an immutable, structured TRACE-level drop-log entry whenever a tool call is
+     * dropped, rejected, timed out, or fails. Never carries raw argument text or raw result text.
+     */
+    private val onTraceDrop: (dev.lattice.edge.debug.TraceDropLog) -> Unit = {},
+    private val clock: () -> Long = System::currentTimeMillis,
 ) : dev.lattice.edge.tools.ToolRunner {
     private fun isMcp(name: String): Boolean = ToolBindingSeparator in name
 
@@ -330,26 +336,72 @@ class CompositeToolRunner(
     override suspend fun runWithContext(name: String, argumentsJson: String, context: ToolExecutionContext): String {
         val start = System.nanoTime()
         var outcome = "error"
+        var dropReason: dev.lattice.edge.debug.TraceDropReason? = null
         try {
             val result = if (isMcp(name)) mcp.runTool(name, argumentsJson, context)
             else local.runWithContext(name, argumentsJson, context)
             outcome = outcomeOf(result)
+            dropReason = dropReasonOf(result)
             return result
+        } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+            outcome = "timed_out"
+            dropReason = dev.lattice.edge.debug.TraceDropReason.TIMED_OUT
+            throw e
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            outcome = "cancelled"
+            dropReason = dev.lattice.edge.debug.TraceDropReason.DROPPED
+            throw e
+        } catch (e: Throwable) {
+            outcome = "failed"
+            dropReason = dev.lattice.edge.debug.TraceDropReason.FAILED
+            throw e
         } finally {
-            runCatching { onCall(name, argumentsJson.length, (System.nanoTime() - start) / 1_000_000, outcome) }
+            val elapsedMs = ((System.nanoTime() - start) / 1_000_000).coerceAtLeast(0L)
+            dropReason?.let { reason ->
+                runCatching {
+                    onTraceDrop(
+                        dev.lattice.edge.debug.TraceDropLog(
+                            toolName = name,
+                            reason = reason,
+                            reasonCode = outcome,
+                            argChars = argumentsJson.length,
+                            durationMs = elapsedMs,
+                            atMillis = clock(),
+                        ),
+                    )
+                }
+            }
+            runCatching { onCall(name, argumentsJson.length, elapsedMs, outcome) }
         }
     }
 
     companion object {
         const val ToolBindingSeparator = "__"
 
-        /** A coarse outcome word from a tool's reply text: not_run for refused or cancelled calls, else ok. */
+        /** A coarse outcome word from a tool's reply text: timed_out, not_run, failed, or ok. */
         fun outcomeOf(result: String): String {
             val r = result.lowercase()
             return when {
-                "not run" in r || "was not run" in r || "declined" in r || "cancelled" in r || "canceled" in r -> "not_run"
+                "timed out" in r || "timeout" in r -> "timed_out"
+                "not run" in r || "was not run" in r || "blocked" in r || "refused" in r ||
+                    "declined" in r || "cancelled" in r || "canceled" in r ||
+                    "did not approve" in r || "unknown tool" in r || "invalid arguments" in r -> "not_run"
                 r.startsWith("error") || "failed" in r.take(80) -> "failed"
                 else -> "ok"
+            }
+        }
+
+        /** Maps a tool reply string to a TRACE drop reason, or null for successful tool execution. */
+        fun dropReasonOf(result: String): dev.lattice.edge.debug.TraceDropReason? {
+            val r = result.lowercase()
+            return when {
+                "timed out" in r || "timeout" in r -> dev.lattice.edge.debug.TraceDropReason.TIMED_OUT
+                "cancelled" in r || "canceled" in r -> dev.lattice.edge.debug.TraceDropReason.DROPPED
+                "not run" in r || "was not run" in r || "blocked" in r || "refused" in r ||
+                    "declined" in r || "did not approve" in r ||
+                    "unknown tool" in r || "invalid arguments" in r -> dev.lattice.edge.debug.TraceDropReason.REJECTED
+                r.startsWith("error") || "failed" in r.take(80) -> dev.lattice.edge.debug.TraceDropReason.FAILED
+                else -> null
             }
         }
     }
