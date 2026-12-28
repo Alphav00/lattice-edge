@@ -135,3 +135,7 @@ Rules the screen keeps:
 - the tool dialog is the existing `ConfirmationBroker` sheet, not a second one;
 - the step list is text, so a screen reader reads the run in order;
 - nothing on this screen is stored; the document text stays in memory for the session only.
+
+### Pending approval (E-1)
+
+A queued confirmation is not a refusal and not a completed run: the loop emits PendingApproval, ends without Done, and the screen shows "waiting for your tap". The run is superseded, so a late Allow grants and runs nothing. REQUIRE_USER_TAP is untouched.
