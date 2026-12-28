@@ -138,4 +138,4 @@ Rules the screen keeps:
 
 ### Pending approval (E-1)
 
-A queued confirmation is not a refusal and not a completed run: the loop emits PendingApproval, ends without Done, and the screen shows "waiting for your tap". The run is superseded, so a late Allow grants and runs nothing. Every side-effecting tool still needs the user's tap; no tool runs without it.
+A queued confirmation is not a refusal and not a completed run: the loop emits PendingApproval, ends without Done, and the screen shows "waiting for your tap". The run is superseded, so a late Allow grants and runs nothing. A side-effecting tool needs a tap unless it is pre-approved by policy or the user set Always Allow.
