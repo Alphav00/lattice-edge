@@ -146,6 +146,11 @@ object PdfText {
         }
     }
 
+    /**
+     * Walks the content stream and keeps only what a page shows as text: the string operands of
+     * `Tj`, `TJ`, `'` and `"`, with a line break at every position change (`Td`, `TD`, `T*`) and a
+     * space where the `TJ` array's kerning is wide enough to separate two words.
+     */
     private fun showText(content: String): String {
         val out = StringBuilder()
         val operand = StringBuilder()
@@ -178,7 +183,7 @@ object PdfText {
                     val read = readHex(content, i)
                     if (read != null) {
                         if (inArray) array.append(read.first) else operand.append(read.first)
-                        i++
+                        i = read.second
                     } else {
                         i++
                     }
@@ -236,7 +241,7 @@ object PdfText {
     }
 
     /** A `( )` string: its text and the index after the closing bracket. Null when it never closes. */
-    private fun readLiteral(content: String, outerOpen: Int): Pair<String, Int>? {
+    private fun readLiteral(content: String, open: Int): Pair<String, Int>? {
         val out = StringBuilder()
         var i = open + 1
         while (i < content.length) {
@@ -269,7 +274,7 @@ object PdfText {
                     }
                     i++
                 }
-                ')' -> return out.toString() to (i + 1)
+                ')' -> return out.toString() to i + 1
                 else -> {
                     out.append(c)
                     i++
@@ -297,9 +302,10 @@ object PdfText {
                 String(bytes, 2, bytes.size - 2, Charsets.UTF_16BE)
             else -> String(bytes, Charsets.ISO_8859_1)
         }
-        return text to (close + 1)
+        return text to close + 1
     }
 
+    /** One line per shown line, no runs of blank lines, no trailing spaces. */
     private fun tidy(raw: String): String {
         val lines = raw.split('\n', '\r').map { it.trimEnd() }
         val out = StringBuilder()
