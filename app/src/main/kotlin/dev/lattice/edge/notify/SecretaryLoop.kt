@@ -93,6 +93,16 @@ object SecretaryLoop {
         rollupScheduler.snapshot(System.currentTimeMillis(), judgeWindowOpen).activeDecision?.actionKey
     }
     @Volatile private var router: LocalRouter? = null
+    @Volatile internal var sessionProvider: ((Context?) -> LocalLlmSession)? = null
+    @Volatile internal var suggestionPoster: ((key: String, title: String, draftText: String) -> Unit)? = null
+
+    internal fun resetTestHooks() {
+        router = null
+        sessionProvider = null
+        suggestionPoster = null
+        mode = SecretaryDeliveryMode.REQUIRE_USER_TAP
+        judgeWindowOpen = true
+    }
 
     /** Records an agent/thread pulse into the critical-path rollup scheduler without invoking the LLM or sending. */
     fun recordAgentPulse(
@@ -175,29 +185,69 @@ object SecretaryLoop {
         val app = ctx.applicationContext
         scope.launch {
             runCatching {
-                val r = router ?: LocalRouter(EngineLlmSession(app.graph.gemma)).also { router = it }
-                val env = Threads.store.snapshotEnvelope(pkg, key, mode = OperatingMode.SECRETARY)
-                val d = r.route(env)
-                val draft = d.autoReplyDraft.trim()
-                android.util.Log.i(TAG, "pkg=$pkg action=${d.action} draft=${draft.length} chips=${d.replyChips.size}")
-                if (draft.isEmpty()) { cooldown.release(key); return@launch }
-                val severity = if (d.action.contains("URGENT", ignoreCase = true)) {
-                    JudgeSeverity.P0_BLOCKER
-                } else {
-                    JudgeSeverity.P2_REVIEW
-                }
-                val token = "${d.action}:${draft.hashCode()}"
-                when (m) {
-                    SecretaryDeliveryMode.AUTONOMOUS_DISCLOSED -> send(app, pkg, key, SecretaryReplyFormatter.formatForSend(draft, autonomous = true))
-                    else -> postDraft(
-                        app, pkg, key, title,
-                        SecretaryReplyFormatter.formatForSend(draft, autonomous = false),
-                        severity = severity,
-                        downstreamBlockedCount = 0,
-                        progressToken = token,
-                    )
-                }
+                draftAndPost(pkg = pkg, key = key, title = title, ctx = app, deliveryMode = m)
             }.onFailure { android.util.Log.w(TAG, "failed: " + it.message); cooldown.release(key) }
+        }
+    }
+
+    /**
+     * Core secretary routing + draft suggestion step. Accepts nullable [ctx] and uses injectable
+     * [sessionProvider] / [suggestionPoster] seams so JVM tests can exercise the pipeline without a device.
+     */
+    internal suspend fun draftAndPost(
+        pkg: String,
+        key: String,
+        title: String,
+        ctx: Context? = null,
+        deliveryMode: SecretaryDeliveryMode = mode,
+        nowMs: Long = System.currentTimeMillis(),
+    ): JudgeDigest? {
+        val r = router ?: run {
+            val session = sessionProvider?.invoke(ctx)
+                ?: EngineLlmSession(requireNotNull(ctx) { "Context required when sessionProvider is not set" }.graph.gemma)
+            LocalRouter(session).also { router = it }
+        }
+        val env = Threads.store.snapshotEnvelope(pkg, key, mode = OperatingMode.SECRETARY)
+        val d = r.route(env)
+        val draft = d.autoReplyDraft.trim()
+        if (ctx != null) {
+            android.util.Log.i(TAG, "pkg=$pkg action=${d.action} draft=${draft.length} chips=${d.replyChips.size}")
+        }
+        if (draft.isEmpty()) {
+            cooldown.release(key)
+            return null
+        }
+        val severity = if (d.action.contains("URGENT", ignoreCase = true)) {
+            JudgeSeverity.P0_BLOCKER
+        } else {
+            JudgeSeverity.P2_REVIEW
+        }
+        val token = "${d.action}:${draft.hashCode()}"
+        return when (deliveryMode) {
+            SecretaryDeliveryMode.AUTONOMOUS_DISCLOSED -> {
+                if (ctx != null) send(ctx, pkg, key, SecretaryReplyFormatter.formatForSend(draft, autonomous = true))
+                null
+            }
+            else -> {
+                val formatted = SecretaryReplyFormatter.formatForSend(draft, autonomous = false)
+                val digest = recordAgentPulse(
+                    agentId = key,
+                    displayName = title,
+                    summary = formatted,
+                    nowMs = nowMs,
+                    reportedState = AgentLaneState.NEEDS_JUDGE,
+                    needsJudgeAction = true,
+                    actionKey = key,
+                    actionText = formatted,
+                    actionPkg = pkg,
+                    severity = severity,
+                    downstreamBlockedCount = 0,
+                    progressToken = token,
+                )
+                suggestionPoster?.invoke(key, title, formatted)
+                if (ctx != null) postJudgeDigest(ctx, digest)
+                digest
+            }
         }
     }
 
