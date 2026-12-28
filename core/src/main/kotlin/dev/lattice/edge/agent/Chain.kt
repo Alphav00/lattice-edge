@@ -61,6 +61,8 @@ data class Chain(
     val id: String,
     val title: String,
     val steps: List<ChainStep>,
+    /** Names the caller must put in the run input, because no step value fills them. */
+    val inputs: List<String> = emptyList(),
 ) {
     /** The input names the whole chain needs: every prompt hole no step value fills. */
     fun requiredInputs(templates: TemplateStore): List<String> {
@@ -103,10 +105,10 @@ object ChainCompiler {
                     if (template == null) {
                         errors += "step ${step.id}: no template ${step.templateId}"
                     } else {
-                        // A value the caller gave for a hole of this template may not be blank: a blank
-                        // line in a prompt is a half-written question, not a valid one.
                         val blank = step.values.filter { (name, value) -> name in template.variables && value.isBlank() }.keys
                         if (blank.isNotEmpty()) errors += "step ${step.id}: blank value for ${blank.joinToString()}"
+                        val unfilled = template.variables.filter { it !in step.values && it !in chain.inputs }
+                        if (unfilled.isNotEmpty()) errors += "step ${step.id}: unfilled hole ${unfilled.joinToString()}"
                     }
                 }
                 is ChainStep.Retrieve -> if (step.topK < 1) errors += "step ${step.id}: topK must be at least 1"
@@ -123,11 +125,6 @@ object ChainCompiler {
         return CompiledChain(chain, errors)
     }
 
-    /**
-     * The same chain as a `lattice-runner/graph@1` graph, so the Runner's own validator and its
-     * trace can read a chain the agent run. Nodes: prompt to model to tool, in step order, each
-     * wired to the next with a flow edge. The chain stays linear, so the export adds no branch.
-     */
     fun toRunnerGraph(chain: Chain): RunnerGraph {
         val nodes = ArrayList<RunnerNode>(chain.steps.size + 2)
         nodes += RunnerNode(id = "input", kind = NodeKind.INPUT, name = "input")
