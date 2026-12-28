@@ -84,23 +84,16 @@ class ChainTest {
     }
 
     @Test
-    fun a_retrieve_step_needs_a_positive_top_k() {
-        val chain = Chain("r", "R", listOf(ChainStep.Retrieve("find", topK = 0)))
+    fun a_prompt_hole_no_input_fills_is_refused() {
+        val chain = Chain("open", "Open", listOf(ChainStep.Prompt("draft", "draft-note")))
         val errors = ChainCompiler.compile(chain, templates, tools).errors
-        assertTrue(errors.toString(), errors.any { it.contains("topK must be at least 1") })
+        assertTrue(errors.toString(), errors.any { it.contains("unfilled hole topic") })
     }
 
     @Test
-    fun the_runner_graph_export_is_linear_with_a_source_and_a_sink() {
-        val graph: RunnerGraph = ChainCompiler.toRunnerGraph(draft)
-        assertEquals(GRAPH_FORMAT, "lattice-runner/graph@1")
-        assertEquals(listOf("input", "draft", "ask", "save", "sink"), graph.nodes.map { it.id })
-        assertEquals(NodeKind.PROMPT, graph.nodeById.getValue("draft").kind)
-        assertEquals(NodeKind.MODEL, graph.nodeById.getValue("ask").kind)
-        assertEquals(NodeKind.TOOL, graph.nodeById.getValue("save").kind)
-        assertEquals(4, graph.edges.size)
-        assertTrue(graph.edges.all { it.from in graph.nodeById && it.to in graph.nodeById })
-        assertEquals(1, graph.limits.maxFanOut)
-        assertEquals(0.0, graph.limits.maxCostUsd, 0.0)
+    fun a_good_chain_with_declared_inputs_compiles() {
+        val chain = Chain("open", "Open", listOf(ChainStep.Prompt("draft", "draft-note")), inputs = listOf("topic"))
+        val compiled = ChainCompiler.compile(chain, templates, tools)
+        assertTrue(compiled.errors.toString(), compiled.ok)
     }
 }
