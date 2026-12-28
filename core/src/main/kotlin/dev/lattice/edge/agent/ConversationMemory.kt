@@ -60,7 +60,7 @@ object ConversationMemory {
     }
 
     /**
-     * One line per dropped exchange: "- Chi asked: <first words>; you answered: <first words>". Newest
+     * One line per dropped exchange: "- User asked: <first words>; you answered: <first words>". Newest
      * exchanges last, cut from the oldest when the cap is reached. Only USER and ASSISTANT messages
      * are summarised: a SYSTEM block or a tool row carries no fact worth repeating.
      */
