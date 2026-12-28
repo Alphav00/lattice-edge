@@ -262,6 +262,19 @@ class ConfirmationBrokerTest {
         assertEquals(ConfirmationStatus.PENDING_QUEUED, late.status)
     }
 
+    @Test fun a_superseded_request_revokes_a_grant_landed_just_before() = runTest {
+        val broker = ConfirmationBroker(approvalTtlMs = 60_000L)
+        broker.uiVisible(true)
+        val asked = broker.confirmWithOutcome("open_url", "Open https://example.com", "s-1", rpcWaitMs = 5L)
+        assertEquals(ConfirmationStatus.PENDING_QUEUED, asked.status)
+        // Allow lands just before supersede
+        broker.answer(asked.requestId!!, true)
+        broker.supersede(asked.requestId)
+        val later = broker.confirmWithOutcome("open_url", "Open https://example.com", "s-1", rpcWaitMs = 5L)
+        assertFalse(later.allowed)
+        assertEquals(ConfirmationStatus.PENDING_QUEUED, later.status)
+    }
+
     @Test fun a_superseded_request_grants_nothing_on_a_late_allow() = runTest {
         val broker = ConfirmationBroker(approvalTtlMs = 1_000L)
         broker.uiVisible(true)
