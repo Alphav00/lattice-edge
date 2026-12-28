@@ -222,6 +222,7 @@ class HexBoundaryTest {
         val NOT_A_PORT = mapOf(
             "FieldPort" to "base interface of RefinePort; RefinePort is the bound port",
             "Dissent" to "callback seam for the independent check; RuleDissent in core is the rule engine and a Decide-model one comes later",
+            "FreeStoragePercentProvider" to "callback seam for Phase I Pulse Strip non-Room FREE:<X>% hook; Android StatFs adapter deferred to Phase II",
         )
 
         /** Port in `:core` to the one adapter file that adopts it. */
