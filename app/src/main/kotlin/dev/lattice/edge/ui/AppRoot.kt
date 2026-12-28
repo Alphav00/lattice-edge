@@ -42,6 +42,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import dev.lattice.edge.ime.data.SavedPromptEntity
@@ -234,7 +235,14 @@ fun AppRoot(
     } else if (agentOpen) {
         BackHandler { agentOpen = false }
         AppFrame(tab, { tab = it; agentOpen = false }, hex = false) {
-            AgentScreen(graph.agentViewModel, onBack = { agentOpen = false })
+            val agentVm by produceState<dev.lattice.edge.agent.AgentViewModel?>(initialValue = null) {
+                value = withContext(Dispatchers.IO) { graph.agentViewModel }
+            }
+            if (agentVm == null) {
+                androidx.compose.material3.CircularProgressIndicator()
+            } else {
+                AgentScreen(agentVm!!, onBack = { agentOpen = false })
+            }
         }
     } else if (hexLabOpen) {
         BackHandler { hexLabOpen = false }
