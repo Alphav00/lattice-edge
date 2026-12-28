@@ -4,6 +4,7 @@ import dev.lattice.edge.model.ChatMsg
 import dev.lattice.edge.model.Role
 import dev.lattice.edge.screen.ConfirmationBroker as ScreenConfirmationBroker
 import dev.lattice.edge.screen.McpConnectorTarget
+import dev.lattice.edge.screen.UserConfirmationPrompt
 import dev.lattice.edge.tools.ConfirmationBroker
 import dev.lattice.edge.tools.ConfirmationStatus
 import kotlinx.coroutines.async
@@ -128,8 +129,6 @@ class OpenAiCompatAdaptersTest {
         val server = MockWebServer()
         server.start()
         try {
-            val toolsBroker = ConfirmationBroker(rpcTimeoutMs = 1_000L)
-            toolsBroker.uiVisible(true)
             val resolver = SecretStoreHandleResolver { _ -> "" }
             val transport = OpenAiCompatChatTransport(
                 config = OpenAiCompatEndpointConfig(
@@ -149,10 +148,7 @@ class OpenAiCompatAdaptersTest {
                         clockMs = { 1_700_000_000_000L },
                         idGenerator = { "receipt-missing-secret" },
                     ),
-                    prompt = ToolsBrokerConfirmationPrompt(
-                        broker = toolsBroker,
-                        rpcWaitMs = 1_000L,
-                    ),
+                    prompt = UserConfirmationPrompt { _, _, _ -> true },
                 ),
                 resolve = { listOf(InetAddress.getByName("127.0.0.1")) },
                 clockMs = { 1_700_000_000_000L },
