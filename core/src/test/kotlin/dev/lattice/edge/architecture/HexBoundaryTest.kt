@@ -223,6 +223,7 @@ class HexBoundaryTest {
             "FieldPort" to "base interface of RefinePort; RefinePort is the bound port",
             "UserConfirmationPrompt" to "screen-context share path has no producer and no adapter; unbound by design",
             "Dissent" to "callback seam for the independent check; RuleDissent in core is the rule engine and a Decide-model one comes later",
+            "SecretHandleResolver" to "callback seam for resolving an API key by opaque handle from SecretStore.getNamed(handle); pure-JVM transport has no :app adapter yet",
         )
 
         /** Port in `:core` to the one adapter file that adopts it. */
