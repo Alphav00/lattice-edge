@@ -66,9 +66,17 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.withFrameNanos
 import dev.lattice.edge.board.AuditTone
 import dev.lattice.edge.board.BoardDslValidator
+import dev.lattice.edge.board.ChainEdge
+import dev.lattice.edge.board.ChainLink
 import dev.lattice.edge.board.DslValidationResult
+import dev.lattice.edge.board.EdgeKind
+import dev.lattice.edge.board.EdgeStatus
+import dev.lattice.edge.board.EdgeTaint
+import dev.lattice.edge.board.TelemetrySample
 import java.util.Locale
 import dev.lattice.edge.board.ContractGateResult
 import dev.lattice.edge.board.NativeBoardCanvasSpec
@@ -123,6 +131,23 @@ private val CORE_SPOTS = listOf(
     SpotSpec("C", "VERIFY", "S3_RESEARCHER", BoardCommandPalette.SpotC, 2, 4, "Run static gates, ZP check & ring-buffer probes"),
     SpotSpec("D", "AUDIT", "S4_AUDITOR", BoardCommandPalette.SpotD, 1, 3, "Independent audit seat review · HOLD until green"),
     SpotSpec("E", "RELEASE", "S5_WEAVER", BoardCommandPalette.SpotE, 0, 3, "Merge receipt, handoff packet & S6_ORCHESTRATOR sign-off"),
+)
+
+internal val BOARD_CANVAS_CHAIN_LINKS: List<ChainLink> = CORE_SPOTS.mapIndexed { idx, spot ->
+    val seq = (idx + 1).toString().padStart(3, '0')
+    val hex = (idx + 1).toString(16).padStart(12, '0')
+    ChainLink(
+        receiptId = "rcpt_${spot.seat}_${seq}_${hex}",
+        payloadVerdict = if (spot.id == "D") "HOLD" else "PASS",
+    )
+}
+
+internal val BOARD_CANVAS_CHAIN_EDGES: List<ChainEdge> = listOf(
+    ChainEdge("e_ab", "A", "B", EdgeKind.DATA, EdgeTaint.CLEAN, EdgeStatus.ACTIVE),
+    ChainEdge("e_bc", "B", "C", EdgeKind.DATA, EdgeTaint.CLEAN, EdgeStatus.ACTIVE),
+    ChainEdge("e_cd", "C", "D", EdgeKind.CONTROL, EdgeTaint.CLEAN, EdgeStatus.ACTIVE),
+    ChainEdge("e_de", "D", "E", EdgeKind.AUDIT, EdgeTaint.CLEAN, EdgeStatus.IDLE),
+    ChainEdge("e_loop_ea", "E", "A", EdgeKind.LOOP, EdgeTaint.CLEAN, EdgeStatus.IDLE),
 )
 
 private val OPTION_A_SEATS = listOf(
@@ -180,6 +205,21 @@ fun NativeBoardCanvasScreen(
     val dslValidation = remember(dslGraphSource) {
         dslGraphSource?.let { BoardDslValidator.validateSource(it) }
     }
+    LaunchedEffect(ringBuffer) {
+        var lastNanos = withFrameNanos { it }
+        repeat(12) {
+            val nowNanos = withFrameNanos { it }
+            val frameMs = ((nowNanos - lastNanos).coerceAtLeast(0L)) / 1_000_000.0
+            lastNanos = nowNanos
+            ringBuffer.add(
+                TelemetrySample(
+                    timestampMs = System.currentTimeMillis(),
+                    frameMs = frameMs,
+                    payloadBytes = 64,
+                ),
+            )
+        }
+    }
 
     val content: @Composable (Boolean, () -> Unit, Modifier) -> Unit = { isFull, onToggleFull, m ->
         BoardCommandSurface(
@@ -203,11 +243,19 @@ fun NativeBoardCanvasScreen(
             negSummary = negSummary,
             onRunNegControls = {
                 val results = evaluateNativeCanvasGates(
-                    fontSizesSp = List(13) { NativeBoardCanvasSpec.MIN_FONT_SP },
-                    touchTargetsDp = listOf(NativeBoardCanvasSpec.MIN_TOUCH_TARGET_DP),
+                    fontSizesSp = NativeBoardCanvasSpec.BOARD_FONT_RULES_SP,
+                    touchTargetsDp = listOf(
+                        NativeBoardCanvasSpec.MIN_TOUCH_TARGET_DP,
+                        NativeBoardCanvasSpec.MIN_TOUCH_TARGET_DP,
+                        NativeBoardCanvasSpec.MIN_TOUCH_TARGET_DP,
+                    ),
                     ringBuffer = ringBuffer,
-                    chainLinks = emptyList(),
-                    chainEdges = emptyList(),
+                    chainLinks = BOARD_CANVAS_CHAIN_LINKS,
+                    chainEdges = BOARD_CANVAS_CHAIN_EDGES,
+                    webViewCount = NativeBoardCanvasSpec.WEBVIEW_COUNT,
+                    rawDpLiterals = 0,
+                    roomEdits = 0,
+                    newGradleDeps = 0,
                 )
                 val dslNegSource = """
                     nodes:

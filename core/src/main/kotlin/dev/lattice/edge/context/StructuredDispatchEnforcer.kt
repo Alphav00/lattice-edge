@@ -458,34 +458,10 @@ object StructuredDispatchEnforcer {
         val violations = mutableListOf<ValidationViolation>()
         val legacyHits = mutableListOf<String>()
 
-        // One-transition-cycle legacy normalizer: accept v2.1/legacy shapes, normalize to v2.2, log every hit.
-        val normalizedMap = LinkedHashMap<String, JsonElement>(obj.size + 1)
-        for ((k, v) in obj) {
-            if (k == LEGACY_GANGSTER_STYLE_MOVE_KEY) {
-                legacyHits += "field:gangster_style_move->bold_move"
-                if ("bold_move" !in obj) {
-                    normalizedMap["bold_move"] = v
-                } else {
-                    normalizedMap[k] = v
-                }
-            } else if (k == "schema_version" && v is JsonPrimitive && v.isString && v.content == LEGACY_SCHEMA_VERSION_V21) {
-                legacyHits += "schema_version:v2.1->v2.2"
-                normalizedMap[k] = JsonPrimitive(SCHEMA_VERSION)
-            } else if (k == "key_entities" && v is JsonObject) {
-                legacyHits += "type:key_entities:object->array"
-                val entries = v.entries.mapNotNull { (ek, ev) ->
-                    val ekClean = ek.trim()
-                    val evClean = if (ev is JsonPrimitive && ev.isString) ev.content.trim() else ev.toString().trim()
-                    if (ekClean.isEmpty()) null
-                    else JsonPrimitive(if (evClean.isEmpty()) ekClean else "$ekClean:$evClean")
-                }
-                normalizedMap[k] = JsonArray(entries)
-
-            } else {
-                normalizedMap[k] = v
-            }
-        }
-        val normObj = JsonObject(normalizedMap)
+        // Strict Option A v2.2 parity with validate_dispatch_payload.py: fail closed on legacy shapes
+        // (schema_version v2.1 -> UNKNOWN_SCHEMA, retired gangster_style_move -> unknown top-level key,
+        // key_entities object -> array type violation).
+        val normObj = obj
 
         // 1. additionalProperties: false on root
         for (unknownKey in (normObj.keys - ALLOWED_TOP_LEVEL_KEYS).sorted()) {
