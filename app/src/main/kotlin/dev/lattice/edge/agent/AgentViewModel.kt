@@ -99,6 +99,7 @@ class AgentViewModel(
 
     fun cancel() {
         job?.cancel()
+        _pendingApproval.value = null
     }
 
     fun run() {
@@ -161,9 +162,10 @@ class AgentViewModel(
                         is AgentEvent.ToolRan -> _steps.value = _steps.value + "${event.step}: ${event.name} says ${event.output.take(120)}"
                         is AgentEvent.ToolRefused -> _steps.value = _steps.value + "${event.step}: ${event.name} refused: ${event.output.take(120)}"
                         is AgentEvent.PendingApproval -> {
-                            _pendingApproval.value = PendingApproval(event.step, event.name, event.requestId)
+                            _pendingApproval.value = PendingApproval(event.step, event.name, event.requestId, superseded = false)
                             _steps.value = _steps.value + "${event.step}: ${event.name} waiting for your tap"
                             deps.broker?.supersede(event.requestId)
+                            _pendingApproval.value = _pendingApproval.value?.copy(superseded = true)
                         }
                         is AgentEvent.Token -> _reply.value = _reply.value + event.text
                         is AgentEvent.Failed -> {
@@ -190,4 +192,4 @@ class AgentViewModel(
     }
 }
 
-data class PendingApproval(val step: String, val tool: String, val requestId: Long?)
+data class PendingApproval(val step: String, val tool: String, val requestId: Long?, val superseded: Boolean = false)
