@@ -211,7 +211,8 @@ class AgentLoop(
         val lower = output.lowercase()
         return "not done" in lower || "did not approve" in lower ||
             "was not saved" in lower || "not saved" in lower || "blocked:" in lower ||
-            lower.contains(" failed") || lower.contains("denied")
+            lower.contains(" failed") || lower.contains("denied") || lower.contains("refused") ||
+            output.trimStart().startsWith("REFUSED (", ignoreCase = true)
     }
 
     private fun kindOf(step: ChainStep): String = when (step) {
