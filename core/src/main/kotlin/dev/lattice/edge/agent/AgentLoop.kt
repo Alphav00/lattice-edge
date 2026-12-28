@@ -23,6 +23,7 @@ sealed interface AgentEvent {
     data class ToolAsked(val step: String, val name: String, val arguments: String) : AgentEvent
     data class ToolRan(val step: String, val name: String, val output: String) : AgentEvent
     data class ToolRefused(val step: String, val name: String, val output: String) : AgentEvent
+    data class PendingApproval(val step: String, val name: String, val requestId: Long?) : AgentEvent
     data class Retrieved(val step: String, val count: Int) : AgentEvent
     data class Failed(val step: String, val message: String) : AgentEvent
     data object Done : AgentEvent
@@ -121,6 +122,9 @@ class AgentLoop(
                             if (isRefusal(output)) {
                                 this@flow.emit(AgentEvent.ToolRefused(step.id, step.toolName, output))
                                 return@withTimeout
+                            } else if (isPendingApproval(output)) {
+                                this@flow.emit(AgentEvent.PendingApproval(step.id, step.toolName, pendingRequestId(output)))
+                                return@withTimeout
                             } else {
                                 this@flow.emit(AgentEvent.ToolRan(step.id, step.toolName, output))
                             }
@@ -151,6 +155,7 @@ class AgentLoop(
             emitFn(AgentEvent.ToolRan(step.id, binding.unbound.first(), "not offered: the model cannot bind it"))
         }
         var toolRefused: String? = null
+        var toolPending: Pair<String, String>? = null
         val dispatch = ToolDispatch(
             binding = binding,
             runner = runner,
@@ -160,6 +165,9 @@ class AgentLoop(
                     is ChatEvent.ToolResult -> if (isRefusal(event.output)) {
                         toolRefused = event.output
                         emitFn(AgentEvent.ToolRefused(step.id, event.name, event.output))
+                    } else if (isPendingApproval(event.output)) {
+                        toolPending = event.name to event.output
+                        emitFn(AgentEvent.PendingApproval(step.id, event.name, pendingRequestId(event.output)))
                     } else emitFn(AgentEvent.ToolRan(step.id, event.name, event.output))
                     else -> Unit
                 }
@@ -195,6 +203,10 @@ class AgentLoop(
             emitFn(AgentEvent.Failed(step.id, error))
             return null
         }
+        val pending = toolPending
+        if (pending != null) {
+            return null
+        }
         val refused = toolRefused
         if (refused != null) {
             emitFn(AgentEvent.Failed(step.id, refused))
@@ -206,6 +218,12 @@ class AgentLoop(
         }
         return text.toString()
     }
+
+    private fun isPendingApproval(output: String): Boolean =
+        output.trimStart().startsWith("PENDING_APPROVAL", ignoreCase = true)
+
+    private fun pendingRequestId(output: String): Long? =
+        Regex("requestId=(\\d+)").find(output)?.groupValues?.get(1)?.toLongOrNull()
 
     private fun isRefusal(output: String): Boolean {
         val lower = output.lowercase()
