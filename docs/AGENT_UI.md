@@ -17,7 +17,7 @@ confirmation for anything with a side effect, and no text stored that the user d
 | :--- | :--- | :--- | :--- |
 | **S1 Templates and chains** | 1 morning | `PromptTemplate.kt`, `Chain.kt` | `:core:test --tests '*PromptTemplateTest*'` and `'*ChainTest*'` green |
 | **S2 Tools and memory** | 1 late morning | tool binding view, `ConversationMemory.kt` | `:core:test --tests '*ConversationMemoryTest*'` and the tool scenarios in `AgentLoopTest` green |
-| **S3 Retrieval and loop** | 1 afternoon | `Retrieval.kt`, `AgentLoop.kt` | `:core:test --tests '*RetrievalTest*'` and `'*AgentLoopTest*'` green |
+| **S3 Retrieval and loop** | 1 late morning | `Retrieval.kt`, `AgentLoop.kt` | `:core:test --tests '*RetrievalTest*'` and `'*AgentLoopTest*'` green |
 | **S4 Wiring** | 2 morning | app adapters: engine, tool runner, embedder, template file, document picker | `:app:compileDebugKotlin` green |
 | **S5 Screen** | 2 morning | `AgentScreen` + one 3-line entry point | app compiles; a screenshot on the Pixel is Chi's check |
 | **S6 Gates** | 2 afternoon | the five gates plus the SLM harness | every gate output pasted into the PR body |
@@ -29,7 +29,7 @@ done when the code compiles; it is done when its test line prints `BUILD SUCCESS
 
 ### State
 
-The agent screen keeps no state in the Composable. A plain Kotlin holder (`AgentViewModel`) owns the task, input, picked file, running flag, reply, failure, step list and history. The screen reads it through StateFlow and delegates taps to it. This keeps the state across recomposition and rotation.
+The agent screen keeps no state in the Composable. A plain Kotlin holder (`AgentViewModel`) owns the task, input, picked file, running flag, reply, failure, step list and history. The screen reads it through StateFlow and delegates taps to it. This keeps the state across recomposition and rotation. Clear resets all of that state, including history.
 
 ## The three journeys, as taps on the Pixel
 
@@ -54,7 +54,7 @@ Refused on purpose: a file that is not text or PDF shows "this file cannot be re
 2. Tap **Agent**.
 3. Tap **Answer from my notes**.
 4. Type the question in the one line box, for example "how much salt in my bread".
-5. Tap **Ask**.
+5. Tap **Run**.
 6. Read the answer, and the quoted note line under it.
 7. If the notes hold no answer, read "the notes do not hold that" and no quote.
 8. Tap **Back**.
@@ -80,25 +80,7 @@ One screen, one column, no tabs. Tokens only: `InstrumentSpacing` and `Instrumen
 
 ```
 +--------------------------------------------------+
-| < Back            Agent                    (gear) |
-|                                                  |
-| What do you want to do?                          |
-|                                                  |
-| +----------------------------------------------+ |
-| | Summarise a file                             | |
-| | Three bullets, each with its source.         | |
-| |                                  [Pick a file]| |
-| +----------------------------------------------+ |
-| +----------------------------------------------+ |
-| | Answer from my notes                         | |
-| | [ how much salt in my bread                 ]| |
-| |                                      [ Ask ] | |
-| +----------------------------------------------+ |
-| +----------------------------------------------+ |
-| | Draft a note, then save it                   | |
-| | [ milk and tea                               ]| |
-| |                                     [ Run  ] | |
-| +----------------------------------------------+ |
+| < Back            Agent                          |
 |                                                  |
 | Sources: none picked                             |
 +--------------------------------------------------+

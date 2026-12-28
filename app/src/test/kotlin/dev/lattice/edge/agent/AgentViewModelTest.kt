@@ -1,76 +1,137 @@
-package dev.lattice.edge.agent
+# The phone agent: epics, journeys and wireframes
 
-import androidx.test.core.app.ApplicationProvider
-import dev.lattice.edge.engine.ChatEngine
-import dev.lattice.edge.model.EngineId
-import dev.lattice.edge.model.ChatEvent
-import dev.lattice.edge.model.ChatMsg
-import dev.lattice.edge.tools.ToolRunner
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.runBlocking
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
-import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
+Written before any `AgentScreen` code. The design rules are the repo's: local models only, $0, one
+confirmation for anything with a side effect, and no text stored that the user did not ask to keep.
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
-class AgentViewModelTest {
-    private fun newVm() = AgentViewModel(
-        deps = AgentDeps(
-            context = ApplicationProvider.getApplicationContext(),
-            engine = object : ChatEngine {
-                override val id = EngineId.GEMMA
-                override suspend fun available() = true
-                override fun stream(history: List<ChatMsg>, tools: List<dev.lattice.edge.model.ToolSpec>) =
-                    kotlinx.coroutines.flow.emptyFlow<ChatEvent>()
-            },
-            runner = ToolRunner { _, _ -> "ok" },
-            templates = InMemoryTemplateStore(emptyList()),
-            embedder = AicoreEmbedder(),
-        ),
-        scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined),
-    )
+## The three epics
 
-    @Test fun starts_on_summary_task() = runBlocking {
-        val vm = newVm()
-        assertEquals(AgentTask.SUMMARY, vm.task.first())
-        assertEquals("", vm.input.first())
-        assertNull(vm.picked.first())
-        assertTrue(!vm.running.first())
-        assertTrue(vm.steps.first().isEmpty())
-        assertTrue(vm.history.first().isEmpty())
-    }
+| Epic | What it delivers | Sprints |
+| :--- | :--- | :--- |
+| **E1 Brain** | The six agent pieces as pure `:core` code with tests: template, chain, tools, memory, retrieval, loop. | S1 Templates and chains, S2 Tools and memory, S3 Retrieval and loop |
+| **E2 Skin** | One Compose screen that runs the three demo tasks on the Pixel, wired to the real engines, tools and files. | S4 Wiring, S5 Screen |
+| **E3 Proof** | Gates, two audits, the demo run on the phone, and one draft PR with receipts. | S6 Gates, S7 Audits, S8 PR |
 
-    @Test fun select_task_changes_task_and_clears_steps() = runBlocking {
-        val vm = newVm()
-        vm.selectTask(AgentTask.NOTES)
-        assertEquals(AgentTask.NOTES, vm.task.first())
-        assertTrue(vm.steps.first().isEmpty())
-        assertEquals("", vm.reply.first())
-        assertNull(vm.failure.first())
-    }
+### Sprints, day by day, with the exit test of each
 
-    @Test fun set_input_updates_input() = runBlocking {
-        val vm = newVm()
-        vm.setInput("hello")
-        assertEquals("hello", vm.input.first())
-    }
+| Sprint | Day | Work | Exit test |
+| :--- | :--- | :--- | :--- |
+| **S1 Templates and chains** | 1 morning | `PromptTemplate.kt`, `Chain.kt` | `:core:test --tests '*PromptTemplateTest*'` and `'*ChainTest*'` green |
+| **S2 Tools and memory** | 1 late morning | tool binding view, `ConversationMemory.kt` | `:core:test --tests '*ConversationMemoryTest*'` and the tool scenarios in `AgentLoopTest` green |
+| **S3 Retrieval and loop** | 1 afternoon | `Retrieval.kt`, `AgentLoop.kt` | `:core:test --tests '*RetrievalTest*'` and `'*AgentLoopTest*'` green |
+| **S4 Wiring** | 2 morning | app adapters: engine, tool runner, embedder, template file, document picker | `:app:compileDebugKotlin` green |
+| **S5 Screen** | 2 morning | `AgentScreen` + one 3-line entry point | app compiles; a screenshot on the Pixel is Chi's check |
+| **S6 Gates** | 2 afternoon | the five gates plus the SLM harness | every gate output pasted into the PR body |
+| **S7 Audits** | 2 afternoon | audit pass 1 (contracts), audit pass 2 (failures) | each finding quoted with file and line, fixed or listed |
+| **S8 PR** | 2 afternoon | one draft PR, author Chi | PR link with receipts |
 
-    @Test fun clear_resets_all_state() = runBlocking {
-        val vm = newVm()
-        vm.selectTask(AgentTask.NOTES)
-        vm.setInput("hello")
-        vm.clear()
-        assertEquals(AgentTask.NOTES, vm.task.first()) // task stays
-        assertEquals("", vm.input.first())
-        assertNull(vm.picked.first())
-        assertEquals("", vm.reply.first())
-        assertNull(vm.failure.first())
-        assertTrue(vm.steps.first().isEmpty())
-        assertTrue(!vm.running.first())
-    }
-}
+The exit test of each sprint is a command whose real output goes in the PR body. A sprint is not
+done when the code compiles; it is done when its test line prints `BUILD SUCCESSFUL`.
+
+### State
+
+The agent screen keeps no state in the Composable. A plain Kotlin holder (`AgentViewModel`) owns the task, input, picked file, running flag, reply, failure, step list and history. The screen reads it through StateFlow and delegates taps to it. This keeps the state across recomposition and rotation. Clear resets all of that state, including history.
+
+## The three journeys, as taps on the Pixel
+
+Every journey starts with the app already installed and the keyboard untouched.
+
+### J1 Summary of a picked file
+
+1. Tap the Lattice Edge icon.
+2. Tap the Hub tile **Agent**.
+3. Tap **Summarise a file**.
+4. Tap **Pick a file**.
+5. In the system file picker, tap a PDF or a `.txt` file.
+6. Wait: the screen shows "reading", then "thinking", then the reply streams in.
+7. Read three bullets. Each bullet ends with `[source <file name> part <n>]`.
+8. Tap **Back** to return to the Hub.
+
+Refused on purpose: a file that is not text or PDF shows "this file cannot be read on the phone".
+
+### J2 Answer from my notes
+
+1. Tap the Lattice Edge icon.
+2. Tap **Agent**.
+3. Tap **Answer from my notes**.
+4. Type the question in the one line box, for example "how much salt in my bread".
+5. Tap **Run**.
+6. Read the answer, and the quoted note line under it.
+7. If the notes hold no answer, read "the notes do not hold that" and no quote.
+8. Tap **Back**.
+
+### J3 Two steps that end in an approved save
+
+1. Tap the Lattice Edge icon.
+2. Tap **Agent**.
+3. Tap **Draft a note, then save it**.
+4. Type what the note is about, for example "milk and tea".
+5. Tap **Run**.
+6. Read the drafted note, then the question: **Allow remember? Save note: ...**
+7. Tap **Allow**.
+8. Read "Saved" and the step list showing `draft`, `ask`, `save` as done.
+9. Tap **Allow** again with **Deny** instead on a second run: read "not saved" and no note in Settings > Memory.
+
+## Text wireframes for `AgentScreen`
+
+One screen, one column, no tabs. Tokens only: `InstrumentSpacing` and `InstrumentSize`, never a raw
+`N.dp` literal (the dp ratchet counts them).
+
+### State A: the shelf (nothing picked)
+
+```
++--------------------------------------------------+
+| < Back            Agent                          |
+|                                                  |
+| Sources: none picked                             |
++--------------------------------------------------+
+```
+
+### State B: a run in progress
+
+```
++--------------------------------------------------+
+| < Stop            Agent                          |
+|                                                  |
+| Steps                                            |
+|   [ok] draft     filled the template             |
+|   [ok] find      read 4 passages from bread.txt  |
+|   [..] ask       thinking                        |
+|                                                  |
+| Reply                                            |
+|   Bread needs about 10 g of salt for 500 g of    |
+|   flour. [source bread.txt part 1]               |
+|                                                  |
++--------------------------------------------------+
+```
+
+### State C: a tool that needs a yes
+
+```
++--------------------------------------------------+
+|                                                  |
+| Allow remember?                                  |
+|                                                  |
+| Save note: Buy oat milk and green tea.           |
+|                                                  |
+|            [ Deny ]            [ Allow ]         |
+|                                                  |
++--------------------------------------------------+
+```
+
+### State D: refused or failed
+
+```
++--------------------------------------------------+
+| < Back            Agent                          |
+|                                                  |
+| ! No document text was found. Pick a file first. |
+|                                                  |
+|   [ Pick a file ]                                |
++--------------------------------------------------+
+```
+
+Rules the screen keeps:
+- a failed step shows its own sentence and never a made-up answer;
+- the tool dialog is the existing `ConfirmationBroker` sheet, not a second one;
+- the step list is text, so a screen reader reads the run in order;
+- nothing on this screen is stored; the document text stays in memory for the session only.
