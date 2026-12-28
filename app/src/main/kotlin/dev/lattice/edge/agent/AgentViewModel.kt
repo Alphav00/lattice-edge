@@ -21,6 +21,7 @@ import kotlinx.coroutines.withContext
 class AgentViewModel(
     val deps: AgentDeps,
     private val scope: CoroutineScope,
+    val sessionId: String = "default",
 ) {
     private val _task = MutableStateFlow(AgentTask.SUMMARY)
     val task: StateFlow<AgentTask> = _task.asStateFlow()
@@ -164,9 +165,10 @@ class AgentViewModel(
                         is AgentEvent.PendingApproval -> {
                             _pendingApproval.value = PendingApproval(event.step, event.name, event.requestId, superseded = false)
                             _steps.value = _steps.value + "${event.step}: ${event.name} waiting for your tap"
-                            deps.broker?.supersede(event.requestId)
+                            deps.broker?.supersede(event.requestId, sessionId)
                             _pendingApproval.value = _pendingApproval.value?.copy(superseded = true)
-                            _steps.value = _steps.value + "${event.step}: ${event.name} no longer waiting for a tap"
+                            // Update the one step line in place instead of adding a second live line.
+                            _steps.value = _steps.value.dropLast(1) + "${event.step}: ${event.name} no longer waiting for a tap"
                         }
                         is AgentEvent.Token -> _reply.value = _reply.value + event.text
                         is AgentEvent.Failed -> {
