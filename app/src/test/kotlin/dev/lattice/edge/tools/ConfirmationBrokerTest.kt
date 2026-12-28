@@ -261,4 +261,17 @@ class ConfirmationBrokerTest {
         assertFalse(late.allowed)
         assertEquals(ConfirmationStatus.PENDING_QUEUED, late.status)
     }
+
+    @Test fun a_superseded_request_grants_nothing_on_a_late_allow() = runTest {
+        val broker = ConfirmationBroker(approvalTtlMs = 1_000L)
+        broker.uiVisible(true)
+        val asked = broker.confirmWithOutcome("open_url", "Open https://example.com", "s-1", rpcWaitMs = 5L)
+        assertEquals(ConfirmationStatus.PENDING_QUEUED, asked.status)
+        broker.supersede(asked.requestId)
+        // late tap does nothing
+        broker.answer(asked.requestId!!, true)
+        val later = broker.confirmWithOutcome("open_url", "Open https://example.com", "s-1", rpcWaitMs = 5L)
+        assertFalse(later.allowed)
+        assertEquals(ConfirmationStatus.PENDING_QUEUED, later.status)
+    }
 }
