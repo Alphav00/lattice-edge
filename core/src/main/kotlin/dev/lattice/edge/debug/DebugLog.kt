@@ -108,12 +108,12 @@ class DebugLog(
         const val TRACE_LEVEL = "TRACE"
         const val TRACE_DROP_KIND = "trace_drop"
 
-        private val TRACE_EMAIL = Regex("[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
-        private val TRACE_URL_USERINFO = Regex("(?<=://)[^/@\s]+@")
-        private val TRACE_URL_QUERY = Regex("(?<=[A-Za-z0-9/])\?\S+")
-        private val TRACE_BEARER = Regex("(?i)\bBearer\s+[A-Za-z0-9._~+/=-]+")
+        private val TRACE_EMAIL = Regex("""[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}""")
+        private val TRACE_URL_USERINFO = Regex("""(?<=://)[^/@\s]+@""")
+        private val TRACE_URL_QUERY = Regex("""(?<=[A-Za-z0-9/])\?\S+""")
+        private val TRACE_BEARER = Regex("""(?i)\bBearer\s+[A-Za-z0-9._~+/=-]+""")
         private val TRACE_SECRET_KV = Regex(
-            "(?i)\b(api[_-]?key|token|secret|password|passwd|auth|authorization|cookie|cf[-_]?access[-_]?client[-_]?secret)\s*[:=]\s*\S+",
+            """(?i)\b(api[_-]?key|token|secret|password|passwd|auth|authorization|cookie|cf[-_]?access[-_]?client[-_]?secret)\s*[:=]\s*\S+""",
         )
         private val TRACE_TOKEN_CHARS = Regex("[^A-Za-z0-9._:-]+")
 
