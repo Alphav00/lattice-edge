@@ -105,15 +105,20 @@ object RunnerSelfChecks {
         powerSaveMode: Boolean,
         wakeLockHeld: Boolean,
         idleUnloadMs: Long = EngineCoordinator.IDLE_UNLOAD_MS,
+        backgroundAllowed: Boolean = !thermalPolicy.throttleHeavyModels && !powerSaveMode,
     ): SelfCheckResult {
-        val ok = !wakeLockHeld && idleUnloadMs == 10 * 60_000L
+        val expectedBlocked = thermalPolicy.throttleHeavyModels || powerSaveMode
+        val gateHonorsCondition = if (expectedBlocked) !backgroundAllowed else backgroundAllowed
+        val ok = !wakeLockHeld && idleUnloadMs == 10 * 60_000L && gateHonorsCondition
+        val decision = if (backgroundAllowed) "ALLOWED" else "BLOCKED"
         return SelfCheckResult(
             id = "idle_thermal",
             title = "Idle thermal safety",
             status = if (ok) SelfCheckStatus.PASS else SelfCheckStatus.FAIL,
-            modeLabel = "LIVE POLICY READ",
-            detail = "tier=${thermalPolicy.tier.name} throttle=${thermalPolicy.throttleHeavyModels} " +
-                "powerSave=$powerSaveMode wakeLockHeld=$wakeLockHeld idleUnloadMs=$idleUnloadMs",
+            modeLabel = "GATE DECISION CHECK",
+            detail = "decision=$decision expectedBlocked=$expectedBlocked tier=${thermalPolicy.tier.name} " +
+                "throttle=${thermalPolicy.throttleHeavyModels} powerSave=$powerSaveMode " +
+                "wakeLockHeld=$wakeLockHeld idleUnloadMs=$idleUnloadMs",
         )
     }
 
