@@ -51,7 +51,7 @@ class SecretaryPipelineRegressionTest {
                 "Expected SecretaryLoop to produce a draft suggestion decision for incoming notification",
                 active,
             )
-            assertTrue("Expected draft suggestion to require judge action", active!!.needsJudgeAction)
+            assertTrue("Expected draft suggestion to require judge action", active!!.effectiveState == dev.lattice.edge.context.AgentLaneState.NEEDS_JUDGE)
             val draftText = active.actionText?.trim().orEmpty()
             assertTrue("Expected non-empty drafted reply suggestion", draftText.isNotEmpty())
             assertTrue("Expected suggestion notification to be posted", postedSuggestions.isNotEmpty())

@@ -9,7 +9,7 @@ import org.junit.Test
  *
  * Expected state on landing:
  * - bracketed_template_instructions_are_refused_never_stored_verbatim: FAILS against a54e9fd3
- *   because ZeroPlaceholderGate ZP-06 only matches [TBD], [Insert ...], and [XX]%
+ *   because ZeroPlaceholderGate ZP-06 only matches bracketed placeholder tokens
  *   (case-sensitive), letting general bracketed template instructions like [insert name],
  *   [Your Name], [add details here], [recipient], and [date] pass through verbatim.
  */
