@@ -57,13 +57,14 @@ object RunnerSelfChecks {
     fun checkSecretaryPipeline(
         secretaryModeLabel: String,
         hasLiveModel: Boolean,
-    ): SelfCheckResult = if (hasLiveModel) {
+        liveNotificationProofVerified: Boolean = false,
+    ): SelfCheckResult = if (liveNotificationProofVerified && hasLiveModel) {
         SelfCheckResult(
             id = "secretary_pipeline",
             title = "Secretary pipeline",
             status = SelfCheckStatus.PASS,
-            modeLabel = "LIVE MODEL",
-            detail = "Mode=$secretaryModeLabel; live engine available.",
+            modeLabel = "LIVE PIXEL PROOF",
+            detail = "Mode=$secretaryModeLabel; live model + Pixel notification proof verified.",
         )
     } else {
         SelfCheckResult(
@@ -71,7 +72,7 @@ object RunnerSelfChecks {
             title = "Secretary pipeline",
             status = SelfCheckStatus.SYNTHETIC_FALLBACK,
             modeLabel = "SYNTHETIC SEAM",
-            detail = "Mode=$secretaryModeLabel; no live model loaded — synthetic seam check only, not live proof.",
+            detail = "Mode=$secretaryModeLabel; hasLiveModel=$hasLiveModel — synthetic seam only until live Pixel notification proof passes (never claim model load alone is live).",
         )
     }
 
