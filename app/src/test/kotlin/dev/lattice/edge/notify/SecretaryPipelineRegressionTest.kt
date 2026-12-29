@@ -25,6 +25,7 @@ class SecretaryPipelineRegressionTest {
         val postedSuggestions = mutableListOf<String>()
 
         SecretaryLoop.resetTestHooks()
+        SecretaryLoop.mode = dev.lattice.edge.context.SecretaryDeliveryMode.REQUIRE_USER_TAP
         SecretaryLoop.sessionProvider = {
             object : LocalLlmSession {
                 override suspend fun generate(system: String, user: String): String =

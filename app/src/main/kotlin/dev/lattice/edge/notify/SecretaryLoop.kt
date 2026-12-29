@@ -7,6 +7,8 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.os.PowerManager
+import java.util.concurrent.atomic.AtomicBoolean
 import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -71,7 +73,7 @@ class EngineLlmSession(private val engine: ChatEngine, private val timeoutMs: Lo
  * name without either their tap or that disclosure.
  */
 object SecretaryLoop {
-    @JvmField @Volatile var mode: SecretaryDeliveryMode = SecretaryDeliveryMode.REQUIRE_USER_TAP
+    @JvmField @Volatile var mode: SecretaryDeliveryMode = SecretaryDeliveryMode.OFF
     @JvmField @Volatile var judgeWindowOpen: Boolean = true
     @JvmField @Volatile var lastPolicyDiagnostic: String? = null
 
@@ -93,15 +95,45 @@ object SecretaryLoop {
         rollupScheduler.snapshot(System.currentTimeMillis(), judgeWindowOpen).activeDecision?.actionKey
     }
     @Volatile private var router: LocalRouter? = null
+    private val draftInFlight = AtomicBoolean(false)
     @Volatile internal var sessionProvider: ((Context?) -> LocalLlmSession)? = null
     @Volatile internal var suggestionPoster: ((key: String, title: String, draftText: String) -> Unit)? = null
+    @Volatile internal var thermalBlockReasonProvider: (() -> String?)? = null
+    @Volatile internal var powerSaveProvider: (() -> Boolean)? = null
+
+    internal fun isDraftInFlight(): Boolean = draftInFlight.get()
+
+    internal fun tryAcquireDraftSlotForTest(): Boolean = draftInFlight.compareAndSet(false, true)
+
+    internal fun releaseDraftSlotForTest() {
+        draftInFlight.set(false)
+    }
 
     internal fun resetTestHooks() {
         router = null
         sessionProvider = null
         suggestionPoster = null
-        mode = SecretaryDeliveryMode.REQUIRE_USER_TAP
+        thermalBlockReasonProvider = null
+        powerSaveProvider = null
+        draftInFlight.set(false)
+        mode = SecretaryDeliveryMode.OFF
         judgeWindowOpen = true
+    }
+
+    /** Checks mode, thermal policy, Battery Saver, and single-slot concurrency before background LLM work. */
+    internal fun canRunBackgroundInference(ctx: Context?): Pair<Boolean, String> {
+        if (mode == SecretaryDeliveryMode.OFF) return false to "Secretary mode is OFF"
+        val thermalReason = thermalBlockReasonProvider?.invoke()
+            ?: ctx?.applicationContext?.graph?.thermalMonitor?.policy?.value?.let { p ->
+                p.inferenceBlockReason() ?: if (p.throttleHeavyModels) "Device hot: background Secretary paused." else null
+            }
+        if (thermalReason != null) return false to thermalReason
+        val powerSave = powerSaveProvider?.invoke()
+            ?: (ctx?.getSystemService(Context.POWER_SERVICE) as? PowerManager)?.isPowerSaveMode
+            ?: false
+        if (powerSave) return false to "Battery Saver is active: background Secretary paused."
+        if (draftInFlight.get()) return false to "Another Secretary draft is already in flight."
+        return true to "allowed"
     }
 
     /** Records an agent/thread pulse into the critical-path rollup scheduler without invoking the LLM or sending. */
@@ -165,8 +197,9 @@ object SecretaryLoop {
     /** Called by the listener after the store took a new non-self message in [key]. */
     fun onNewMessage(ctx: Context, pkg: String, key: String, title: String) {
         val m = mode
-        if (m == SecretaryDeliveryMode.OFF) {
-            lastPolicyDiagnostic = "Skipped $pkg: Secretary mode is OFF"
+        val (allowedByThermal, thermalMsg) = canRunBackgroundInference(ctx)
+        if (!allowedByThermal) {
+            lastPolicyDiagnostic = "Skipped $pkg: $thermalMsg"
             android.util.Log.i(TAG, lastPolicyDiagnostic!!)
             return
         }
@@ -182,11 +215,21 @@ object SecretaryLoop {
             return
         }
         if (!cooldown.tryAcquire(key, SystemClock.elapsedRealtime())) return
+        if (!draftInFlight.compareAndSet(false, true)) {
+            cooldown.release(key)
+            lastPolicyDiagnostic = "Skipped $pkg: Another Secretary draft is already in flight."
+            android.util.Log.i(TAG, lastPolicyDiagnostic!!)
+            return
+        }
         val app = ctx.applicationContext
         scope.launch {
-            runCatching {
-                draftAndPost(pkg = pkg, key = key, title = title, ctx = app, deliveryMode = m)
-            }.onFailure { android.util.Log.w(TAG, "failed: " + it.message); cooldown.release(key) }
+            try {
+                runCatching {
+                    draftAndPost(pkg = pkg, key = key, title = title, ctx = app, deliveryMode = m)
+                }.onFailure { android.util.Log.w(TAG, "failed: " + it.message); cooldown.release(key) }
+            } finally {
+                draftInFlight.set(false)
+            }
         }
     }
 
