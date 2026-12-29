@@ -1,9 +1,14 @@
 package dev.lattice.edge.harness.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.media.RingtoneManager
+import android.os.BatteryManager
 import android.os.PowerManager
+import android.widget.Toast
 import android.os.VibrationEffect
 import android.os.VibratorManager
 import androidx.compose.foundation.BorderStroke
@@ -44,6 +49,7 @@ import java.util.Locale
 import dev.lattice.edge.harness.BenchmarkStage
 import dev.lattice.edge.harness.BenchmarkUiState
 import dev.lattice.edge.harness.RunnerSelfChecks
+import dev.lattice.edge.harness.SelfCheckDeviceSnapshot
 import dev.lattice.edge.harness.SelfCheckResult
 import dev.lattice.edge.notify.SecretaryLoop
 import dev.lattice.edge.power.ThermalPolicy
@@ -295,14 +301,15 @@ fun SelfTestScreen(
                 )
                 OutlinedButton(
                     onClick = {
-                        val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+                        val snap = readDeviceSnapshot(context, thermalPolicy)
                         quickChecks = RunnerSelfChecks.runAll(
                             modelsDir = File(context.filesDir, "models"),
                             secretaryModeLabel = SecretaryLoop.mode.name,
                             hasLiveModel = false,
                             thermalPolicy = thermalPolicy,
-                            powerSaveMode = pm?.isPowerSaveMode == true,
+                            powerSaveMode = snap.powerSaveMode == true,
                             wakeLockHeld = false,
+                            snapshot = snap,
                         )
                     },
                     modifier = Modifier
@@ -335,7 +342,9 @@ fun SelfTestScreen(
 
 /**
  * Primary dock-tab regression test suite (replaces Horus debug tab; reachable without ADB).
- * Every check is individually runnable with its own result state. Uses strictly Instrument* tokens.
+ * Every check displays its written failure condition before running, records full receipt fields,
+ * supports clipboard copy/export, and exposes the PR #512 coverage registry.
+ * Uses strictly Instrument* tokens.
  */
 @Composable
 fun SelfTestSuiteScreen() {
@@ -348,10 +357,7 @@ fun SelfTestSuiteScreen() {
         results = results + (res.id to res)
     }
 
-    fun pmPowerSave(): Boolean {
-        val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
-        return pm?.isPowerSaveMode == true
-    }
+    fun snapshotNow(): SelfCheckDeviceSnapshot = readDeviceSnapshot(context, thermalPolicy)
 
     Column(
         modifier = Modifier
@@ -369,35 +375,55 @@ fun SelfTestSuiteScreen() {
             modifier = Modifier.semantics { heading() },
         )
         Text(
-            text = "Run each check independently. Synthetic and fallback checks are plainly labeled and never count as live Pixel proof.",
+            text = "Failure conditions are shown before run. Synthetic fallbacks and untested live paths never count as PASS.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
 
-        val entries = listOf(
-            Triple("embedder_presence", "1. Embedder presence (BM25 fallback)", {
-                RunnerSelfChecks.checkEmbedderPresence(File(context.filesDir, "models"))
-            }),
-            Triple("secretary_pipeline", "2. Secretary pipeline (synthetic seam)", {
+        OutlinedButton(
+            onClick = {
+                val snap = snapshotNow()
+                val bundle = RunnerSelfChecks.formatAllReceipts(results, snap)
+                copyToClipboard(context, "PR #512 Self-Test Receipts", bundle)
+            },
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = InstrumentSpacing.minTouchTarget),
+            shape = InstrumentShapes.small,
+        ) {
+            Text(text = "Copy All Receipts + Registry")
+        }
+
+        val runners: Map<String, (SelfCheckDeviceSnapshot) -> SelfCheckResult> = mapOf(
+            RunnerSelfChecks.EMBEDDER_SPEC.id to { snap ->
+                RunnerSelfChecks.checkEmbedderPresence(
+                    modelsDir = File(context.filesDir, "models"),
+                    snapshot = snap,
+                )
+            },
+            RunnerSelfChecks.SECRETARY_SPEC.id to { snap ->
                 RunnerSelfChecks.checkSecretaryPipeline(
                     secretaryModeLabel = SecretaryLoop.mode.name,
                     hasLiveModel = false,
                     liveNotificationProofVerified = false,
+                    snapshot = snap,
                 )
-            }),
-            Triple("placeholder_strip", "3. Placeholder strip (G2 / ZP-06)", {
-                RunnerSelfChecks.checkPlaceholderStrip()
-            }),
-            Triple("idle_thermal", "4. Idle thermal & Battery Saver gate", {
+            },
+            RunnerSelfChecks.PLACEHOLDER_SPEC.id to { snap ->
+                RunnerSelfChecks.checkPlaceholderStrip(snapshot = snap)
+            },
+            RunnerSelfChecks.THERMAL_SPEC.id to { snap ->
                 RunnerSelfChecks.checkIdleThermal(
                     thermalPolicy = thermalPolicy,
-                    powerSaveMode = pmPowerSave(),
+                    powerSaveMode = snap.powerSaveMode == true,
                     wakeLockHeld = false,
+                    snapshot = snap,
                 )
-            }),
+            },
         )
 
-        entries.forEach { (id, label, runner) ->
+        RunnerSelfChecks.specs.forEach { spec ->
+            val runner = runners[spec.id] ?: return@forEach
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = InstrumentShapes.medium,
@@ -408,16 +434,26 @@ fun SelfTestSuiteScreen() {
                     modifier = Modifier.padding(InstrumentSpacing.md),
                     verticalArrangement = Arrangement.spacedBy(InstrumentSpacing.xs),
                 ) {
+                    Text(
+                        text = spec.title,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        text = "Failure condition: ${spec.failureCondition}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                     OutlinedButton(
-                        onClick = { runOne(runner()) },
+                        onClick = { runOne(runner(snapshotNow())) },
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = InstrumentSpacing.minTouchTarget),
                         shape = InstrumentShapes.small,
                     ) {
-                        Text(text = "Run: $label")
+                        Text(text = "Run: ${spec.title}")
                     }
-                    val item = results[id]
+                    val item = results[spec.id]
                     if (item != null) {
                         Text(
                             text = "${item.status.name} [${item.modeLabel}]",
@@ -426,10 +462,27 @@ fun SelfTestSuiteScreen() {
                             fontFamily = FontFamily.Monospace,
                         )
                         Text(
+                            text = "ts=${item.timestamp} | sha=${item.headSha} | bat=${item.batteryLevelPct?.let { "$it%" } ?: "unknown"} | chg=${item.isCharging ?: "unknown"} | therm=${item.thermalStatus} | saver=${item.powerSaveMode ?: "unknown"}",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontFamily = FontFamily.Monospace,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
                             text = item.detail,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                        OutlinedButton(
+                            onClick = {
+                                copyToClipboard(context, "Self-Check ${item.id}", item.toReceiptText())
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = InstrumentSpacing.minTouchTarget),
+                            shape = InstrumentShapes.small,
+                        ) {
+                            Text(text = "Copy Receipt")
+                        }
                     } else {
                         Text(
                             text = "NOT RUN",
@@ -441,6 +494,85 @@ fun SelfTestSuiteScreen() {
                 }
             }
         }
+
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = InstrumentShapes.medium,
+            tonalElevation = InstrumentSize.stroke,
+            border = BorderStroke(InstrumentSize.hairline, MaterialTheme.colorScheme.outlineVariant),
+        ) {
+            Column(
+                modifier = Modifier.padding(InstrumentSpacing.md),
+                verticalArrangement = Arrangement.spacedBy(InstrumentSpacing.xs),
+            ) {
+                Text(
+                    text = "PR #512 Coverage Registry",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    text = "Explicitly lists UNTESTED and HELD entries alongside JVM and in-app checks.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                OutlinedButton(
+                    onClick = {
+                        copyToClipboard(context, "PR #512 Coverage Registry", RunnerSelfChecks.formatCoverageRegistry())
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = InstrumentSpacing.minTouchTarget),
+                    shape = InstrumentShapes.small,
+                ) {
+                    Text(text = "Copy Coverage Registry")
+                }
+                RunnerSelfChecks.coverageRegistry.forEach { entry ->
+                    Column(verticalArrangement = Arrangement.spacedBy(InstrumentSpacing.xs)) {
+                        Text(
+                            text = "${entry.behavior} — ${entry.status}",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Medium,
+                            fontFamily = FontFamily.Monospace,
+                        )
+                        Text(
+                            text = "JVM: ${entry.jvmTest} | In-App: ${entry.inAppTest}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun readDeviceSnapshot(context: Context, thermalPolicy: ThermalPolicy): SelfCheckDeviceSnapshot {
+    val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+    val batIntent = runCatching {
+        context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+    }.getOrNull()
+    val level = batIntent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+    val scale = batIntent?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
+    val pct = if (level >= 0 && scale > 0) (level * 100) / scale else null
+    val batStatus = batIntent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
+    val charging = if (batStatus == -1) null else {
+        batStatus == BatteryManager.BATTERY_STATUS_CHARGING ||
+            batStatus == BatteryManager.BATTERY_STATUS_FULL
+    }
+    return SelfCheckDeviceSnapshot(
+        headSha = RunnerSelfChecks.HEAD_SHA_UNKNOWN,
+        batteryLevelPct = pct,
+        isCharging = charging,
+        thermalStatus = "${thermalPolicy.tier.name} (os=${thermalPolicy.tier.osStatus})",
+        powerSaveMode = pm?.isPowerSaveMode,
+    )
+}
+
+private fun copyToClipboard(context: Context, label: String, text: String) {
+    runCatching {
+        val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        cb.setPrimaryClip(ClipData.newPlainText(label, text))
+        Toast.makeText(context, "Copied to clipboard", Toast.LENGTH_SHORT).show()
     }
 }
 

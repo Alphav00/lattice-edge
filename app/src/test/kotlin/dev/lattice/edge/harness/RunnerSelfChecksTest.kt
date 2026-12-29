@@ -1,5 +1,7 @@
 package dev.lattice.edge.harness
 
+import dev.lattice.edge.agent.Chunk
+import dev.lattice.edge.agent.Hit
 import dev.lattice.edge.power.ThermalPolicy
 import dev.lattice.edge.power.ThermalTier
 import org.junit.Assert.assertEquals
@@ -12,65 +14,153 @@ class RunnerSelfChecksTest {
     @get:Rule
     val tempFolder = TemporaryFolder()
 
+    private val sampleSnapshot = SelfCheckDeviceSnapshot(
+        headSha = "671c4ac73a81f932e3036c59c2d0399f622311ae",
+        timestamp = "2026-12-29T19:20:00Z",
+        batteryLevelPct = 53,
+        isCharging = false,
+        thermalStatus = "NONE (os=0)",
+        powerSaveMode = false,
+    )
+
     @Test
-    fun embedder_absent_reports_honest_bm25_fallback_never_pass() {
+    fun embedder_absent_exercises_bm25_and_labels_fallback_hit() {
         val dir = tempFolder.newFolder("models-empty")
-        val res = RunnerSelfChecks.checkEmbedderPresence(dir)
+        val res = RunnerSelfChecks.checkEmbedderPresence(dir, snapshot = sampleSnapshot)
         assertEquals(SelfCheckStatus.SYNTHETIC_FALLBACK, res.status)
-        assertEquals("BM25 FALLBACK", res.modeLabel)
-        assertTrue(res.detail.contains("BM25", ignoreCase = true))
+        assertEquals("BM25 FALLBACK (FILE ABSENT)", res.modeLabel)
+        assertTrue(res.detail.contains("BM25 fixture hit=thermal_gate.txt"))
         assertTrue(res.detail.contains("no fake vector", ignoreCase = true))
+        assertTrue(res.failureCondition.isNotBlank())
     }
 
     @Test
-    fun secretary_without_live_pixel_proof_is_labeled_synthetic_seam_even_if_model_loaded() {
-        val off = RunnerSelfChecks.checkSecretaryPipeline("OFF", hasLiveModel = false)
-        assertEquals(SelfCheckStatus.SYNTHETIC_FALLBACK, off.status)
-        assertEquals("SYNTHETIC SEAM", off.modeLabel)
+    fun embedder_bm25_miss_or_exception_fails() {
+        val dir = tempFolder.newFolder("models-miss")
+        val emptyMiss = RunnerSelfChecks.checkEmbedderPresence(
+            dir,
+            snapshot = sampleSnapshot,
+            bm25Search = { emptyList() },
+        )
+        assertEquals(SelfCheckStatus.FAIL, emptyMiss.status)
+        assertEquals("BM25 RETRIEVAL FAILED", emptyMiss.modeLabel)
+
+        val wrongDocMiss = RunnerSelfChecks.checkEmbedderPresence(
+            dir,
+            snapshot = sampleSnapshot,
+            bm25Search = {
+                listOf(Hit(Chunk("fixture#1", "groceries.txt", 0, "apples"), 0.5f))
+            },
+        )
+        assertEquals(SelfCheckStatus.FAIL, wrongDocMiss.status)
+
+        val errorMiss = RunnerSelfChecks.checkEmbedderPresence(
+            dir,
+            snapshot = sampleSnapshot,
+            bm25Search = { throw IllegalStateException("index corrupt") },
+        )
+        assertEquals(SelfCheckStatus.FAIL, errorMiss.status)
+        assertTrue(errorMiss.detail.contains("index corrupt"))
+    }
+
+    @Test
+    fun secretary_without_live_pixel_proof_is_untested_even_if_model_loaded() {
+        val off = RunnerSelfChecks.checkSecretaryPipeline("OFF", hasLiveModel = false, snapshot = sampleSnapshot)
+        assertEquals(SelfCheckStatus.UNTESTED, off.status)
+        assertEquals("UNTESTED (NO LIVE PROOF)", off.modeLabel)
 
         val loadedNoProof = RunnerSelfChecks.checkSecretaryPipeline(
             "REQUIRE_USER_TAP",
             hasLiveModel = true,
             liveNotificationProofVerified = false,
+            snapshot = sampleSnapshot,
         )
-        assertEquals(SelfCheckStatus.SYNTHETIC_FALLBACK, loadedNoProof.status)
-        assertEquals("SYNTHETIC SEAM", loadedNoProof.modeLabel)
+        assertEquals(SelfCheckStatus.UNTESTED, loadedNoProof.status)
+        assertTrue(loadedNoProof.detail.contains("synthetic seam does not count as PASS"))
+
+        val wrongMode = RunnerSelfChecks.checkSecretaryPipeline(
+            "AUTONOMOUS_DISCLOSED",
+            hasLiveModel = true,
+            liveNotificationProofVerified = true,
+            snapshot = sampleSnapshot,
+        )
+        assertEquals(SelfCheckStatus.UNTESTED, wrongMode.status)
+    }
+
+    @Test
+    fun secretary_with_live_proof_and_require_user_tap_passes() {
+        val res = RunnerSelfChecks.checkSecretaryPipeline(
+            "REQUIRE_USER_TAP",
+            hasLiveModel = true,
+            liveNotificationProofVerified = true,
+            snapshot = sampleSnapshot,
+        )
+        assertEquals(SelfCheckStatus.PASS, res.status)
+        assertEquals("LIVE PIXEL PROOF", res.modeLabel)
     }
 
     @Test
     fun placeholder_strip_check_passes_real_gate() {
-        val res = RunnerSelfChecks.checkPlaceholderStrip()
+        val res = RunnerSelfChecks.checkPlaceholderStrip(snapshot = sampleSnapshot)
         assertEquals(SelfCheckStatus.PASS, res.status)
         assertEquals("REAL GATE CHECK", res.modeLabel)
     }
 
     @Test
-    fun idle_thermal_asserts_both_allowed_and_blocked_gate_decisions() {
+    fun idle_thermal_invokes_production_gate_in_allowed_and_blocked_states() {
         val cool = ThermalPolicy.forTier(ThermalTier.NONE)
-        val hot = ThermalPolicy.forTier(ThermalTier.SEVERE)
+        val res = RunnerSelfChecks.checkIdleThermal(
+            thermalPolicy = cool,
+            powerSaveMode = false,
+            wakeLockHeld = false,
+            snapshot = sampleSnapshot,
+        )
+        assertEquals(SelfCheckStatus.PASS, res.status)
+        assertEquals("PRODUCTION GATE CHECK", res.modeLabel)
+        assertTrue(res.detail.contains("coolAllowed=true"))
+        assertTrue(res.detail.contains("hotBlocked=true"))
+        assertTrue(res.detail.contains("saverBlocked=true"))
+        assertTrue(res.detail.contains("inFlightBlocked=true"))
 
-        // Allowed when cool and not in Battery Saver.
-        val allowedOk = RunnerSelfChecks.checkIdleThermal(cool, powerSaveMode = false, wakeLockHeld = false, backgroundAllowed = true)
-        assertEquals(SelfCheckStatus.PASS, allowedOk.status)
-        assertTrue(allowedOk.detail.contains("decision=ALLOWED"))
-
-        // Blocked when hot or in Battery Saver passes only if gate actually blocks.
-        val hotBlocked = RunnerSelfChecks.checkIdleThermal(hot, powerSaveMode = false, wakeLockHeld = false, backgroundAllowed = false)
-        assertEquals(SelfCheckStatus.PASS, hotBlocked.status)
-        assertTrue(hotBlocked.detail.contains("decision=BLOCKED"))
-
-        val saverBlocked = RunnerSelfChecks.checkIdleThermal(cool, powerSaveMode = true, wakeLockHeld = false, backgroundAllowed = false)
-        assertEquals(SelfCheckStatus.PASS, saverBlocked.status)
-
-        // Allowing background inference while hot or in Battery Saver MUST fail.
-        val hotAllowedBug = RunnerSelfChecks.checkIdleThermal(hot, powerSaveMode = false, wakeLockHeld = false, backgroundAllowed = true)
-        assertEquals(SelfCheckStatus.FAIL, hotAllowedBug.status)
-
-        val saverAllowedBug = RunnerSelfChecks.checkIdleThermal(cool, powerSaveMode = true, wakeLockHeld = false, backgroundAllowed = true)
-        assertEquals(SelfCheckStatus.FAIL, saverAllowedBug.status)
+        // A buggy gate that allows background inference while hot MUST fail.
+        val buggyHotGate = RunnerSelfChecks.checkIdleThermal(
+            thermalPolicy = cool,
+            powerSaveMode = false,
+            wakeLockHeld = false,
+            snapshot = sampleSnapshot,
+            gate = { _, _, _, _ -> true to "buggy_always_allow" },
+        )
+        assertEquals(SelfCheckStatus.FAIL, buggyHotGate.status)
 
         // Held wakelock MUST fail.
-        val wakelockBad = RunnerSelfChecks.checkIdleThermal(cool, powerSaveMode = false, wakeLockHeld = true, backgroundAllowed = true)
+        val wakelockBad = RunnerSelfChecks.checkIdleThermal(
+            thermalPolicy = cool,
+            powerSaveMode = false,
+            wakeLockHeld = true,
+            snapshot = sampleSnapshot,
+        )
         assertEquals(SelfCheckStatus.FAIL, wakelockBad.status)
+    }
+
+    @Test
+    fun receipt_export_includes_all_required_metadata_fields() {
+        val res = RunnerSelfChecks.checkPlaceholderStrip(snapshot = sampleSnapshot)
+        val receipt = res.toReceiptText()
+        assertTrue(receipt.contains("timestamp=2026-12-29T19:20:00Z"))
+        assertTrue(receipt.contains("head_sha=671c4ac73a81f932e3036c59c2d0399f622311ae"))
+        assertTrue(receipt.contains("battery=53%"))
+        assertTrue(receipt.contains("charging=false"))
+        assertTrue(receipt.contains("thermal=NONE (os=0)"))
+        assertTrue(receipt.contains("battery_saver=false"))
+        assertTrue(receipt.contains("failure_condition="))
+    }
+
+    @Test
+    fun coverage_registry_exposes_untested_entries_and_formats_export() {
+        val text = RunnerSelfChecks.formatCoverageRegistry()
+        assertTrue(RunnerSelfChecks.coverageRegistry.size >= 6)
+        assertTrue(RunnerSelfChecks.coverageRegistry.any { it.status.contains("UNTESTED") })
+        assertTrue(text.contains("UNTESTED"))
+        assertTrue(text.contains("Secretary pipeline"))
     }
 }

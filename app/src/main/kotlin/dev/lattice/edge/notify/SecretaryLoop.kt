@@ -120,21 +120,36 @@ object SecretaryLoop {
         judgeWindowOpen = true
     }
 
-    /** Checks mode, thermal policy, Battery Saver, and single-slot concurrency before background LLM work. */
-    internal fun canRunBackgroundInference(ctx: Context?): Pair<Boolean, String> {
-        if (mode == SecretaryDeliveryMode.OFF) return false to "Secretary mode is OFF"
-        val thermalReason = thermalBlockReasonProvider?.invoke()
-            ?: ctx?.applicationContext?.graph?.thermalMonitor?.policy?.value?.let { p ->
+    /** Pure production gate evaluated by [canRunBackgroundInference] and self-tests without mutating global state. */
+    internal fun evaluateBackgroundInferenceGate(
+        deliveryMode: SecretaryDeliveryMode,
+        thermalPolicy: dev.lattice.edge.power.ThermalPolicy?,
+        thermalBlockReasonOverride: String? = null,
+        powerSaveMode: Boolean,
+        inFlight: Boolean,
+    ): Pair<Boolean, String> {
+        if (deliveryMode == SecretaryDeliveryMode.OFF) return false to "Secretary mode is OFF"
+        val thermalReason = thermalBlockReasonOverride
+            ?: thermalPolicy?.let { p ->
                 p.inferenceBlockReason() ?: if (p.throttleHeavyModels) "Device hot: background Secretary paused." else null
             }
         if (thermalReason != null) return false to thermalReason
-        val powerSave = powerSaveProvider?.invoke()
-            ?: (ctx?.getSystemService(Context.POWER_SERVICE) as? PowerManager)?.isPowerSaveMode
-            ?: false
-        if (powerSave) return false to "Battery Saver is active: background Secretary paused."
-        if (draftInFlight.get()) return false to "Another Secretary draft is already in flight."
+        if (powerSaveMode) return false to "Battery Saver is active: background Secretary paused."
+        if (inFlight) return false to "Another Secretary draft is already in flight."
         return true to "allowed"
     }
+
+    /** Checks mode, thermal policy, Battery Saver, and single-slot concurrency before background LLM work. */
+    internal fun canRunBackgroundInference(ctx: Context?): Pair<Boolean, String> =
+        evaluateBackgroundInferenceGate(
+            deliveryMode = mode,
+            thermalPolicy = ctx?.applicationContext?.graph?.thermalMonitor?.policy?.value,
+            thermalBlockReasonOverride = thermalBlockReasonProvider?.invoke(),
+            powerSaveMode = powerSaveProvider?.invoke()
+                ?: (ctx?.getSystemService(Context.POWER_SERVICE) as? PowerManager)?.isPowerSaveMode
+                ?: false,
+            inFlight = draftInFlight.get(),
+        )
 
     /** Records an agent/thread pulse into the critical-path rollup scheduler without invoking the LLM or sending. */
     fun recordAgentPulse(
