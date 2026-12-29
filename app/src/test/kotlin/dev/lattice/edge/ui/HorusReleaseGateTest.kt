@@ -15,10 +15,11 @@ class HorusReleaseGateTest {
     }
 
     @Test
-    fun debugDockTabs_includeHorusAtTabHorus() {
+    fun debugDockTabs_includeTestsAtTabHorus() {
         val debugTabs = visibleDockTabs(isDebug = true)
-        assertTrue("Debug dock should keep Horus for cockpit testing", debugTabs.contains("Horus"))
-        assertEquals("Horus", debugTabs[TAB_HORUS])
+        assertTrue("Debug dock should expose Tests tab replacing Horus", debugTabs.contains("Tests"))
+        assertFalse("Debug dock Horus label replaced by Tests", debugTabs.contains("Horus"))
+        assertEquals("Tests", debugTabs[TAB_HORUS])
     }
 
     @Test

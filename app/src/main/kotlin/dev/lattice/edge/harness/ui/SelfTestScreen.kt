@@ -332,6 +332,118 @@ fun SelfTestScreen(
     }
 }
 
+
+/**
+ * Primary dock-tab regression test suite (replaces Horus debug tab; reachable without ADB).
+ * Every check is individually runnable with its own result state. Uses strictly Instrument* tokens.
+ */
+@Composable
+fun SelfTestSuiteScreen() {
+    val context = LocalContext.current
+    val thermalPolicy: ThermalPolicy = rememberThermalPolicy()
+    var results by remember { mutableStateOf<Map<String, SelfCheckResult>>(emptyMap()) }
+    val scroll = rememberScrollState()
+
+    fun runOne(res: SelfCheckResult) {
+        results = results + (res.id to res)
+    }
+
+    fun pmPowerSave(): Boolean {
+        val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        return pm?.isPowerSaveMode == true
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .verticalScroll(scroll)
+            .padding(InstrumentSpacing.md),
+        verticalArrangement = Arrangement.spacedBy(InstrumentSpacing.sm),
+    ) {
+        Text(
+            text = "Regression Test Suite (No ADB)",
+            style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.semantics { heading() },
+        )
+        Text(
+            text = "Run each check independently. Synthetic and fallback checks are plainly labeled and never count as live Pixel proof.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+
+        val entries = listOf(
+            Triple("embedder_presence", "1. Embedder presence (BM25 fallback)", {
+                RunnerSelfChecks.checkEmbedderPresence(File(context.filesDir, "models"))
+            }),
+            Triple("secretary_pipeline", "2. Secretary pipeline (synthetic seam)", {
+                RunnerSelfChecks.checkSecretaryPipeline(
+                    secretaryModeLabel = SecretaryLoop.mode.name,
+                    hasLiveModel = false,
+                    liveNotificationProofVerified = false,
+                )
+            }),
+            Triple("placeholder_strip", "3. Placeholder strip (G2 / ZP-06)", {
+                RunnerSelfChecks.checkPlaceholderStrip()
+            }),
+            Triple("idle_thermal", "4. Idle thermal & Battery Saver gate", {
+                RunnerSelfChecks.checkIdleThermal(
+                    thermalPolicy = thermalPolicy,
+                    powerSaveMode = pmPowerSave(),
+                    wakeLockHeld = false,
+                )
+            }),
+        )
+
+        entries.forEach { (id, label, runner) ->
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = InstrumentShapes.medium,
+                tonalElevation = InstrumentSize.stroke,
+                border = BorderStroke(InstrumentSize.hairline, MaterialTheme.colorScheme.outlineVariant),
+            ) {
+                Column(
+                    modifier = Modifier.padding(InstrumentSpacing.md),
+                    verticalArrangement = Arrangement.spacedBy(InstrumentSpacing.xs),
+                ) {
+                    OutlinedButton(
+                        onClick = { runOne(runner()) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = InstrumentSpacing.minTouchTarget),
+                        shape = InstrumentShapes.small,
+                    ) {
+                        Text(text = "Run: $label")
+                    }
+                    val item = results[id]
+                    if (item != null) {
+                        Text(
+                            text = "${item.status.name} [${item.modeLabel}]",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Medium,
+                            fontFamily = FontFamily.Monospace,
+                        )
+                        Text(
+                            text = item.detail,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else {
+                        Text(
+                            text = "NOT RUN",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontFamily = FontFamily.Monospace,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
 private fun playCompletionFeedback(context: Context) {
     runCatching {
         val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)

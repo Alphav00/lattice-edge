@@ -36,6 +36,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import dev.lattice.edge.harness.ui.SelfTestSuiteScreen
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -102,7 +103,7 @@ import dev.lattice.edge.ui.theme.InstrumentSize
  * release APK; only its dock tab and route are hidden behind BuildConfig.DEBUG.
  */
 internal fun visibleDockTabs(isDebug: Boolean): List<String> =
-    if (isDebug) listOf("Hub", "Chat", "Prompts", "Settings", "Status", "Horus")
+    if (isDebug) listOf("Hub", "Chat", "Prompts", "Settings", "Status", "Tests")
     else listOf("Hub", "Chat", "Prompts", "Settings", "Status")
 
 internal fun clampDockTab(index: Int, isDebug: Boolean): Int {
@@ -336,7 +337,7 @@ fun AppRoot(
                 )
                 TAB_SETTINGS -> SettingsScreen(graph, onOpenMemory = { memoryOpen = true }, onOpenDecide = openDecide, onOpenConnections = { connectionsOpen = true }, onOpenKit = { kitOpen = true }, onOpenHexLab = { hexLabOpen = true }, onOpenKeyboard = { keyboardRoute = KeyboardRoute.Root })
                 // Release builds are gated, not stripped: CockpitScreen still compiles into the release APK (#458 F1).
-                TAB_HORUS -> if (BuildConfig.DEBUG) CockpitScreen() else StatusScreen(graph, onOpenSettings = { tab = TAB_SETTINGS })
+                TAB_HORUS -> if (BuildConfig.DEBUG) SelfTestSuiteScreen() else StatusScreen(graph, onOpenSettings = { tab = TAB_SETTINGS })
                 else -> StatusScreen(graph, onOpenSettings = { tab = TAB_SETTINGS })
             }
         }
