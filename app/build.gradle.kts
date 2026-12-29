@@ -48,6 +48,23 @@ android {
     defaultConfig {
         applicationId = "dev.lattice.edge"
         buildConfigField("String", "BUILD_LABEL", "\"standard\"")
+        val gitShaRegex = Regex("^[0-9a-fA-F]{7,40}$")
+        val gitSha = System.getenv("GITHUB_SHA")
+            ?.trim()
+            ?.takeIf { gitShaRegex.matches(it) }
+            ?: providers.gradleProperty("LATTICE_GIT_SHA").orNull
+                ?.trim()
+                ?.takeIf { gitShaRegex.matches(it) }
+            ?: runCatching {
+                val proc = ProcessBuilder("git", "rev-parse", "HEAD")
+                    .directory(rootDir)
+                    .redirectErrorStream(true)
+                    .start()
+                val out = proc.inputStream.bufferedReader().readText().trim()
+                if (proc.waitFor() == 0 && gitShaRegex.matches(out)) out else null
+            }.getOrNull()
+            ?: "NOT_AVAILABLE"
+        buildConfigField("String", "GIT_SHA", "\"$gitSha\"")
         minSdk = 31
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         targetSdk = 37

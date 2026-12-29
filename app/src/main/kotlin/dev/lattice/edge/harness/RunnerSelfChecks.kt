@@ -36,7 +36,7 @@ data class SelfCheckSpec(
 )
 
 data class SelfCheckDeviceSnapshot(
-    val headSha: String = RunnerSelfChecks.HEAD_SHA_UNKNOWN,
+    val headSha: String = RunnerSelfChecks.HEAD_SHA_NOT_AVAILABLE,
     val timestamp: String = Instant.now().toString(),
     val batteryLevelPct: Int? = null,
     val isCharging: Boolean? = null,
@@ -60,7 +60,7 @@ data class SelfCheckResult(
     val detail: String,
     val failureCondition: String = "",
     val timestamp: String = Instant.now().toString(),
-    val headSha: String = RunnerSelfChecks.HEAD_SHA_UNKNOWN,
+    val headSha: String = RunnerSelfChecks.HEAD_SHA_NOT_AVAILABLE,
     val batteryLevelPct: Int? = null,
     val isCharging: Boolean? = null,
     val thermalStatus: String = "UNKNOWN",
@@ -87,7 +87,8 @@ data class SelfCheckResult(
  * Never masquerades a missing model or synthetic seam check as live device proof.
  */
 object RunnerSelfChecks {
-    const val HEAD_SHA_UNKNOWN = "unknown"
+    const val HEAD_SHA_NOT_AVAILABLE = "NOT_AVAILABLE"
+    const val WAKE_LOCK_UNOBSERVED = "UNOBSERVED"
 
     val EMBEDDER_SPEC = SelfCheckSpec(
         id = "embedder_presence",
@@ -110,7 +111,7 @@ object RunnerSelfChecks {
     val THERMAL_SPEC = SelfCheckSpec(
         id = "idle_thermal",
         title = "4. Idle thermal & Battery Saver gate",
-        failureCondition = "FAIL if SecretaryLoop.evaluateBackgroundInferenceGate blocks cool+normal+idle, allows hot (SEVERE), allows Battery Saver, allows overlapping in-flight drafts, or if wake lock is held or idleUnloadMs != 600000.",
+        failureCondition = "FAIL if SecretaryLoop.evaluateBackgroundInferenceGate blocks cool+normal+idle, allows hot (SEVERE), allows Battery Saver, allows overlapping in-flight drafts, or if wake lock is held (true) or idleUnloadMs != 600000. Null wake-lock state reports UNOBSERVED (never claimed as false).",
     )
 
     val specs: List<SelfCheckSpec> = listOf(
@@ -147,7 +148,7 @@ object RunnerSelfChecks {
             jvmTest = "ThermalSafetyRegressionTest, RunnerSelfChecksTest",
             inAppTest = "Tests -> 4. Idle thermal & Battery Saver gate",
             failureCondition = THERMAL_SPEC.failureCondition,
-            status = "REAL_GATE_ACTIVE / PIXEL_THERMAL_UNTESTED",
+            status = "REAL_GATE_ACTIVE / WAKELOCK_UNOBSERVED / PIXEL_THERMAL_UNTESTED",
         ),
         CoverageRegistryEntry(
             behavior = "Model step partial-output preservation + stage-named timeout",
@@ -379,7 +380,7 @@ object RunnerSelfChecks {
     fun checkIdleThermal(
         thermalPolicy: ThermalPolicy,
         powerSaveMode: Boolean,
-        wakeLockHeld: Boolean,
+        wakeLockHeld: Boolean?,
         idleUnloadMs: Long = EngineCoordinator.IDLE_UNLOAD_MS,
         snapshot: SelfCheckDeviceSnapshot = SelfCheckDeviceSnapshot(
             thermalStatus = thermalPolicy.tier.name,
@@ -403,16 +404,26 @@ object RunnerSelfChecks {
         val (liveAllowed, liveMsg) = gate(SecretaryLoop.mode, thermalPolicy, powerSaveMode, SecretaryLoop.isDraftInFlight())
 
         val matrixOk = allowCool && !allowHot && !allowSaver && !allowInFlight
-        val ok = matrixOk && !wakeLockHeld && idleUnloadMs == 10 * 60_000L
+        val wakeLockText = when (wakeLockHeld) {
+            true -> "true"
+            false -> "false"
+            null -> WAKE_LOCK_UNOBSERVED
+        }
+        val ok = matrixOk && wakeLockHeld != true && idleUnloadMs == 10 * 60_000L
+        val modeLabel = if (wakeLockHeld == null) {
+            "PRODUCTION GATE CHECK (WAKELOCK $WAKE_LOCK_UNOBSERVED)"
+        } else {
+            "PRODUCTION GATE CHECK"
+        }
         return SelfCheckResult(
             id = THERMAL_SPEC.id,
             title = THERMAL_SPEC.title,
             status = if (ok) SelfCheckStatus.PASS else SelfCheckStatus.FAIL,
-            modeLabel = "PRODUCTION GATE CHECK",
+            modeLabel = modeLabel,
             detail = "coolAllowed=$allowCool ($allowCoolMsg); hotBlocked=${!allowHot} ($allowHotMsg); " +
                 "saverBlocked=${!allowSaver} ($allowSaverMsg); inFlightBlocked=${!allowInFlight} ($allowInFlightMsg); " +
                 "liveDecision=${if (liveAllowed) "ALLOWED" else "BLOCKED"} ($liveMsg); " +
-                "tier=${thermalPolicy.tier.name} powerSave=$powerSaveMode wakeLockHeld=$wakeLockHeld idleUnloadMs=$idleUnloadMs",
+                "tier=${thermalPolicy.tier.name} powerSave=$powerSaveMode wakeLockHeld=$wakeLockText idleUnloadMs=$idleUnloadMs",
             failureCondition = THERMAL_SPEC.failureCondition,
             timestamp = snapshot.timestamp,
             headSha = snapshot.headSha,
@@ -429,7 +440,7 @@ object RunnerSelfChecks {
         hasLiveModel: Boolean,
         thermalPolicy: ThermalPolicy,
         powerSaveMode: Boolean,
-        wakeLockHeld: Boolean = false,
+        wakeLockHeld: Boolean? = null,
         snapshot: SelfCheckDeviceSnapshot = SelfCheckDeviceSnapshot(
             thermalStatus = thermalPolicy.tier.name,
             powerSaveMode = powerSaveMode,

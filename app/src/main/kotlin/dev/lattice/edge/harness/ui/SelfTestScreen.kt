@@ -46,6 +46,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import java.util.Locale
+import dev.lattice.edge.BuildConfig
 import dev.lattice.edge.harness.BenchmarkStage
 import dev.lattice.edge.harness.BenchmarkUiState
 import dev.lattice.edge.harness.RunnerSelfChecks
@@ -308,7 +309,7 @@ fun SelfTestScreen(
                             hasLiveModel = false,
                             thermalPolicy = thermalPolicy,
                             powerSaveMode = snap.powerSaveMode == true,
-                            wakeLockHeld = false,
+                            wakeLockHeld = null,
                             snapshot = snap,
                         )
                     },
@@ -416,7 +417,7 @@ fun SelfTestSuiteScreen() {
                 RunnerSelfChecks.checkIdleThermal(
                     thermalPolicy = thermalPolicy,
                     powerSaveMode = snap.powerSaveMode == true,
-                    wakeLockHeld = false,
+                    wakeLockHeld = null,
                     snapshot = snap,
                 )
             },
@@ -559,8 +560,11 @@ private fun readDeviceSnapshot(context: Context, thermalPolicy: ThermalPolicy): 
         batStatus == BatteryManager.BATTERY_STATUS_CHARGING ||
             batStatus == BatteryManager.BATTERY_STATUS_FULL
     }
+    val headSha = BuildConfig.GIT_SHA
+        .takeIf { it.isNotBlank() && it != RunnerSelfChecks.HEAD_SHA_NOT_AVAILABLE }
+        ?: RunnerSelfChecks.HEAD_SHA_NOT_AVAILABLE
     return SelfCheckDeviceSnapshot(
-        headSha = RunnerSelfChecks.HEAD_SHA_UNKNOWN,
+        headSha = headSha,
         batteryLevelPct = pct,
         isCharging = charging,
         thermalStatus = "${thermalPolicy.tier.name} (os=${thermalPolicy.tier.osStatus})",

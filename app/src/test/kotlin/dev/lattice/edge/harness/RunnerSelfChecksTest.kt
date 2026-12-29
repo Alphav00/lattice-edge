@@ -5,6 +5,7 @@ import dev.lattice.edge.agent.Hit
 import dev.lattice.edge.power.ThermalPolicy
 import dev.lattice.edge.power.ThermalTier
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -121,6 +122,7 @@ class RunnerSelfChecksTest {
         assertTrue(res.detail.contains("hotBlocked=true"))
         assertTrue(res.detail.contains("saverBlocked=true"))
         assertTrue(res.detail.contains("inFlightBlocked=true"))
+        assertTrue(res.detail.contains("wakeLockHeld=false"))
 
         // A buggy gate that allows background inference while hot MUST fail.
         val buggyHotGate = RunnerSelfChecks.checkIdleThermal(
@@ -132,7 +134,7 @@ class RunnerSelfChecksTest {
         )
         assertEquals(SelfCheckStatus.FAIL, buggyHotGate.status)
 
-        // Held wakelock MUST fail.
+        // Held wakelock (true) MUST fail.
         val wakelockBad = RunnerSelfChecks.checkIdleThermal(
             thermalPolicy = cool,
             powerSaveMode = false,
@@ -140,6 +142,43 @@ class RunnerSelfChecksTest {
             snapshot = sampleSnapshot,
         )
         assertEquals(SelfCheckStatus.FAIL, wakelockBad.status)
+        assertTrue(wakelockBad.detail.contains("wakeLockHeld=true"))
+
+        // Unobserved wakelock (null) MUST explicitly report UNOBSERVED and never misreport false.
+        val wakelockUnobserved = RunnerSelfChecks.checkIdleThermal(
+            thermalPolicy = cool,
+            powerSaveMode = false,
+            wakeLockHeld = null,
+            snapshot = sampleSnapshot,
+        )
+        assertEquals(SelfCheckStatus.PASS, wakelockUnobserved.status)
+        assertTrue(wakelockUnobserved.modeLabel.contains("UNOBSERVED"))
+        assertTrue(wakelockUnobserved.detail.contains("wakeLockHeld=UNOBSERVED"))
+        assertFalse(wakelockUnobserved.detail.contains("wakeLockHeld=false"))
+    }
+
+    @Test
+    fun run_all_defaults_wakelock_to_unobserved() {
+        val dir = tempFolder.newFolder("models-runall")
+        val cool = ThermalPolicy.forTier(ThermalTier.NONE)
+        val results = RunnerSelfChecks.runAll(
+            modelsDir = dir,
+            secretaryModeLabel = "OFF",
+            hasLiveModel = false,
+            thermalPolicy = cool,
+            powerSaveMode = false,
+            snapshot = sampleSnapshot,
+        )
+        val thermal = results.first { it.id == RunnerSelfChecks.THERMAL_SPEC.id }
+        assertTrue(thermal.detail.contains("wakeLockHeld=UNOBSERVED"))
+        assertFalse(thermal.detail.contains("wakeLockHeld=false"))
+    }
+
+    @Test
+    fun default_snapshot_head_sha_uses_not_available_sentinel() {
+        val snap = SelfCheckDeviceSnapshot()
+        assertEquals("NOT_AVAILABLE", snap.headSha)
+        assertFalse(snap.headSha.equals("unknown", ignoreCase = true))
     }
 
     @Test
