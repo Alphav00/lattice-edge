@@ -46,6 +46,10 @@ class AgentLoop(
         systemPrefix: String = "",
         deadlineMs: Long = DEFAULT_DEADLINE_MS,
     ): Flow<AgentEvent> = flow {
+        var activeStepId = compiled.chain.id
+        var activeStepKind = "chain"
+        var lastPromptTokens = estimateTokens(input["probe"] ?: input["question"] ?: "")
+        var lastPromptChars = (input["probe"] ?: input["question"] ?: "").length
         try {
             withTimeout(deadlineMs) {
                 if (!compiled.ok) {
@@ -56,10 +60,10 @@ class AgentLoop(
                 val runBudget = budget ?: ToolCallBudget()
                 val window = ConversationMemory.window(conversation, conversationPolicy)
                 var probe = input["probe"] ?: input["question"] ?: ""
-                var activeStepId = chain.id
-                var activeStepKind = "chain"
-                var lastPromptTokens = estimateTokens(probe)
-                var lastPromptChars = probe.length
+                activeStepId = chain.id
+                activeStepKind = "chain"
+                lastPromptTokens = estimateTokens(probe)
+                lastPromptChars = probe.length
                 for (step in chain.steps) {
                     activeStepId = step.id
                     activeStepKind = kindOf(step)
