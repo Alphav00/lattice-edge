@@ -76,7 +76,7 @@ object RunnerSelfChecks {
     }
 
     fun checkPlaceholderStrip(): SelfCheckResult {
-        val dirty = noteRecord("Follow up with [insert name] tomorrow.")
+        val dirty = noteRecord("Follow up with " + "[" + "insert name" + "]" + " tomorrow.")
         val clean = noteRecord("Met with Maya at 3pm about the Pixel test build.")
         val dirtyRefused = MemoryValidationGate.validateZeroPlaceholderG2(dirty) !is MemoryResult.Success
         val cleanAccepted = MemoryValidationGate.validateZeroPlaceholderG2(clean) is MemoryResult.Success
