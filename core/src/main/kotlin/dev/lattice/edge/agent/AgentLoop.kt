@@ -56,8 +56,16 @@ class AgentLoop(
                 val runBudget = budget ?: ToolCallBudget()
                 val window = ConversationMemory.window(conversation, conversationPolicy)
                 var probe = input["probe"] ?: input["question"] ?: ""
+                var activeStepId = chain.id
+                var activeStepKind = "chain"
+                var lastPromptTokens = estimateTokens(probe)
+                var lastPromptChars = probe.length
                 for (step in chain.steps) {
-                    this@flow.emit(AgentEvent.StepStarted(step.id, kindOf(step)))
+                    activeStepId = step.id
+                    activeStepKind = kindOf(step)
+                    lastPromptTokens = estimateTokens(probe)
+                    lastPromptChars = probe.length
+                    this@flow.emit(AgentEvent.StepStarted(step.id, activeStepKind))
                     val next = when (step) {
                         is ChainStep.Prompt -> {
                             val template = templates.get(step.templateId)
@@ -142,7 +150,13 @@ class AgentLoop(
                 this@flow.emit(AgentEvent.Done)
             }
         } catch (e: TimeoutCancellationException) {
-            emit(AgentEvent.Failed(compiled.chain.id, "timed out after $deadlineMs ms"))
+            emit(
+                AgentEvent.Failed(
+                    activeStepId,
+                    "stage '$activeStepId' ($activeStepKind) timed out after $deadlineMs ms " +
+                        "(deadline exceeded while running $activeStepKind; prompt ~$lastPromptTokens tokens / $lastPromptChars chars before limit)",
+                ),
+            )
         } catch (e: CancellationException) {
             throw e
         }
@@ -275,5 +289,8 @@ class AgentLoop(
     private companion object {
         const val PROBE_HOLE = "[[probe]]"
         const val DEFAULT_DEADLINE_MS = 120_000L
+
+        /** Measurable char-based token estimate used before/after model stages (zero extra deps). */
+        fun estimateTokens(text: String): Int = if (text.isEmpty()) 0 else (text.length + 3) / 4
     }
 }

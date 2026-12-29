@@ -174,9 +174,10 @@ class AgentViewModel(
                         }
                         is AgentEvent.Token -> _reply.value = _reply.value + event.text
                         is AgentEvent.Failed -> {
-                            _reply.value = ""
+                            val hadPartial = _reply.value.isNotEmpty()
                             _failure.value = event.message.ifBlank { "Something went wrong. Try again." }
-                            _steps.value = _steps.value + "${event.step}: stopped"
+                            val suffix = if (hadPartial) " (partial output preserved)" else ""
+                            _steps.value = _steps.value + "${event.step}: stopped$suffix"
                         }
                         AgentEvent.Done -> {
                             _steps.value = _steps.value + "done"
