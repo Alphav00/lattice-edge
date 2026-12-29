@@ -122,7 +122,7 @@ class AgentViewModel(
                         return@launch
                     }
                     _steps.value = _steps.value + "reading ${source.name}"
-                    val r = Retriever(deps.embedder)
+                    val r = Retriever(deps.embedder, allowBm25Fallback = true)
                     val indexed = withContext(Dispatchers.IO) {
                         r.indexDocuments(listOf(Document(id = "picked", name = source.name, text = source.text)))
                     }
@@ -130,7 +130,9 @@ class AgentViewModel(
                         _failure.value = "This phone has no embedding model, so the file cannot be searched. Nothing was sent."
                         return@launch
                     }
-                    _steps.value = _steps.value + "indexed $indexed passages" + if (r.truncated) " (truncated)" else ""
+                    val modeSuffix = if (r.usedBm25Fallback) " (BM25 fallback: lexical; no embedding model)" else ""
+                    val truncSuffix = if (r.truncated) " (truncated)" else ""
+                    _steps.value = _steps.value + "indexed $indexed passages$modeSuffix$truncSuffix"
                     r
                 } else {
                     null

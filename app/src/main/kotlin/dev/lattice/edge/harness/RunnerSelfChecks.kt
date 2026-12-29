@@ -39,17 +39,17 @@ object RunnerSelfChecks {
             SelfCheckResult(
                 id = "embedder_presence",
                 title = "Embedder presence",
-                status = SelfCheckStatus.REFUSED,
-                modeLabel = "LOCAL FILE CHECK",
-                detail = "embeddinggemma-2-740m.litertlm absent; honest refusal (nothing sent, no fake vector).",
+                status = SelfCheckStatus.SYNTHETIC_FALLBACK,
+                modeLabel = "BM25 FALLBACK",
+                detail = "embeddinggemma-2-740m.litertlm absent; lexical BM25 fallback active (no fake vector).",
             )
         } else {
             SelfCheckResult(
                 id = "embedder_presence",
                 title = "Embedder presence",
-                status = SelfCheckStatus.REFUSED,
-                modeLabel = "BLOCKED_ON_DEP_APPROVAL",
-                detail = "File present (${local.name}), but pinned deps expose no raw FloatArray vector API.",
+                status = SelfCheckStatus.SYNTHETIC_FALLBACK,
+                modeLabel = "BM25 FALLBACK",
+                detail = "File present (${local.name}), no raw FloatArray API in pinned deps; lexical BM25 fallback active (no fake vector).",
             )
         }
     }

@@ -13,11 +13,13 @@ class RunnerSelfChecksTest {
     val tempFolder = TemporaryFolder()
 
     @Test
-    fun embedder_absent_returns_honest_refusal_never_pass() {
+    fun embedder_absent_reports_honest_bm25_fallback_never_pass() {
         val dir = tempFolder.newFolder("models-empty")
         val res = RunnerSelfChecks.checkEmbedderPresence(dir)
-        assertEquals(SelfCheckStatus.REFUSED, res.status)
-        assertTrue(res.detail.contains("refusal", ignoreCase = true))
+        assertEquals(SelfCheckStatus.SYNTHETIC_FALLBACK, res.status)
+        assertEquals("BM25 FALLBACK", res.modeLabel)
+        assertTrue(res.detail.contains("BM25", ignoreCase = true))
+        assertTrue(res.detail.contains("no fake vector", ignoreCase = true))
     }
 
     @Test

@@ -1,5 +1,6 @@
 package dev.lattice.edge.agent
 
+import kotlin.math.ln
 import kotlin.math.sqrt
 
 /** One document the user picked from the phone's file picker, already read as plain text. */
@@ -114,9 +115,77 @@ class VectorIndex {
 }
 
 /**
+ * In-memory Okapi BM25 lexical index used strictly as an explicit, honestly labeled fallback when
+ * no on-device embedding vector runtime is available. Never emits fake neural vectors.
+ */
+class Bm25Index(
+    private val k1: Double = 1.2,
+    private val b: Double = 0.75,
+) {
+    private data class Entry(val chunk: Chunk, val termFreq: Map<String, Int>, val length: Int)
+
+    private val entries = ArrayList<Entry>()
+    private val docFreq = HashMap<String, Int>()
+    private var totalTokens = 0
+
+    val size: Int get() = entries.size
+
+    fun clear() {
+        entries.clear()
+        docFreq.clear()
+        totalTokens = 0
+    }
+
+    fun add(chunk: Chunk) {
+        val tokens = tokenize("${chunk.name}\n${chunk.text}")
+        val tf = HashMap<String, Int>()
+        for (token in tokens) {
+            tf[token] = (tf[token] ?: 0) + 1
+        }
+        for (term in tf.keys) {
+            docFreq[term] = (docFreq[term] ?: 0) + 1
+        }
+        entries += Entry(chunk, tf, tokens.size)
+        totalTokens += tokens.size
+    }
+
+    fun search(query: String, k: Int): List<Hit> {
+        if (k < 1 || entries.isEmpty()) return emptyList()
+        val queryTerms = tokenize(query).distinct()
+        if (queryTerms.isEmpty()) return emptyList()
+        val n = entries.size.toDouble()
+        val avgDl = if (entries.isNotEmpty()) totalTokens.toDouble() / n else 1.0
+        val safeAvgDl = if (avgDl > 0.0) avgDl else 1.0
+        return entries.map { entry ->
+            var score = 0.0
+            for (term in queryTerms) {
+                val tf = entry.termFreq[term] ?: continue
+                val df = (docFreq[term] ?: 0).toDouble()
+                val idf = ln(1.0 + (n - df + 0.5) / (df + 0.5))
+                val denom = tf + k1 * (1.0 - b + b * (entry.length / safeAvgDl))
+                score += idf * ((tf * (k1 + 1.0)) / denom)
+            }
+            Hit(entry.chunk, score.toFloat())
+        }
+            .filter { it.score > 0f }
+            .sortedWith(compareByDescending<Hit> { it.score }.thenBy { it.chunk.id })
+            .take(k)
+    }
+
+    private fun tokenize(text: String): List<String> =
+        TOKEN_REGEX.findAll(text.lowercase()).map { it.value }.toList()
+
+    private companion object {
+        val TOKEN_REGEX = Regex("[a-z0-9]+")
+    }
+}
+
+/**
  * Document retrieval for one session: index the picked documents once, then ask a question and get
- * the passages that answer it. Fails closed: with no embedding model, or an embedding error, the
- * index holds nothing and [search] returns nothing, so the agent never invents a source.
+ * the passages that answer it. By default fails closed ([allowBm25Fallback] = false): with no
+ * embedding model, or an embedding error, the index holds nothing and [search] returns nothing.
+ * Callers that opt into [allowBm25Fallback] = true get an honest Okapi BM25 lexical fallback with
+ * [usedBm25Fallback] set to true — never fake neural vectors.
  */
 class Retriever(
     private val embedder: Embedder,
@@ -125,50 +194,77 @@ class Retriever(
     private val overlapChars: Int = Chunker.DEFAULT_OVERLAP_CHARS,
     /** The most passages one call indexes, so a huge file cannot stall the screen. */
     private val maxChunks: Int = DEFAULT_MAX_CHUNKS,
+    /** When true, fall back to honest lexical Okapi BM25 if the embedder returns null/empty. */
+    private val allowBm25Fallback: Boolean = false,
 ) {
+    private val bm25 = Bm25Index()
     private var documentCount = 0
     private var _truncated = false
 
+    /** True when the last [indexDocuments] call fell back to lexical BM25 (no embedding model). */
+    var usedBm25Fallback: Boolean = false
+        private set
+
     val indexedDocuments: Int get() = documentCount
-    val indexedChunks: Int get() = index.size
+    val indexedChunks: Int get() = if (usedBm25Fallback) bm25.size else index.size
     /** True when the last [indexDocuments] call stopped early because of the passage cap. */
     val truncated: Boolean get() = _truncated
 
     /**
      * Indexes [documents], replacing what was indexed before. Returns the chunk count, or 0 when the
-     * phone has no embedding model or the model failed. A half-built index is never left behind: the
-     * vectors are collected first and added in one go, so a failure cannot leave a document that
-     * answers some questions with text the caller was told was not indexed.
-     *
-     * At most [maxChunks] passages are indexed per call: a very large file would otherwise hold the
-     * screen for minutes of embedding calls without emitting one event.
+     * phone has no embedding model or the model failed (unless [allowBm25Fallback] is enabled, in
+     * which case [bm25] lexical indexing is used and [usedBm25Fallback] becomes true).
      */
     suspend fun indexDocuments(documents: List<Document>): Int {
         index.clear()
+        bm25.clear()
         documentCount = 0
         _truncated = false
-        val pending = ArrayList<Pair<Chunk, FloatArray>>()
+        usedBm25Fallback = false
+        val allChunks = ArrayList<Chunk>()
         for (document in documents) {
             val chunks = Chunker.chunk(document, maxChars, overlapChars)
             if (chunks.isEmpty()) continue
+            var docAdded = false
             for (chunk in chunks) {
-                if (pending.size >= maxChunks) {
+                if (allChunks.size >= maxChunks) {
                     _truncated = true
                     break
                 }
-                val vector = embedder.embedDocument("${document.name}\n${chunk.text}", document.name) ?: return 0
-                if (vector.isEmpty()) return 0
-                pending += chunk to vector
+                allChunks += chunk
+                docAdded = true
             }
-            documentCount++
+            if (docAdded) documentCount++
+            if (_truncated) break
+        }
+        val pending = ArrayList<Pair<Chunk, FloatArray>>()
+        var fallback = false
+        for (chunk in allChunks) {
+            val vector = embedder.embedDocument("${chunk.name}\n${chunk.text}", chunk.name)
+            if (vector == null || vector.isEmpty()) {
+                if (!allowBm25Fallback) {
+                    documentCount = 0
+                    return 0
+                }
+                fallback = true
+                break
+            }
+            pending += chunk to vector
+        }
+        if (fallback) {
+            allChunks.forEach { bm25.add(it) }
+            usedBm25Fallback = true
+            return bm25.size
         }
         pending.forEach { (chunk, vector) -> index.add(chunk, vector) }
         return index.size
     }
 
-    /** The [topK] best passages for [query]; empty when the model is missing or nothing matches. */
+    /** The [topK] best passages for [query]; uses BM25 lexical search when [usedBm25Fallback] is true. */
     suspend fun search(query: String, topK: Int = 3): List<Hit> {
-        if (query.isBlank() || index.size == 0) return emptyList()
+        if (query.isBlank()) return emptyList()
+        if (usedBm25Fallback) return bm25.search(query, topK)
+        if (index.size == 0) return emptyList()
         val vector = embedder.embed(query) ?: return emptyList()
         return index.search(vector, topK)
     }
