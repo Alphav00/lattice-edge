@@ -3,6 +3,7 @@ package dev.lattice.edge.harness.ui
 import android.content.Context
 import android.content.Intent
 import android.media.RingtoneManager
+import android.os.PowerManager
 import android.os.VibrationEffect
 import android.os.VibratorManager
 import androidx.compose.foundation.BorderStroke
@@ -27,6 +28,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -38,6 +43,12 @@ import androidx.compose.ui.unit.sp
 import java.util.Locale
 import dev.lattice.edge.harness.BenchmarkStage
 import dev.lattice.edge.harness.BenchmarkUiState
+import dev.lattice.edge.harness.RunnerSelfChecks
+import dev.lattice.edge.harness.SelfCheckResult
+import dev.lattice.edge.notify.SecretaryLoop
+import dev.lattice.edge.power.ThermalPolicy
+import dev.lattice.edge.ui.theme.rememberThermalPolicy
+import java.io.File
 import dev.lattice.edge.ui.theme.InstrumentShapes
 import dev.lattice.edge.ui.theme.InstrumentSize
 import dev.lattice.edge.ui.theme.InstrumentSpacing
@@ -255,6 +266,65 @@ fun SelfTestScreen(
                         shape = InstrumentShapes.small,
                     ) {
                         Text(text = "Export Signed Receipt (Share Sheet)")
+                    }
+                }
+            }
+        }
+
+        val thermalPolicy: ThermalPolicy = rememberThermalPolicy()
+        var quickChecks by remember { mutableStateOf<List<SelfCheckResult>>(emptyList()) }
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = InstrumentShapes.medium,
+            tonalElevation = InstrumentSize.stroke,
+            border = BorderStroke(InstrumentSize.hairline, MaterialTheme.colorScheme.outlineVariant),
+        ) {
+            Column(
+                modifier = Modifier.padding(InstrumentSpacing.md),
+                verticalArrangement = Arrangement.spacedBy(InstrumentSpacing.sm),
+            ) {
+                Text(
+                    text = "Quick Regression Checks (No ADB)",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    text = "Embedder, Secretary, G2/ZP-06, and Idle Thermal · synthetic checks plainly labeled",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                OutlinedButton(
+                    onClick = {
+                        val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+                        quickChecks = RunnerSelfChecks.runAll(
+                            modelsDir = File(context.filesDir, "models"),
+                            secretaryModeLabel = SecretaryLoop.mode.name,
+                            hasLiveModel = false,
+                            thermalPolicy = thermalPolicy,
+                            powerSaveMode = pm?.isPowerSaveMode == true,
+                            wakeLockHeld = false,
+                        )
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = InstrumentSpacing.minTouchTarget),
+                    shape = InstrumentShapes.small,
+                ) {
+                    Text(text = "Run Quick Self-Checks")
+                }
+                quickChecks.forEach { item ->
+                    Column(verticalArrangement = Arrangement.spacedBy(InstrumentSpacing.xs)) {
+                        Text(
+                            text = "${item.title}: ${item.status.name} [${item.modeLabel}]",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Medium,
+                            fontFamily = FontFamily.Monospace,
+                        )
+                        Text(
+                            text = item.detail,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 }
             }
