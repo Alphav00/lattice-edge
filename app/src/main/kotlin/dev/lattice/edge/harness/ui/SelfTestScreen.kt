@@ -315,7 +315,9 @@ fun SelfTestScreen(
                             thermalPolicy = thermalPolicy,
                             powerSaveMode = snap.powerSaveMode == true,
                             wakeLockHeld = AutonomousBenchmarkService.wakeLockHeld,
-                            liveNotificationProofVerified = (SecretaryLoop.lastLiveNotificationDraftAtMs ?: 0L) > 0L,
+                            liveNotificationProofVerified = SecretaryLoop.isLiveNotificationProofValid(
+                                currentBuildSha = snap.headSha,
+                            ),
                             snapshot = snap,
                         )
                     },
@@ -426,7 +428,9 @@ fun SelfTestSuiteScreen(
                 RunnerSelfChecks.checkSecretaryPipeline(
                     secretaryModeLabel = SecretaryLoop.mode.name,
                     hasLiveModel = hasLiveModel,
-                    liveNotificationProofVerified = (SecretaryLoop.lastLiveNotificationDraftAtMs ?: 0L) > 0L,
+                    liveNotificationProofVerified = SecretaryLoop.isLiveNotificationProofValid(
+                        currentBuildSha = snap.headSha,
+                    ),
                     snapshot = snap,
                 )
             },

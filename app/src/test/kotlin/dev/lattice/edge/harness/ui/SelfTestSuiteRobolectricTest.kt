@@ -175,20 +175,84 @@ class SelfTestSuiteRobolectricTest {
     }
 
     @Test
-    fun secretaryLiveNotificationProofWiring_falseWhenZeroOrNull_trueWhenPositive() {
+    fun secretaryProofReceiptGate_unitLogicAndUiStayFailClosedInSyntheticTest() {
         SecretaryLoop.resetTestHooks()
         try {
-            // Timestamp == 0L must stay fail-closed UNTESTED.
-            SecretaryLoop.mode = SecretaryDeliveryMode.REQUIRE_USER_TAP
-            SecretaryLoop.setLastLiveNotificationDraftForTest(0L, "com.example.chat")
+            val nowMs = System.currentTimeMillis()
+            val expectedSha = "abc1234def5678"
 
-            var useLiveModel = true
+            // Unit contract checks for SecretaryLoop.isLiveNotificationProofValid (synthetic only).
+            assertFalse(SecretaryLoop.isLiveNotificationProofValid(expectedSha, nowMs))
+
+            SecretaryLoop.setLastLiveNotificationReceiptForTest(
+                SecretaryLoop.LiveNotificationDraftReceipt(
+                    atMs = 0L,
+                    pkg = "com.example.chat",
+                    buildSha = expectedSha,
+                    postedOk = true,
+                ),
+            )
+            assertFalse("Zero timestamp must fail closed", SecretaryLoop.isLiveNotificationProofValid(expectedSha, nowMs))
+
+            SecretaryLoop.setLastLiveNotificationReceiptForTest(
+                SecretaryLoop.LiveNotificationDraftReceipt(
+                    atMs = nowMs,
+                    pkg = "com.example.chat",
+                    buildSha = expectedSha,
+                    postedOk = false,
+                ),
+            )
+            assertFalse("Failed post state must fail closed", SecretaryLoop.isLiveNotificationProofValid(expectedSha, nowMs))
+
+            SecretaryLoop.setLastLiveNotificationReceiptForTest(
+                SecretaryLoop.LiveNotificationDraftReceipt(
+                    atMs = nowMs,
+                    pkg = "com.example.chat",
+                    buildSha = "previous_build_sha",
+                    postedOk = true,
+                ),
+            )
+            assertFalse("Mismatched build SHA must fail closed", SecretaryLoop.isLiveNotificationProofValid(expectedSha, nowMs))
+
+            SecretaryLoop.setLastLiveNotificationReceiptForTest(
+                SecretaryLoop.LiveNotificationDraftReceipt(
+                    atMs = nowMs - SecretaryLoop.LIVE_NOTIFICATION_PROOF_MAX_AGE_MS - 1L,
+                    pkg = "com.example.chat",
+                    buildSha = expectedSha,
+                    postedOk = true,
+                ),
+            )
+            assertFalse("Stale receipt beyond freshness window must fail closed", SecretaryLoop.isLiveNotificationProofValid(expectedSha, nowMs))
+
+            SecretaryLoop.setLastLiveNotificationReceiptForTest(
+                SecretaryLoop.LiveNotificationDraftReceipt(
+                    atMs = nowMs,
+                    pkg = "com.example.chat",
+                    buildSha = expectedSha,
+                    postedOk = true,
+                ),
+            )
+            assertFalse("NOT_AVAILABLE build SHA must fail closed", SecretaryLoop.isLiveNotificationProofValid("NOT_AVAILABLE", nowMs))
+            assertTrue(
+                "Synthetic unit check: matching build SHA + postedOk=true + fresh timestamp validates",
+                SecretaryLoop.isLiveNotificationProofValid(expectedSha, nowMs),
+            )
+
+            // UI contract check: mismatched/synthetic receipt in Robolectric MUST remain UNTESTED.
+            SecretaryLoop.mode = SecretaryDeliveryMode.REQUIRE_USER_TAP
+            SecretaryLoop.setLastLiveNotificationReceiptForTest(
+                SecretaryLoop.LiveNotificationDraftReceipt(
+                    atMs = nowMs,
+                    pkg = "com.example.chat",
+                    buildSha = "synthetic_mismatch_sha",
+                    postedOk = true,
+                ),
+            )
             composeRule.setContent {
                 MaterialTheme {
-                    SelfTestSuiteScreen(hasLiveModel = useLiveModel)
+                    SelfTestSuiteScreen(hasLiveModel = true)
                 }
             }
-
             composeRule.onNodeWithText("Run: ${RunnerSelfChecks.SECRETARY_SPEC.title}")
                 .performScrollTo()
                 .performClick()
@@ -196,18 +260,6 @@ class SelfTestSuiteRobolectricTest {
                 .performScrollTo()
                 .assertIsDisplayed()
             composeRule.onNode(hasText("liveNotificationProofVerified=false", substring = true))
-                .performScrollTo()
-                .assertIsDisplayed()
-
-            // Positive timestamp (> 0L) with live model + REQUIRE_USER_TAP reports live proof PASS.
-            SecretaryLoop.setLastLiveNotificationDraftForTest(1_798_500_000_000L, "com.example.chat")
-            composeRule.onNodeWithText("Run: ${RunnerSelfChecks.SECRETARY_SPEC.title}")
-                .performScrollTo()
-                .performClick()
-            composeRule.onNode(hasText("PASS [LIVE PIXEL PROOF]", substring = true))
-                .performScrollTo()
-                .assertIsDisplayed()
-            composeRule.onNode(hasText("liveNotificationProofVerified=true", substring = true))
                 .performScrollTo()
                 .assertIsDisplayed()
         } finally {

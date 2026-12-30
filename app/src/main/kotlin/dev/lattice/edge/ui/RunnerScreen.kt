@@ -347,7 +347,7 @@ fun RunnerScreen(gemma: ChatEngine, onClose: () -> Unit, onResetModel: suspend (
             },
         )
     }
-    RunnerContent(state, tab, { tab = it; tile = null }, tile, { tile = it; tab = RunnerTab.QUESTS }, onClose, actions, entry = entry, phiDraft = phiDraft, onResetModel = onResetModel, onBackFromQuest = { tile = null }, advocate = advocate)
+    RunnerContent(state, tab, { tab = it; tile = null }, tile, { tile = it; tab = RunnerTab.QUESTS }, onClose, actions, entry = entry, phiDraft = phiDraft, onResetModel = onResetModel, onBackFromQuest = { tile = null }, advocate = advocate, hasLiveModel = hasLiveModel)
 }
 
 @Composable
@@ -366,6 +366,7 @@ internal fun RunnerContent(
     scroll: ScrollState = rememberScrollState(),
     onBackFromQuest: () -> Unit = {},
     advocate: AdvocateEntry = remember { AdvocateEntry() },
+    hasLiveModel: Boolean = false,
 ) {
     val ready = state?.view as? RunnerView.Ready
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {

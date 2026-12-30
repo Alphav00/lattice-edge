@@ -76,12 +76,44 @@ object SecretaryLoop {
     @JvmField @Volatile var mode: SecretaryDeliveryMode = SecretaryDeliveryMode.OFF
     @JvmField @Volatile var judgeWindowOpen: Boolean = true
     @JvmField @Volatile var lastPolicyDiagnostic: String? = null
+    /** Structured receipt for a draft posted via real on-device Judge Digest notification (null until observed). */
+    data class LiveNotificationDraftReceipt(
+        val atMs: Long,
+        val pkg: String,
+        val buildSha: String,
+        val postedOk: Boolean,
+    )
+
+    /** Maximum age (15 minutes) for a live notification draft receipt to remain valid proof. */
+    const val LIVE_NOTIFICATION_PROOF_MAX_AGE_MS: Long = 15L * 60L * 1000L
+
     /** Timestamp (epoch ms) of the last draft posted via real on-device Judge Digest notification (null until observed). */
     @Volatile var lastLiveNotificationDraftAtMs: Long? = null
         private set
     /** Package name of the last draft posted via real on-device Judge Digest notification (null until observed). */
     @Volatile var lastLiveNotificationDraftPkg: String? = null
         private set
+    /** Full receipt binding notify/draft success state, timestamp, and build SHA. */
+    @Volatile var lastLiveNotificationReceipt: LiveNotificationDraftReceipt? = null
+        private set
+
+    /**
+     * Fails closed unless a real notification draft succeeded ([LiveNotificationDraftReceipt.postedOk]),
+     * falls within [maxAgeMs] of [nowMs] (no future or stale timestamps), and matches [currentBuildSha]
+     * (never blank or `NOT_AVAILABLE`).
+     */
+    fun isLiveNotificationProofValid(
+        currentBuildSha: String,
+        nowMs: Long = System.currentTimeMillis(),
+        maxAgeMs: Long = LIVE_NOTIFICATION_PROOF_MAX_AGE_MS,
+    ): Boolean {
+        val r = lastLiveNotificationReceipt ?: return false
+        if (!r.postedOk) return false
+        if (r.atMs <= 0L || r.atMs > nowMs) return false
+        if ((nowMs - r.atMs) > maxAgeMs) return false
+        if (currentBuildSha.isBlank() || currentBuildSha == "NOT_AVAILABLE") return false
+        return r.buildSha == currentBuildSha
+    }
 
     const val ACTION_SEND = "dev.lattice.edge.SECRETARY_SEND"
     const val ACTION_DEFER = "dev.lattice.edge.SECRETARY_DEFER"
@@ -115,9 +147,10 @@ object SecretaryLoop {
         draftInFlight.set(false)
     }
 
-    internal fun setLastLiveNotificationDraftForTest(atMs: Long?, pkg: String? = null) {
-        lastLiveNotificationDraftAtMs = atMs
-        lastLiveNotificationDraftPkg = pkg
+    internal fun setLastLiveNotificationReceiptForTest(receipt: LiveNotificationDraftReceipt?) {
+        lastLiveNotificationReceipt = receipt
+        lastLiveNotificationDraftAtMs = receipt?.atMs
+        lastLiveNotificationDraftPkg = receipt?.pkg
     }
 
     internal fun resetTestHooks() {
@@ -131,6 +164,7 @@ object SecretaryLoop {
         judgeWindowOpen = true
         lastLiveNotificationDraftAtMs = null
         lastLiveNotificationDraftPkg = null
+        lastLiveNotificationReceipt = null
     }
 
     /** Pure production gate evaluated by [canRunBackgroundInference] and self-tests without mutating global state. */
@@ -317,10 +351,16 @@ object SecretaryLoop {
                 )
                 suggestionPoster?.invoke(key, title, formatted)
                 if (ctx != null) {
-                    postJudgeDigest(ctx, digest)
-                    if (sessionProvider == null) {
+                    val posted = runCatching { postJudgeDigest(ctx, digest) }.isSuccess
+                    if (posted && sessionProvider == null) {
                         lastLiveNotificationDraftAtMs = nowMs
                         lastLiveNotificationDraftPkg = pkg
+                        lastLiveNotificationReceipt = LiveNotificationDraftReceipt(
+                            atMs = nowMs,
+                            pkg = pkg,
+                            buildSha = dev.lattice.edge.BuildConfig.GIT_SHA,
+                            postedOk = true,
+                        )
                     }
                 }
                 digest
