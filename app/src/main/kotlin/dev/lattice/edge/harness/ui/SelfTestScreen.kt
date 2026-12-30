@@ -75,6 +75,7 @@ fun SelfTestScreen(
     state: BenchmarkUiState,
     onRunFullBattery: () -> Unit,
     onCancelBattery: () -> Unit,
+    hasLiveModel: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -310,10 +311,11 @@ fun SelfTestScreen(
                         quickChecks = RunnerSelfChecks.runAll(
                             modelsDir = File(context.filesDir, "models"),
                             secretaryModeLabel = SecretaryLoop.mode.name,
-                            hasLiveModel = false,
+                            hasLiveModel = hasLiveModel,
                             thermalPolicy = thermalPolicy,
                             powerSaveMode = snap.powerSaveMode == true,
                             wakeLockHeld = AutonomousBenchmarkService.wakeLockHeld,
+                            liveNotificationProofVerified = (SecretaryLoop.lastLiveNotificationDraftAtMs ?: 0L) > 0L,
                             snapshot = snap,
                         )
                     },
@@ -424,7 +426,7 @@ fun SelfTestSuiteScreen(
                 RunnerSelfChecks.checkSecretaryPipeline(
                     secretaryModeLabel = SecretaryLoop.mode.name,
                     hasLiveModel = hasLiveModel,
-                    liveNotificationProofVerified = false,
+                    liveNotificationProofVerified = (SecretaryLoop.lastLiveNotificationDraftAtMs ?: 0L) > 0L,
                     snapshot = snap,
                 )
             },

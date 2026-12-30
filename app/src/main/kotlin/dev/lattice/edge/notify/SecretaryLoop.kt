@@ -115,6 +115,11 @@ object SecretaryLoop {
         draftInFlight.set(false)
     }
 
+    internal fun setLastLiveNotificationDraftForTest(atMs: Long?, pkg: String? = null) {
+        lastLiveNotificationDraftAtMs = atMs
+        lastLiveNotificationDraftPkg = pkg
+    }
+
     internal fun resetTestHooks() {
         router = null
         sessionProvider = null

@@ -312,7 +312,7 @@ internal class RunnerActions(
 )
 
 @Composable
-fun RunnerScreen(gemma: ChatEngine, onClose: () -> Unit, onResetModel: suspend () -> Unit = {}) {
+fun RunnerScreen(gemma: ChatEngine, onClose: () -> Unit, onResetModel: suspend () -> Unit = {}, hasLiveModel: Boolean = false) {
     val ctx = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
@@ -409,7 +409,7 @@ internal fun RunnerContent(
                 return@Column
             }
             if (tab == RunnerTab.SELF_TEST) {
-                SelfTestTabHost(modifier = Modifier.weight(1f))
+                SelfTestTabHost(modifier = Modifier.weight(1f), hasLiveModel = hasLiveModel)
                 return@Column
             }
             Column(
@@ -510,7 +510,7 @@ internal fun RunnerContent(
 }
 
 @Composable
-private fun SelfTestTabHost(modifier: Modifier = Modifier) {
+private fun SelfTestTabHost(modifier: Modifier = Modifier, hasLiveModel: Boolean = false) {
     val context = LocalContext.current
     var boundService by remember { mutableStateOf<AutonomousBenchmarkService?>(null) }
     val fallbackState = remember { MutableStateFlow(BenchmarkUiState()) }
@@ -546,6 +546,7 @@ private fun SelfTestTabHost(modifier: Modifier = Modifier) {
                 .setAction(AutonomousBenchmarkService.ACTION_STOP)
             context.startService(intent)
         },
+        hasLiveModel = hasLiveModel,
         modifier = modifier,
     )
 }

@@ -441,13 +441,19 @@ object RunnerSelfChecks {
         thermalPolicy: ThermalPolicy,
         powerSaveMode: Boolean,
         wakeLockHeld: Boolean? = null,
+        liveNotificationProofVerified: Boolean = false,
         snapshot: SelfCheckDeviceSnapshot = SelfCheckDeviceSnapshot(
             thermalStatus = thermalPolicy.tier.name,
             powerSaveMode = powerSaveMode,
         ),
     ): List<SelfCheckResult> = listOf(
         checkEmbedderPresence(modelsDir, snapshot = snapshot),
-        checkSecretaryPipeline(secretaryModeLabel, hasLiveModel, snapshot = snapshot),
+        checkSecretaryPipeline(
+            secretaryModeLabel,
+            hasLiveModel,
+            liveNotificationProofVerified = liveNotificationProofVerified,
+            snapshot = snapshot,
+        ),
         checkPlaceholderStrip(snapshot = snapshot),
         checkIdleThermal(thermalPolicy, powerSaveMode, wakeLockHeld, snapshot = snapshot),
     )

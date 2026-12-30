@@ -231,7 +231,7 @@ fun AppRoot(
     } else if (runnerOpen) {
         BackHandler { runnerOpen = false }
         AppFrame(tab, { tab = it; runnerOpen = false }, hex = false) {
-            RunnerScreen(graph.gemma, onClose = { runnerOpen = false }, onResetModel = { graph.gemma.release() })
+            RunnerScreen(graph.gemma, onClose = { runnerOpen = false }, onResetModel = { graph.gemma.release() }, hasLiveModel = graph.gemma.isLoaded || graph.gguf.isLoaded)
         }
     } else if (agentOpen) {
         BackHandler { agentOpen = false }

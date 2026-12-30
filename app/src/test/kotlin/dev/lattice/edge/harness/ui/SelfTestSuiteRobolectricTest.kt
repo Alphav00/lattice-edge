@@ -8,7 +8,9 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import dev.lattice.edge.context.SecretaryDeliveryMode
 import dev.lattice.edge.harness.RunnerSelfChecks
+import dev.lattice.edge.notify.SecretaryLoop
 import dev.lattice.edge.ui.TAB_HUB
 import dev.lattice.edge.ui.TAB_STATUS
 import dev.lattice.edge.ui.TAB_TESTS
@@ -170,6 +172,47 @@ class SelfTestSuiteRobolectricTest {
         composeRule.onNodeWithText("state=CONNECTED | seq=2 | keyframes=2")
             .performScrollTo()
             .assertIsDisplayed()
+    }
+
+    @Test
+    fun secretaryLiveNotificationProofWiring_falseWhenZeroOrNull_trueWhenPositive() {
+        SecretaryLoop.resetTestHooks()
+        try {
+            // Timestamp == 0L must stay fail-closed UNTESTED.
+            SecretaryLoop.mode = SecretaryDeliveryMode.REQUIRE_USER_TAP
+            SecretaryLoop.setLastLiveNotificationDraftForTest(0L, "com.example.chat")
+
+            var useLiveModel = true
+            composeRule.setContent {
+                MaterialTheme {
+                    SelfTestSuiteScreen(hasLiveModel = useLiveModel)
+                }
+            }
+
+            composeRule.onNodeWithText("Run: ${RunnerSelfChecks.SECRETARY_SPEC.title}")
+                .performScrollTo()
+                .performClick()
+            composeRule.onNode(hasText("UNTESTED [", substring = true))
+                .performScrollTo()
+                .assertIsDisplayed()
+            composeRule.onNode(hasText("liveNotificationProofVerified=false", substring = true))
+                .performScrollTo()
+                .assertIsDisplayed()
+
+            // Positive timestamp (> 0L) with live model + REQUIRE_USER_TAP reports live proof PASS.
+            SecretaryLoop.setLastLiveNotificationDraftForTest(1_798_500_000_000L, "com.example.chat")
+            composeRule.onNodeWithText("Run: ${RunnerSelfChecks.SECRETARY_SPEC.title}")
+                .performScrollTo()
+                .performClick()
+            composeRule.onNode(hasText("PASS [LIVE PIXEL PROOF]", substring = true))
+                .performScrollTo()
+                .assertIsDisplayed()
+            composeRule.onNode(hasText("liveNotificationProofVerified=true", substring = true))
+                .performScrollTo()
+                .assertIsDisplayed()
+        } finally {
+            SecretaryLoop.resetTestHooks()
+        }
     }
 
     @Test

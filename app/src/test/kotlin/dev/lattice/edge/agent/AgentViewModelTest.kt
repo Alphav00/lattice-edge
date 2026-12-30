@@ -143,4 +143,101 @@ class AgentViewModelTest {
         assertNull(vm.pendingApproval.value)
         assertTrue(vm.steps.value.any { it.startsWith("Allowed ") })
     }
+
+    @Test fun deny_pending_clears_approval_and_answers_broker_false() = runBlocking {
+        val broker = dev.lattice.edge.tools.ConfirmationBroker(approvalTtlMs = 60_000L)
+        broker.uiVisible(true)
+        val asked = broker.confirmWithOutcome("remember", "Save oat milk note", "default", rpcWaitMs = 5L)
+        val reqId = asked.requestId!!
+        val vm = AgentViewModel(
+            deps = AgentDeps(
+                context = ApplicationProvider.getApplicationContext(),
+                engine = object : ChatEngine {
+                    override val id = EngineId.GEMMA
+                    override suspend fun available() = true
+                    override fun stream(history: List<ChatMsg>, tools: List<dev.lattice.edge.model.ToolSpec>) =
+                        kotlinx.coroutines.flow.flow<ChatEvent> {
+                            emit(ChatEvent.Token("Buy oat milk."))
+                            emit(ChatEvent.Done)
+                        }
+                    override fun stream(history: List<ChatMsg>, tools: List<dev.lattice.edge.model.ToolSpec>, turn: dev.lattice.edge.engine.TurnContext) =
+                        kotlinx.coroutines.flow.flow<ChatEvent> {
+                            emit(ChatEvent.Token("Buy oat milk."))
+                            emit(ChatEvent.Done)
+                        }
+                },
+                runner = object : ToolRunner {
+                    override suspend fun run(name: String, argumentsJson: String): String =
+                        "PENDING_APPROVAL: tool=$name requestId=$reqId status=QUEUED receipt=r"
+                    override suspend fun runOnDevice(name: String, argumentsJson: String): String = run(name, argumentsJson)
+                    override suspend fun runWithContext(name: String, argumentsJson: String, context: dev.lattice.edge.tools.ToolExecutionContext): String = run(name, argumentsJson)
+                },
+                templates = InMemoryTemplateStore(StarterTemplates.all),
+                embedder = AicoreEmbedder(),
+                broker = broker,
+            ),
+            scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined),
+        )
+        vm.selectTask(AgentTask.DRAFT)
+        vm.setInput("milk")
+        vm.run()
+        kotlinx.coroutines.withTimeout(5000) { while (vm.running.value) kotlinx.coroutines.delay(10) }
+        vm.denyPending()
+        assertNull(vm.pendingApproval.value)
+        assertTrue(vm.steps.value.any { it.startsWith("Denied ") })
+        assertTrue(broker.queuedRequests.value.isEmpty())
+    }
+
+    @Test fun cancel_supersedes_pending_broker_request() = runBlocking {
+        val broker = dev.lattice.edge.tools.ConfirmationBroker(approvalTtlMs = 60_000L)
+        broker.uiVisible(true)
+        val asked = broker.confirmWithOutcome("remember", "Save draft note", "default", rpcWaitMs = 5L)
+        val reqId = asked.requestId!!
+        val vm = AgentViewModel(
+            deps = AgentDeps(
+                context = ApplicationProvider.getApplicationContext(),
+                engine = object : ChatEngine {
+                    override val id = EngineId.GEMMA
+                    override suspend fun available() = true
+                    override fun stream(history: List<ChatMsg>, tools: List<dev.lattice.edge.model.ToolSpec>) =
+                        kotlinx.coroutines.flow.flow<ChatEvent> {
+                            emit(ChatEvent.Token("Draft note."))
+                            emit(ChatEvent.Done)
+                        }
+                    override fun stream(history: List<ChatMsg>, tools: List<dev.lattice.edge.model.ToolSpec>, turn: dev.lattice.edge.engine.TurnContext) =
+                        kotlinx.coroutines.flow.flow<ChatEvent> {
+                            emit(ChatEvent.Token("Draft note."))
+                            emit(ChatEvent.Done)
+                        }
+                },
+                runner = object : ToolRunner {
+                    override suspend fun run(name: String, argumentsJson: String): String =
+                        "PENDING_APPROVAL: tool=$name requestId=$reqId status=QUEUED receipt=r"
+                    override suspend fun runOnDevice(name: String, argumentsJson: String): String = run(name, argumentsJson)
+                    override suspend fun runWithContext(name: String, argumentsJson: String, context: dev.lattice.edge.tools.ToolExecutionContext): String = run(name, argumentsJson)
+                },
+                templates = InMemoryTemplateStore(StarterTemplates.all),
+                embedder = AicoreEmbedder(),
+                broker = broker,
+            ),
+            scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined),
+        )
+        vm.selectTask(AgentTask.DRAFT)
+        vm.setInput("note")
+        vm.run()
+        kotlinx.coroutines.withTimeout(5000) { while (vm.running.value) kotlinx.coroutines.delay(10) }
+        assertTrue(broker.queuedRequests.value.isNotEmpty())
+        vm.cancel()
+        assertNull(vm.pendingApproval.value)
+        assertTrue(broker.queuedRequests.value.isEmpty())
+    }
+
+    @Test fun summarise_chain_uses_topK_2_and_trimmed_prompt() {
+        val retrieve = AgentTasks.SUMMARY.steps.filterIsInstance<ChainStep.Retrieve>().single()
+        assertEquals(2, retrieve.topK)
+        val body = StarterTemplates.SUMMARY.body
+        assertTrue(body.contains("[[document]]"))
+        assertTrue(body.contains("[[question]]"))
+        assertTrue("Expected trimmed summary template (< 300 chars), got ${body.length}", body.length < 300)
+    }
 }
