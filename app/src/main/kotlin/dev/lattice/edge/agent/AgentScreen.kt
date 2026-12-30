@@ -28,9 +28,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import dev.lattice.edge.engine.ChatEngine
 import dev.lattice.edge.tools.ToolRunner
+import dev.lattice.edge.ui.theme.InstrumentSize
 import dev.lattice.edge.ui.theme.InstrumentSpacing
 
 /** Everything the screen needs from the app, given by [dev.lattice.edge.AppGraph.agentDeps]. */
@@ -165,9 +165,9 @@ fun AgentScreen(vm: AgentViewModel, onBack: () -> Unit) {
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(InstrumentSpacing.sm),
                 ) {
-                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                    CircularProgressIndicator(modifier = Modifier.size(InstrumentSpacing.lg), strokeWidth = InstrumentSize.stroke)
                     Text(
-                        steps.lastOrNull() ?: "Starting...",
+                        steps.lastOrNull() ?: "Starting",
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
@@ -179,7 +179,7 @@ fun AgentScreen(vm: AgentViewModel, onBack: () -> Unit) {
 
             pendingApproval?.let { approval ->
                 Surface(
-                    tonalElevation = 2.dp,
+                    tonalElevation = InstrumentSize.stroke,
                     shape = MaterialTheme.shapes.small,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
