@@ -76,6 +76,12 @@ object SecretaryLoop {
     @JvmField @Volatile var mode: SecretaryDeliveryMode = SecretaryDeliveryMode.OFF
     @JvmField @Volatile var judgeWindowOpen: Boolean = true
     @JvmField @Volatile var lastPolicyDiagnostic: String? = null
+    /** Timestamp (epoch ms) of the last draft posted via real on-device Judge Digest notification (null until observed). */
+    @Volatile var lastLiveNotificationDraftAtMs: Long? = null
+        private set
+    /** Package name of the last draft posted via real on-device Judge Digest notification (null until observed). */
+    @Volatile var lastLiveNotificationDraftPkg: String? = null
+        private set
 
     const val ACTION_SEND = "dev.lattice.edge.SECRETARY_SEND"
     const val ACTION_DEFER = "dev.lattice.edge.SECRETARY_DEFER"
@@ -118,6 +124,8 @@ object SecretaryLoop {
         draftInFlight.set(false)
         mode = SecretaryDeliveryMode.OFF
         judgeWindowOpen = true
+        lastLiveNotificationDraftAtMs = null
+        lastLiveNotificationDraftPkg = null
     }
 
     /** Pure production gate evaluated by [canRunBackgroundInference] and self-tests without mutating global state. */
@@ -303,7 +311,13 @@ object SecretaryLoop {
                     progressToken = token,
                 )
                 suggestionPoster?.invoke(key, title, formatted)
-                if (ctx != null) postJudgeDigest(ctx, digest)
+                if (ctx != null) {
+                    postJudgeDigest(ctx, digest)
+                    if (sessionProvider == null) {
+                        lastLiveNotificationDraftAtMs = nowMs
+                        lastLiveNotificationDraftPkg = pkg
+                    }
+                }
                 digest
             }
         }
