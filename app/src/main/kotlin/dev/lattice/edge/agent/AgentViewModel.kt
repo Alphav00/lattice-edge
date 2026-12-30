@@ -99,8 +99,28 @@ class AgentViewModel(
     }
 
     fun cancel() {
+        val pending = _pendingApproval.value
+        if (pending != null && !pending.superseded) {
+            deps.broker?.supersede(pending.requestId, sessionId)
+        }
         job?.cancel()
         _pendingApproval.value = null
+    }
+
+    fun approvePending() {
+        val pending = _pendingApproval.value ?: return
+        if (pending.superseded) return
+        pending.requestId?.let { deps.broker?.answer(it, allow = true) }
+        _pendingApproval.value = null
+        _steps.value = _steps.value.filterNot { it.startsWith("Waiting for your approval") } + "Allowed ${pending.tool}"
+    }
+
+    fun denyPending() {
+        val pending = _pendingApproval.value ?: return
+        if (pending.superseded) return
+        pending.requestId?.let { deps.broker?.answer(it, allow = false) }
+        _pendingApproval.value = null
+        _steps.value = _steps.value.filterNot { it.startsWith("Waiting for your approval") } + "Denied ${pending.tool}"
     }
 
     fun run() {
@@ -159,18 +179,14 @@ class AgentViewModel(
                 )
                 loop.run(compiled, deps.templates, start, conversation = _history.value.toList()).collect { event ->
                     when (event) {
-                        is AgentEvent.StepStarted -> _steps.value = _steps.value + "${event.step} (${event.kind}) started"
-                        is AgentEvent.Retrieved -> _steps.value = _steps.value + "${event.step}: ${event.count} passages"
-                        is AgentEvent.ToolAsked -> _steps.value = _steps.value + "${event.step}: asks the user for ${event.name}"
-                        is AgentEvent.ToolRan -> _steps.value = _steps.value + "${event.step}: ${event.name} says ${event.output.take(120)}"
-                        is AgentEvent.ToolRefused -> _steps.value = _steps.value + "${event.step}: ${event.name} refused: ${event.output.take(120)}"
+                        is AgentEvent.StepStarted -> _steps.value = _steps.value + "Starting ${event.step}"
+                        is AgentEvent.Retrieved -> _steps.value = _steps.value + "Found ${event.count} matching passages"
+                        is AgentEvent.ToolAsked -> _steps.value = _steps.value + "Requesting approval for ${event.name}"
+                        is AgentEvent.ToolRan -> _steps.value = _steps.value + "Finished ${event.name}: ${event.output.take(120)}"
+                        is AgentEvent.ToolRefused -> _steps.value = _steps.value + "Declined ${event.name}: ${event.output.take(120)}"
                         is AgentEvent.PendingApproval -> {
                             _pendingApproval.value = PendingApproval(event.step, event.name, event.requestId, superseded = false)
-                            _steps.value = _steps.value + "${event.step}: ${event.name} waiting for your tap"
-                            deps.broker?.supersede(event.requestId, sessionId)
-                            _pendingApproval.value = _pendingApproval.value?.copy(superseded = true)
-                            // Update the one step line in place instead of adding a second live line.
-                            _steps.value = _steps.value.dropLast(1) + "${event.step}: ${event.name} no longer waiting for a tap"
+                            _steps.value = _steps.value + "Waiting for your approval to save (${event.name})"
                         }
                         is AgentEvent.Token -> _reply.value = _reply.value + event.text
                         is AgentEvent.Failed -> {

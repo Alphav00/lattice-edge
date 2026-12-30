@@ -176,12 +176,10 @@ object StarterTemplates {
         id = "file-summary",
         version = 1,
         title = "Summary of a file",
-        body = "You summarise one document for its owner.\n" +
-            "Use only the text between the source markers. Never add facts from outside it.\n" +
-            "Write exactly three bullet points. End each bullet with its source line in brackets,\n" +
-            "copied from the nearest marker above it, like [source bread.txt part 1].\n\n" +
+        body = "Use only the marked text. No outside facts.\n" +
+            "Write 3 short bullets, each ending with [source name part N].\n\n" +
             "Document:\n[[document]]\n\n" +
-            "Question about it: [[question]]",
+            "Question: [[question]]",
         examples = listOf(
             PromptExample(
                 input = "[source cat.txt part 1] The cat sat on the mat. It was grey.",

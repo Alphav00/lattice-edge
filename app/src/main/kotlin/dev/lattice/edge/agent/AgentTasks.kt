@@ -25,7 +25,7 @@ object AgentTasks {
         id = "file-summary",
         title = AgentTask.SUMMARY.title,
         steps = listOf(
-            ChainStep.Retrieve("find", topK = 3),
+            ChainStep.Retrieve("find", topK = 2),
             ChainStep.Prompt("fill", "file-summary", mapOf("document" to "[[probe]]")),
             ChainStep.Model("ask"),
         ),

@@ -3,17 +3,21 @@ package dev.lattice.edge.agent
 import android.content.Context
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -21,8 +25,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import dev.lattice.edge.engine.ChatEngine
 import dev.lattice.edge.tools.ToolRunner
 import dev.lattice.edge.ui.theme.InstrumentSpacing
@@ -52,6 +58,14 @@ fun AgentScreen(vm: AgentViewModel, onBack: () -> Unit) {
         if (uri != null) vm.pick(uri)
     }
 
+    val invalidReason = when {
+        task == AgentTask.SUMMARY && picked == null -> "Pick a file first to run a summary."
+        task == AgentTask.NOTES && input.isBlank() -> "Enter a question about your notes."
+        task == AgentTask.DRAFT && input.isBlank() -> "Describe what the note should say."
+        else -> null
+    }
+    val canRun = !running && invalidReason == null
+
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(
             modifier = Modifier
@@ -70,22 +84,38 @@ fun AgentScreen(vm: AgentViewModel, onBack: () -> Unit) {
                 }
             }
 
-            for (option in AgentTask.entries) {
-                TaskRow(
-                    title = option.title,
-                    selected = option == task,
-                    enabled = !running,
-                    onPick = { vm.selectTask(option) },
-                )
+            Text(
+                "Run quick on-device tasks with your files and saved notes.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(InstrumentSpacing.sm),
+            ) {
+                for (option in AgentTask.entries) {
+                    FilterChip(
+                        selected = option == task,
+                        onClick = { vm.selectTask(option) },
+                        enabled = !running,
+                        label = { Text(option.title) },
+                    )
+                }
             }
 
             when (task) {
                 AgentTask.SUMMARY -> {
                     Text(
-                        picked?.let { "Source: ${it.name}" } ?: "Sources: none picked",
+                        picked?.let { "Source: ${it.name}" } ?: "Source: none picked",
                         style = MaterialTheme.typography.bodyMedium,
                     )
-                    Button(onClick = { picker.launch(arrayOf("text/plain", "text/markdown", "application/pdf")) }, enabled = !running) {
+                    OutlinedButton(
+                        onClick = { picker.launch(arrayOf("text/plain", "text/markdown", "application/pdf")) },
+                        enabled = !running,
+                    ) {
                         Text("Pick a file")
                     }
                     OutlinedTextField(
@@ -116,23 +146,63 @@ fun AgentScreen(vm: AgentViewModel, onBack: () -> Unit) {
 
             Button(
                 onClick = { vm.run() },
-                enabled = !running,
+                enabled = canRun,
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(if (running) "Working" else "Run")
             }
 
-            if (running) CircularProgressIndicator()
+            if (!running && invalidReason != null) {
+                Text(
+                    invalidReason,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            if (running) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(InstrumentSpacing.sm),
+                ) {
+                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                    Text(
+                        steps.lastOrNull() ?: "Starting...",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
 
             failure?.let {
                 Text("! $it", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyLarge)
             }
 
-            pendingApproval?.let {
-                Text(
-                    if (it.superseded) "No longer waiting for a tap: ${it.tool}" else "Waiting for your tap: ${it.tool}",
-                    style = MaterialTheme.typography.bodyLarge,
-                )
+            pendingApproval?.let { approval ->
+                Surface(
+                    tonalElevation = 2.dp,
+                    shape = MaterialTheme.shapes.small,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(InstrumentSpacing.md),
+                        verticalArrangement = Arrangement.spacedBy(InstrumentSpacing.sm),
+                    ) {
+                        Text(
+                            if (approval.superseded) {
+                                "No longer waiting for a tap: ${approval.tool}"
+                            } else {
+                                "Approve ${approval.tool} before continuing?"
+                            },
+                            style = MaterialTheme.typography.bodyLarge,
+                        )
+                        if (!approval.superseded) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(InstrumentSpacing.sm)) {
+                                OutlinedButton(onClick = { vm.approvePending() }) { Text("Allow") }
+                                OutlinedButton(onClick = { vm.denyPending() }) { Text("Deny") }
+                            }
+                        }
+                    }
+                }
             }
 
             if (reply.isNotBlank()) {
@@ -146,16 +216,9 @@ fun AgentScreen(vm: AgentViewModel, onBack: () -> Unit) {
             }
 
             Text(
-                "The model, the tools and the file stay on this phone. A save asks you first.",
+                "The model, tools, and files stay on this phone. Saving asks you first.",
                 style = MaterialTheme.typography.bodySmall,
             )
         }
-    }
-}
-
-@Composable
-private fun TaskRow(title: String, selected: Boolean, enabled: Boolean, onPick: () -> Unit) {
-    Button(onClick = onPick, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
-        Text(if (selected) "► $title" else title)
     }
 }

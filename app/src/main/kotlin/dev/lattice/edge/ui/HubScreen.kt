@@ -293,7 +293,7 @@ internal fun hubNodes(ui: HubUi): List<HubNode> {
         // The one way into Runner. Runs start by hand; nothing here starts one.
         HubNode(HubTarget.RUNNER, "Runner", "Manual"),
         // The phone agent: a picked file, the notes, and a draft the user approves before it is saved.
-        HubNode(HubTarget.AGENT, "Agent", "Chains"),
+        HubNode(HubTarget.AGENT, "Agent", "Tasks"),
     )
 }
 

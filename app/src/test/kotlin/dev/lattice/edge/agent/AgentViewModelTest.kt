@@ -135,8 +135,12 @@ class AgentViewModelTest {
         vm.run()
         kotlinx.coroutines.withTimeout(5000) { while (vm.running.value) kotlinx.coroutines.delay(10) }
         val steps = vm.steps.value
-        assertEquals(1, steps.count { it.contains("no longer waiting for a tap") })
-        assertEquals(0, steps.count { it.endsWith("waiting for your tap") })
-        assertTrue(steps.any { it.contains("no longer waiting for a tap") })
+        val pending = vm.pendingApproval.value
+        org.junit.Assert.assertNotNull(pending)
+        assertTrue(!pending!!.superseded)
+        assertEquals(1, steps.count { it.startsWith("Waiting for your approval") })
+        vm.approvePending()
+        assertNull(vm.pendingApproval.value)
+        assertTrue(vm.steps.value.any { it.startsWith("Allowed ") })
     }
 }
