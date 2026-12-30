@@ -50,6 +50,7 @@ class AgentLoop(
         var activeStepKind = "chain"
         var lastPromptTokens = estimateTokens(input["probe"] ?: input["question"] ?: "")
         var lastPromptChars = (input["probe"] ?: input["question"] ?: "").length
+        var lastPromptScope = "probe_only_approx"
         try {
             withTimeout(deadlineMs) {
                 if (!compiled.ok) {
@@ -62,13 +63,25 @@ class AgentLoop(
                 var probe = input["probe"] ?: input["question"] ?: ""
                 activeStepId = chain.id
                 activeStepKind = "chain"
-                lastPromptTokens = estimateTokens(probe)
-                lastPromptChars = probe.length
+                val initialMessages = window.history(systemPrefix) + ChatMsg(Role.USER, probe)
+                lastPromptChars = initialMessages.sumOf { it.content.length }
+                lastPromptTokens = estimateMessagesTokens(initialMessages)
+                lastPromptScope = "history_plus_probe_approx"
                 for (step in chain.steps) {
                     activeStepId = step.id
                     activeStepKind = kindOf(step)
-                    lastPromptTokens = estimateTokens(probe)
-                    lastPromptChars = probe.length
+                    if (step is ChainStep.Model) {
+                        val stepSystem = listOfNotNull(step.system.takeIf { it.isNotBlank() }?.let { ChatMsg(Role.SYSTEM, it) })
+                        val fullMessages = window.history(systemPrefix) + stepSystem + ChatMsg(Role.USER, probe)
+                        val boundToolsChars = tools.filter { it.name in step.tools }.sumOf { it.name.length + it.description.length }
+                        lastPromptChars = fullMessages.sumOf { it.content.length } + boundToolsChars
+                        lastPromptTokens = estimateMessagesTokens(fullMessages, boundToolsChars)
+                        lastPromptScope = "full_prompt_approx"
+                    } else {
+                        lastPromptChars = probe.length
+                        lastPromptTokens = estimateTokens(probe)
+                        lastPromptScope = "probe_only_approx"
+                    }
                     this@flow.emit(AgentEvent.StepStarted(step.id, activeStepKind))
                     val next = when (step) {
                         is ChainStep.Prompt -> {
@@ -158,7 +171,7 @@ class AgentLoop(
                 AgentEvent.Failed(
                     activeStepId,
                     "stage '$activeStepId' ($activeStepKind) timed out after $deadlineMs ms " +
-                        "(deadline exceeded while running $activeStepKind; prompt ~$lastPromptTokens tokens / $lastPromptChars chars before limit)",
+                        "(deadline exceeded while running $activeStepKind; ~$lastPromptTokens tokens / $lastPromptChars chars [$lastPromptScope] before limit)",
                 ),
             )
         } catch (e: CancellationException) {
@@ -294,7 +307,16 @@ class AgentLoop(
         const val PROBE_HOLE = "[[probe]]"
         const val DEFAULT_DEADLINE_MS = 120_000L
 
-        /** Measurable char-based token estimate used before/after model stages (zero extra deps). */
-        fun estimateTokens(text: String): Int = if (text.isEmpty()) 0 else (text.length + 3) / 4
+        /**
+         * Conservative char-based heuristic (~3 chars/token) to avoid silently understating
+         * prompt size before/after model stages (zero extra tokenizer deps).
+         */
+        fun estimateTokens(text: String): Int = if (text.isEmpty()) 0 else (text.length + 2) / 3
+
+        fun estimateMessagesTokens(messages: List<ChatMsg>, extraChars: Int = 0): Int {
+            val chars = messages.sumOf { it.content.length } + extraChars
+            val roleOverhead = messages.size * 4
+            return if (chars == 0) 0 else ((chars + 2) / 3) + roleOverhead
+        }
     }
 }
