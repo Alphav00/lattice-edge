@@ -1,17 +1,21 @@
 package dev.lattice.edge.notify
 
+import android.Manifest
 import android.app.Notification
 import android.app.PendingIntent
 import android.app.RemoteInput
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
 import java.util.concurrent.atomic.AtomicBoolean
 import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
 import dev.lattice.edge.R
 import dev.lattice.edge.context.AgentLaneState
 import dev.lattice.edge.context.BoundedReplyCache
@@ -136,6 +140,7 @@ object SecretaryLoop {
     private val draftInFlight = AtomicBoolean(false)
     @Volatile internal var sessionProvider: ((Context?) -> LocalLlmSession)? = null
     @Volatile internal var suggestionPoster: ((key: String, title: String, draftText: String) -> Unit)? = null
+    @Volatile internal var notifyPoster: ((ctx: Context, id: Int, notification: Notification) -> Unit)? = null
     @Volatile internal var thermalBlockReasonProvider: (() -> String?)? = null
     @Volatile internal var powerSaveProvider: (() -> Boolean)? = null
 
@@ -157,6 +162,7 @@ object SecretaryLoop {
         router = null
         sessionProvider = null
         suggestionPoster = null
+        notifyPoster = null
         thermalBlockReasonProvider = null
         powerSaveProvider = null
         draftInFlight.set(false)
@@ -351,16 +357,18 @@ object SecretaryLoop {
                 )
                 suggestionPoster?.invoke(key, title, formatted)
                 if (ctx != null) {
-                    val posted = runCatching { postJudgeDigest(ctx, digest) }.isSuccess
-                    if (posted && sessionProvider == null) {
-                        lastLiveNotificationDraftAtMs = nowMs
-                        lastLiveNotificationDraftPkg = pkg
+                    val posted = postJudgeDigest(ctx, digest)
+                    if (sessionProvider == null) {
                         lastLiveNotificationReceipt = LiveNotificationDraftReceipt(
                             atMs = nowMs,
                             pkg = pkg,
                             buildSha = dev.lattice.edge.BuildConfig.GIT_SHA,
-                            postedOk = true,
+                            postedOk = posted,
                         )
+                        if (posted) {
+                            lastLiveNotificationDraftAtMs = nowMs
+                            lastLiveNotificationDraftPkg = pkg
+                        }
                     }
                 }
                 digest
@@ -396,10 +404,19 @@ object SecretaryLoop {
     }
 
     /** Posts or updates the single Judge Digest notification surfacing at most 1 active 1-tap Send action plus Defer/Skip/Dismiss. */
-    private fun postJudgeDigest(ctx: Context, digest: JudgeDigest, failureNotice: String? = null) {
+    internal fun postJudgeDigest(ctx: Context, digest: JudgeDigest, failureNotice: String? = null): Boolean {
         val active = digest.activeDecision ?: run {
             runCatching { NotificationManagerCompat.from(ctx).cancel(JUDGE_DIGEST_NOTIFICATION_ID) }
-            return
+            return false
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            return false
+        }
+        val manager = NotificationManagerCompat.from(ctx)
+        if (!manager.areNotificationsEnabled()) {
+            return false
         }
         Notifications.ensureChannels(ctx)
         val actionKey = active.actionKey ?: active.agentId
@@ -464,7 +481,20 @@ object SecretaryLoop {
         )
         builder.addAction(0, "Defer 2h", defer)
         builder.addAction(0, "Mode: ${digest.mode.label}", cycleMode)
-        runCatching { NotificationManagerCompat.from(ctx).notify(JUDGE_DIGEST_NOTIFICATION_ID, builder.build()) }
+        return try {
+            val notification = builder.build()
+            val customPoster = notifyPoster
+            if (customPoster != null) {
+                customPoster(ctx, JUDGE_DIGEST_NOTIFICATION_ID, notification)
+            } else {
+                manager.notify(JUDGE_DIGEST_NOTIFICATION_ID, notification)
+            }
+            true
+        } catch (_: SecurityException) {
+            false
+        } catch (_: Throwable) {
+            false
+        }
     }
 
     /** Sends [text] through the chat app's own inline reply action. False when there is none or it was cancelled. */
