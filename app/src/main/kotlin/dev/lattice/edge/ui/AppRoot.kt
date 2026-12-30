@@ -117,7 +117,7 @@ internal const val TAB_CHAT = 1
 internal const val TAB_PROMPTS = 2
 internal const val TAB_SETTINGS = 3
 internal const val TAB_STATUS = 4
-internal const val TAB_HORUS = 5
+internal const val TAB_TESTS = 5
 
 /**
  * Settings > Keyboard's own small stack: the root screen (mockup artboard 1) and its three sub-screens.
@@ -337,7 +337,7 @@ fun AppRoot(
                 )
                 TAB_SETTINGS -> SettingsScreen(graph, onOpenMemory = { memoryOpen = true }, onOpenDecide = openDecide, onOpenConnections = { connectionsOpen = true }, onOpenKit = { kitOpen = true }, onOpenHexLab = { hexLabOpen = true }, onOpenKeyboard = { keyboardRoute = KeyboardRoute.Root })
                 // Release builds are gated, not stripped: CockpitScreen still compiles into the release APK (#458 F1).
-                TAB_HORUS -> if (BuildConfig.DEBUG) SelfTestSuiteScreen() else StatusScreen(graph, onOpenSettings = { tab = TAB_SETTINGS })
+                TAB_TESTS -> if (BuildConfig.DEBUG) SelfTestSuiteScreen() else StatusScreen(graph, onOpenSettings = { tab = TAB_SETTINGS })
                 else -> StatusScreen(graph, onOpenSettings = { tab = TAB_SETTINGS })
             }
         }
