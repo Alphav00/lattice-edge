@@ -337,7 +337,7 @@ fun AppRoot(
                 )
                 TAB_SETTINGS -> SettingsScreen(graph, onOpenMemory = { memoryOpen = true }, onOpenDecide = openDecide, onOpenConnections = { connectionsOpen = true }, onOpenKit = { kitOpen = true }, onOpenHexLab = { hexLabOpen = true }, onOpenKeyboard = { keyboardRoute = KeyboardRoute.Root })
                 // Release builds are gated, not stripped: CockpitScreen still compiles into the release APK (#458 F1).
-                TAB_TESTS -> if (BuildConfig.DEBUG) SelfTestSuiteScreen() else StatusScreen(graph, onOpenSettings = { tab = TAB_SETTINGS })
+                TAB_TESTS -> if (BuildConfig.DEBUG) SelfTestSuiteScreen(hasLiveModel = graph.gemma.isLoaded || graph.gguf.isLoaded) else StatusScreen(graph, onOpenSettings = { tab = TAB_SETTINGS })
                 else -> StatusScreen(graph, onOpenSettings = { tab = TAB_SETTINGS })
             }
         }
