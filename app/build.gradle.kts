@@ -89,8 +89,8 @@ android {
                 storePassword = System.getenv("LATTICE_KEYSTORE_PASS")
                     ?: providers.gradleProperty("LATTICE_KEYSTORE_PASS").orNull
                     ?: "android"
-                keyAlias = System.getenv("LATTICE_KEY_ALIAS")
-                    ?: providers.gradleProperty("LATTICE_KEY_ALIAS").orNull
+                keyAlias = System.getenv("LATTICE_KEYSTORE_ALIAS")
+                    ?: providers.gradleProperty("LATTICE_KEYSTORE_ALIAS").orNull
                     ?: "androiddebugkey"
                 keyPassword = System.getenv("LATTICE_KEY_PASS")
                     ?: providers.gradleProperty("LATTICE_KEY_PASS").orNull
@@ -181,6 +181,8 @@ dependencies {
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.ext.junit)
     androidTestImplementation(libs.room.testing)
+    androidTestImplementation(platform(libs.compose.bom))
+    androidTestImplementation(libs.compose.ui.test.junit4)
     implementation(libs.datastore.preferences)
     implementation(libs.work.runtime.ktx)
     implementation(libs.tink.android)
