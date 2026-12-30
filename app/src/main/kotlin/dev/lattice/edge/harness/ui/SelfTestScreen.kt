@@ -34,6 +34,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -53,6 +55,7 @@ import dev.lattice.edge.harness.BenchmarkUiState
 import dev.lattice.edge.harness.RunnerSelfChecks
 import dev.lattice.edge.harness.SelfCheckDeviceSnapshot
 import dev.lattice.edge.harness.SelfCheckResult
+import dev.lattice.edge.egress.LocalLoopbackTransport
 import dev.lattice.edge.notify.SecretaryLoop
 import dev.lattice.edge.power.ThermalPolicy
 import dev.lattice.edge.ui.theme.rememberThermalPolicy
@@ -351,11 +354,23 @@ fun SelfTestScreen(
  * Uses strictly Instrument* tokens.
  */
 @Composable
-fun SelfTestSuiteScreen() {
+fun SelfTestSuiteScreen(
+    hasLiveModel: Boolean = false,
+    boardTransport: LocalLoopbackTransport = remember { LocalLoopbackTransport() },
+) {
     val context = LocalContext.current
     val thermalPolicy: ThermalPolicy = rememberThermalPolicy()
     var results by remember { mutableStateOf<Map<String, SelfCheckResult>>(emptyMap()) }
+    var loopbackState by remember { mutableStateOf(boardTransport.connectionState) }
+    var loopbackSeq by remember { mutableLongStateOf(boardTransport.lastSeq) }
+    var loopbackKeyframes by remember { mutableIntStateOf(boardTransport.pinnedKeyframes().size) }
     val scroll = rememberScrollState()
+
+    fun syncLoopback() {
+        loopbackState = boardTransport.connectionState
+        loopbackSeq = boardTransport.lastSeq
+        loopbackKeyframes = boardTransport.pinnedKeyframes().size
+    }
 
     fun runOne(res: SelfCheckResult) {
         results = results + (res.id to res)
@@ -408,7 +423,7 @@ fun SelfTestSuiteScreen() {
             RunnerSelfChecks.SECRETARY_SPEC.id to { snap ->
                 RunnerSelfChecks.checkSecretaryPipeline(
                     secretaryModeLabel = SecretaryLoop.mode.name,
-                    hasLiveModel = false,
+                    hasLiveModel = hasLiveModel,
                     liveNotificationProofVerified = false,
                     snapshot = snap,
                 )
@@ -453,9 +468,9 @@ fun SelfTestSuiteScreen() {
                         val lastDraftPkg = SecretaryLoop.lastLiveNotificationDraftPkg
                         Text(
                             text = if (lastDraftAt != null) {
-                                "Last live notification draft observed: ts=$lastDraftAt pkg=${lastDraftPkg ?: "unknown"}"
+                                "hasLiveModel=$hasLiveModel | Last live notification draft: ts=$lastDraftAt pkg=${lastDraftPkg ?: "unknown"}"
                             } else {
-                                "Last live notification draft observed: none"
+                                "hasLiveModel=$hasLiveModel | Last live notification draft: none"
                             },
                             style = MaterialTheme.typography.bodySmall,
                             fontFamily = FontFamily.Monospace,
@@ -509,6 +524,53 @@ fun SelfTestSuiteScreen() {
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
+                }
+            }
+        }
+
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = InstrumentShapes.medium,
+            tonalElevation = InstrumentSize.stroke,
+            border = BorderStroke(InstrumentSize.hairline, MaterialTheme.colorScheme.outlineVariant),
+        ) {
+            Column(
+                modifier = Modifier.padding(InstrumentSpacing.md),
+                verticalArrangement = Arrangement.spacedBy(InstrumentSpacing.xs),
+            ) {
+                Text(
+                    text = "Board Loopback Telemetry",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    text = "state=${loopbackState.name} | seq=$loopbackSeq | keyframes=$loopbackKeyframes",
+                    style = MaterialTheme.typography.bodySmall,
+                    fontFamily = FontFamily.Monospace,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = "In-process loopback transport only (no external WebSocket server).",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                OutlinedButton(
+                    onClick = {
+                        if (loopbackState.name == "CONNECTED") {
+                            boardTransport.reconnect()
+                        } else {
+                            boardTransport.connect()
+                        }
+                        syncLoopback()
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = InstrumentSpacing.minTouchTarget),
+                    shape = InstrumentShapes.small,
+                ) {
+                    Text(
+                        text = if (loopbackState.name == "CONNECTED") "Reconnect Loopback" else "Connect Loopback",
+                    )
                 }
             }
         }
