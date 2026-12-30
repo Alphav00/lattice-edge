@@ -47,6 +47,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import java.util.Locale
 import dev.lattice.edge.BuildConfig
+import dev.lattice.edge.harness.AutonomousBenchmarkService
 import dev.lattice.edge.harness.BenchmarkStage
 import dev.lattice.edge.harness.BenchmarkUiState
 import dev.lattice.edge.harness.RunnerSelfChecks
@@ -309,7 +310,7 @@ fun SelfTestScreen(
                             hasLiveModel = false,
                             thermalPolicy = thermalPolicy,
                             powerSaveMode = snap.powerSaveMode == true,
-                            wakeLockHeld = null,
+                            wakeLockHeld = AutonomousBenchmarkService.wakeLockHeld,
                             snapshot = snap,
                         )
                     },
@@ -342,7 +343,8 @@ fun SelfTestScreen(
 
 
 /**
- * Primary dock-tab regression test suite (replaces Horus debug tab; reachable without ADB).
+ * Primary dock-tab component self-checks (replaces Horus debug tab; reachable without ADB).
+ * Instrumented Compose UI-driving assertions live in SelfTestScreenTest under androidTest.
  * Every check displays its written failure condition before running, records full receipt fields,
  * supports clipboard copy/export, and exposes the PR #512 coverage registry.
  * Uses strictly Instrument* tokens.
@@ -370,7 +372,7 @@ fun SelfTestSuiteScreen() {
         verticalArrangement = Arrangement.spacedBy(InstrumentSpacing.sm),
     ) {
         Text(
-            text = "Regression Test Suite (No ADB)",
+            text = "Component Self-Checks (No ADB)",
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier.semantics { heading() },
@@ -417,7 +419,7 @@ fun SelfTestSuiteScreen() {
                 RunnerSelfChecks.checkIdleThermal(
                     thermalPolicy = thermalPolicy,
                     powerSaveMode = snap.powerSaveMode == true,
-                    wakeLockHeld = null,
+                    wakeLockHeld = AutonomousBenchmarkService.wakeLockHeld,
                     snapshot = snap,
                 )
             },
