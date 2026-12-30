@@ -22,12 +22,15 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,6 +53,7 @@ import dev.lattice.edge.egress.BoardEgressEntry
 import dev.lattice.edge.egress.EgressSendResult
 import dev.lattice.edge.egress.EgressStatus
 import dev.lattice.edge.egress.LocalLoopbackTransport
+import dev.lattice.edge.egress.LoopbackConnectionState
 import dev.lattice.edge.ui.theme.InstrumentShapes
 import dev.lattice.edge.ui.theme.InstrumentSize
 import dev.lattice.edge.ui.theme.InstrumentSpacing
@@ -93,6 +97,19 @@ fun BoardEgressScreen(
     val feedItems = remember {
         mutableStateListOf<BoardEgressEntry>().apply { addAll(controller.feed()) }
     }
+    val loopback = controller.transport as? LocalLoopbackTransport
+    var loopbackState by remember { mutableStateOf(loopback?.connectionState ?: LoopbackConnectionState.DISCONNECTED) }
+    var loopbackSeq by remember { mutableLongStateOf(loopback?.lastSeq ?: 0L) }
+    var loopbackFrames by remember { mutableIntStateOf(loopback?.telemetryFrames()?.size ?: 0) }
+    var loopbackKeyframes by remember { mutableIntStateOf(loopback?.pinnedKeyframes()?.size ?: 0) }
+
+    fun syncLoopbackSnapshot() {
+        val lb = loopback ?: return
+        loopbackState = lb.connectionState
+        loopbackSeq = lb.lastSeq
+        loopbackFrames = lb.telemetryFrames().size
+        loopbackKeyframes = lb.pinnedKeyframes().size
+    }
 
     Surface(
         modifier = modifier
@@ -124,6 +141,68 @@ fun BoardEgressScreen(
                         fontSize = 12.sp,
                         fontFamily = FontFamily.Monospace,
                     )
+                }
+            }
+
+            if (loopback != null) {
+                item {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(BoardV025Palette.Surface1, InstrumentShapes.large)
+                            .border(InstrumentSize.hairline, BoardV025Palette.Border, InstrumentShapes.large)
+                            .padding(InstrumentSpacing.md),
+                        verticalArrangement = Arrangement.spacedBy(InstrumentSpacing.sm),
+                    ) {
+                        Text(
+                            text = "Loopback Telemetry: ${loopbackState.name} | seq=$loopbackSeq | frames=$loopbackFrames | keyframes=$loopbackKeyframes",
+                            color = when (loopbackState) {
+                                LoopbackConnectionState.CONNECTED -> BoardV025Palette.Emerald
+                                LoopbackConnectionState.HANDSHAKING -> BoardV025Palette.Amber
+                                LoopbackConnectionState.DISCONNECTED -> BoardV025Palette.TextDim
+                            },
+                            fontSize = 12.sp,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Medium,
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(InstrumentSpacing.sm),
+                        ) {
+                            OutlinedButton(
+                                onClick = {
+                                    if (loopbackState == LoopbackConnectionState.CONNECTED) {
+                                        loopback.reconnect()
+                                    } else {
+                                        loopback.connect()
+                                    }
+                                    syncLoopbackSnapshot()
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .sizeIn(minHeight = InstrumentSpacing.minTouchTarget),
+                                shape = InstrumentShapes.small,
+                            ) {
+                                Text(
+                                    text = if (loopbackState == LoopbackConnectionState.CONNECTED) "Reconnect" else "Connect",
+                                    fontSize = 12.sp,
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    loopback.disconnect()
+                                    syncLoopbackSnapshot()
+                                },
+                                enabled = loopbackState != LoopbackConnectionState.DISCONNECTED,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .sizeIn(minHeight = InstrumentSpacing.minTouchTarget),
+                                shape = InstrumentShapes.small,
+                            ) {
+                                Text(text = "Disconnect", fontSize = 12.sp)
+                            }
+                        }
+                    }
                 }
             }
 
@@ -292,6 +371,7 @@ fun BoardEgressScreen(
                                     lastTransportNotice = result.message
                                 }
                             }
+                            syncLoopbackSnapshot()
                             feedItems.clear()
                             feedItems.addAll(controller.feed())
                         },
