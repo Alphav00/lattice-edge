@@ -344,7 +344,8 @@ fun SelfTestScreen(
 
 /**
  * Primary dock-tab component self-checks (replaces Horus debug tab; reachable without ADB).
- * Instrumented Compose UI-driving assertions live in SelfTestScreenTest under androidTest.
+ * Executed Compose UI-driving assertions live in SelfTestSuiteRobolectricTest under src/test;
+ * instrumented copy for Pixel 10 lives in SelfTestScreenTest under src/androidTest.
  * Every check displays its written failure condition before running, records full receipt fields,
  * supports clipboard copy/export, and exposes the PR #512 coverage registry.
  * Uses strictly Instrument* tokens.
@@ -447,6 +448,20 @@ fun SelfTestSuiteScreen() {
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    if (spec.id == RunnerSelfChecks.SECRETARY_SPEC.id) {
+                        val lastDraftAt = SecretaryLoop.lastLiveNotificationDraftAtMs
+                        val lastDraftPkg = SecretaryLoop.lastLiveNotificationDraftPkg
+                        Text(
+                            text = if (lastDraftAt != null) {
+                                "Last live notification draft observed: ts=$lastDraftAt pkg=${lastDraftPkg ?: "unknown"}"
+                            } else {
+                                "Last live notification draft observed: none"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            fontFamily = FontFamily.Monospace,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                     OutlinedButton(
                         onClick = { runOne(runner(snapshotNow())) },
                         modifier = Modifier
