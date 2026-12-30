@@ -24,7 +24,12 @@ sealed interface AgentEvent {
     data class ToolAsked(val step: String, val name: String, val arguments: String) : AgentEvent
     data class ToolRan(val step: String, val name: String, val output: String) : AgentEvent
     data class ToolRefused(val step: String, val name: String, val output: String) : AgentEvent
-    data class PendingApproval(val step: String, val name: String, val requestId: Long?) : AgentEvent
+    data class PendingApproval(
+        val step: String,
+        val name: String,
+        val requestId: Long?,
+        val arguments: String = "",
+    ) : AgentEvent
     data class Retrieved(val step: String, val count: Int) : AgentEvent
     data class Failed(val step: String, val message: String) : AgentEvent
     data object Done : AgentEvent
@@ -154,7 +159,7 @@ class AgentLoop(
                                     this@flow.emit(AgentEvent.Failed(step.id, "pending approval missing request id"))
                                     return@withTimeout
                                 }
-                                this@flow.emit(AgentEvent.PendingApproval(step.id, step.toolName, rid))
+                                this@flow.emit(AgentEvent.PendingApproval(step.id, step.toolName, rid, json))
                                 return@withTimeout
                             } else {
                                 this@flow.emit(AgentEvent.ToolRan(step.id, step.toolName, output))
@@ -193,12 +198,16 @@ class AgentLoop(
         }
         var toolRefused: String? = null
         var toolPending: Pair<String, Long?>? = null
+        var activeToolArgs = ""
         val dispatch = ToolDispatch(
             binding = binding,
             runner = runner,
             onEvent = { event ->
                 when (event) {
-                    is ChatEvent.ToolCall -> emitFn(AgentEvent.ToolAsked(step.id, event.name, event.argumentsJson))
+                    is ChatEvent.ToolCall -> {
+                        activeToolArgs = event.argumentsJson
+                        emitFn(AgentEvent.ToolAsked(step.id, event.name, event.argumentsJson))
+                    }
                     is ChatEvent.ToolResult -> if (toolPending != null) {
                         // pending already recorded: drop this and any later result
                     } else if (isRefusal(event.output)) {
@@ -208,7 +217,7 @@ class AgentLoop(
                         val rid = pendingRequestId(event.output)
                         toolPending = event.name to rid
                         if (rid != null) {
-                            emitFn(AgentEvent.PendingApproval(step.id, event.name, rid))
+                            emitFn(AgentEvent.PendingApproval(step.id, event.name, rid, activeToolArgs))
                         }
                     } else emitFn(AgentEvent.ToolRan(step.id, event.name, event.output))
                     else -> Unit

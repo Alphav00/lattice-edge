@@ -5,6 +5,7 @@ import dev.lattice.edge.engine.ChatEngine
 import dev.lattice.edge.model.ChatMsg
 import dev.lattice.edge.model.Role
 import dev.lattice.edge.tools.ToolRunner
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -52,7 +53,16 @@ class AgentViewModel(
 
     private var job: Job? = null
 
+    private fun supersedePending() {
+        val pending = _pendingApproval.value
+        if (pending != null && !pending.superseded) {
+            deps.broker?.supersede(pending.requestId, sessionId)
+        }
+        _pendingApproval.value = null
+    }
+
     fun selectTask(t: AgentTask) {
+        supersedePending()
         _task.value = t
         _input.value = ""
         _picked.value = null
@@ -60,7 +70,6 @@ class AgentViewModel(
         _reply.value = ""
         _failure.value = null
         _history.value = emptyList()
-        _pendingApproval.value = null
     }
 
     fun setInput(s: String) {
@@ -86,33 +95,75 @@ class AgentViewModel(
     }
 
     fun clear() {
+        supersedePending()
         job?.cancel()
         job = null
         _steps.value = emptyList()
         _reply.value = ""
         _failure.value = null
         _running.value = false
-        _pendingApproval.value = null
         _picked.value = null
         _input.value = ""
         _history.value = emptyList()
     }
 
     fun cancel() {
-        val pending = _pendingApproval.value
-        if (pending != null && !pending.superseded) {
-            deps.broker?.supersede(pending.requestId, sessionId)
-        }
+        supersedePending()
         job?.cancel()
-        _pendingApproval.value = null
     }
 
     fun approvePending() {
         val pending = _pendingApproval.value ?: return
         if (pending.superseded) return
-        pending.requestId?.let { deps.broker?.answer(it, allow = true) }
+        val rid = pending.requestId
+        val broker = deps.broker
+        if (broker != null && rid != null) {
+            val stillQueued = broker.queuedRequests.value.any { it.id == rid }
+            if (!stillQueued) {
+                _pendingApproval.value = null
+                _steps.value = _steps.value.filterNot { it.startsWith("Waiting for your approval") } +
+                    "No longer waiting for a tap: ${pending.tool}"
+                return
+            }
+            broker.answer(rid, allow = true)
+        }
         _pendingApproval.value = null
         _steps.value = _steps.value.filterNot { it.startsWith("Waiting for your approval") } + "Allowed ${pending.tool}"
+        val args = pending.argumentsJson
+        if (args.isBlank() || _running.value) return
+        _running.value = true
+        job = scope.launch {
+            try {
+                val output = withContext(Dispatchers.IO) {
+                    deps.runner.runOnDevice(pending.tool, args)
+                }
+                val lower = output.lowercase()
+                val stillPending = output.trimStart().startsWith("PENDING_APPROVAL", ignoreCase = true)
+                val refusedOrFailed = stillPending ||
+                    "not done" in lower || "did not approve" in lower ||
+                    "was not saved" in lower || "not saved" in lower || "blocked:" in lower ||
+                    lower.contains(" failed") || lower.contains("denied") || lower.contains("refused") ||
+                    output.trimStart().startsWith("REFUSED (", ignoreCase = true)
+                if (refusedOrFailed) {
+                    _failure.value = if (stillPending) {
+                        "Approval expired or was superseded before ${pending.tool} could run."
+                    } else {
+                        output.ifBlank { "Tool ${pending.tool} failed." }
+                    }
+                    _steps.value = _steps.value + "Declined ${pending.tool}: ${output.take(120)}"
+                } else {
+                    _steps.value = _steps.value + "Finished ${pending.tool}: ${output.take(120)}"
+                    _steps.value = _steps.value + "done"
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _failure.value = e.message?.ifBlank { null } ?: "Tool ${pending.tool} failed."
+                _steps.value = _steps.value + "${pending.step}: stopped"
+            } finally {
+                _running.value = false
+            }
+        }
     }
 
     fun denyPending() {
@@ -185,7 +236,13 @@ class AgentViewModel(
                         is AgentEvent.ToolRan -> _steps.value = _steps.value + "Finished ${event.name}: ${event.output.take(120)}"
                         is AgentEvent.ToolRefused -> _steps.value = _steps.value + "Declined ${event.name}: ${event.output.take(120)}"
                         is AgentEvent.PendingApproval -> {
-                            _pendingApproval.value = PendingApproval(event.step, event.name, event.requestId, superseded = false)
+                            _pendingApproval.value = PendingApproval(
+                                step = event.step,
+                                tool = event.name,
+                                requestId = event.requestId,
+                                argumentsJson = event.arguments,
+                                superseded = false,
+                            )
                             _steps.value = _steps.value + "Waiting for your approval to save (${event.name})"
                         }
                         is AgentEvent.Token -> _reply.value = _reply.value + event.text
@@ -203,7 +260,7 @@ class AgentViewModel(
                         }
                     }
                 }
-            } catch (e: kotlinx.coroutines.CancellationException) {
+            } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 _failure.value = e.message?.ifBlank { null } ?: "Something went wrong. Try again."
@@ -214,4 +271,10 @@ class AgentViewModel(
     }
 }
 
-data class PendingApproval(val step: String, val tool: String, val requestId: Long?, val superseded: Boolean = false)
+data class PendingApproval(
+    val step: String,
+    val tool: String,
+    val requestId: Long?,
+    val argumentsJson: String = "",
+    val superseded: Boolean = false,
+)

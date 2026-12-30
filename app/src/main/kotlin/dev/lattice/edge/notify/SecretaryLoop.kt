@@ -290,9 +290,15 @@ object SecretaryLoop {
         val app = ctx.applicationContext
         scope.launch {
             try {
-                runCatching {
+                try {
                     draftAndPost(pkg = pkg, key = key, title = title, ctx = app, deliveryMode = m)
-                }.onFailure { android.util.Log.w(TAG, "failed: " + it.message); cooldown.release(key) }
+                } catch (e: CancellationException) {
+                    cooldown.release(key)
+                    throw e
+                } catch (e: Throwable) {
+                    android.util.Log.w(TAG, "failed: " + e.message)
+                    cooldown.release(key)
+                }
             } finally {
                 draftInFlight.set(false)
             }
