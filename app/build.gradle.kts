@@ -89,7 +89,9 @@ android {
                 storePassword = System.getenv("LATTICE_KEYSTORE_PASS")
                     ?: providers.gradleProperty("LATTICE_KEYSTORE_PASS").orNull
                     ?: "android"
-                keyAlias = System.getenv("LATTICE_KEYSTORE_ALIAS")
+                keyAlias = System.getenv("LATTICE_KEY_ALIAS")
+                    ?: System.getenv("LATTICE_KEYSTORE_ALIAS")
+                    ?: providers.gradleProperty("LATTICE_KEY_ALIAS").orNull
                     ?: providers.gradleProperty("LATTICE_KEYSTORE_ALIAS").orNull
                     ?: "androiddebugkey"
                 keyPassword = System.getenv("LATTICE_KEY_PASS")

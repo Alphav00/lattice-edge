@@ -26,11 +26,34 @@ enum class LoopbackConnectionState {
     CONNECTED,
 }
 
+/**
+ * Honest transport binding state surfaced to the UI:
+ * - [LIVE]: remote HTTP transport is configured and has received at least one 2xx response
+ * - [LOOPBACK]: local in-process loopback transport is connected (never reported as [LIVE])
+ * - [DISCONNECTED]: unconfigured, disconnected, or last remote send failed
+ */
+enum class TelemetryBindingState {
+    DISCONNECTED,
+    LOOPBACK,
+    LIVE,
+}
+
 enum class TelemetryFrameKind {
     KEYFRAME,
     DELTA,
     RECEIPT,
 }
+
+/** Atomic point-in-time snapshot of transport telemetry and bounded connection state history. */
+data class TelemetrySnapshot(
+    val bindingState: TelemetryBindingState,
+    val connectionState: LoopbackConnectionState,
+    val lastSeq: Long,
+    val frameCount: Int,
+    val keyframeCount: Int,
+    val feedSize: Int,
+    val stateHistory: List<LoopbackConnectionState>,
+)
 
 /**
  * Immutable frame recorded by [LocalLoopbackTransport] with monotonic sequence ID,
@@ -67,19 +90,32 @@ sealed class EgressSendResult {
 
 interface BoardEgressTransport {
     val label: String
+    val bindingState: TelemetryBindingState
+        get() = TelemetryBindingState.DISCONNECTED
     fun send(entry: BoardEgressEntry): EgressSendResult
     fun fetchFeed(): List<BoardEgressEntry>
+    fun telemetrySnapshot(): TelemetrySnapshot = TelemetrySnapshot(
+        bindingState = bindingState,
+        connectionState = LoopbackConnectionState.DISCONNECTED,
+        lastSeq = 0L,
+        frameCount = 0,
+        keyframeCount = 0,
+        feedSize = fetchFeed().size,
+        stateHistory = emptyList(),
+    )
 }
 
 /**
  * In-process loopback transport with explicit handshake state machine
  * (`DISCONNECTED` -> `HANDSHAKING` -> `CONNECTED`), monotonic `seq` counter,
- * causal `parentSeq` ordering, and drop-oldest eviction that never drops recovery keyframes.
+ * causal `parentSeq` ordering, bounded [stateHistory], and drop-oldest eviction
+ * that never drops recovery keyframes.
  *
  * Strictly local in-process loopback only — no external WebSocket server is claimed or opened.
  */
 class LocalLoopbackTransport(
     val maxFrames: Int = 64,
+    val maxStateHistory: Int = 64,
 ) : BoardEgressTransport {
     override val label: String = "Local Loopback (in-process · no external WebSocket)"
     private val feed = CopyOnWriteArrayList<BoardEgressEntry>()
@@ -92,40 +128,52 @@ class LocalLoopbackTransport(
     var connectionState: LoopbackConnectionState = LoopbackConnectionState.DISCONNECTED
         private set
 
+    override val bindingState: TelemetryBindingState
+        get() = if (connectionState == LoopbackConnectionState.CONNECTED) {
+            TelemetryBindingState.LOOPBACK
+        } else {
+            TelemetryBindingState.DISCONNECTED
+        }
+
     @Volatile
     var lastSeq: Long = 0L
         private set
+
+    private fun recordStateLocked(next: LoopbackConnectionState) {
+        connectionState = next
+        stateHistory.add(next)
+        val cap = maxStateHistory.coerceAtLeast(1)
+        while (stateHistory.size > cap) {
+            stateHistory.removeAt(0)
+        }
+    }
 
     /** Transitions `DISCONNECTED -> HANDSHAKING -> CONNECTED` and emits a pinned recovery keyframe. */
     fun connect(reason: String = "handshake"): TelemetryFrame = synchronized(lock) {
         if (connectionState == LoopbackConnectionState.CONNECTED) {
             return@synchronized frames.last { it.isRecoveryKeyframe }
         }
-        connectionState = LoopbackConnectionState.HANDSHAKING
-        stateHistory.add(LoopbackConnectionState.HANDSHAKING)
+        recordStateLocked(LoopbackConnectionState.HANDSHAKING)
         val kf = appendFrameLocked(
             kind = TelemetryFrameKind.KEYFRAME,
             isRecoveryKeyframe = true,
             entryId = null,
             payload = "handshake:$reason",
         )
-        connectionState = LoopbackConnectionState.CONNECTED
-        stateHistory.add(LoopbackConnectionState.CONNECTED)
+        recordStateLocked(LoopbackConnectionState.CONNECTED)
         kf
     }
 
     /** Transitions to `DISCONNECTED` while keeping all pinned recovery keyframes intact. */
     fun disconnect(reason: String = "manual") = synchronized(lock) {
         if (connectionState == LoopbackConnectionState.DISCONNECTED) return@synchronized
-        connectionState = LoopbackConnectionState.DISCONNECTED
-        stateHistory.add(LoopbackConnectionState.DISCONNECTED)
+        recordStateLocked(LoopbackConnectionState.DISCONNECTED)
     }
 
     /** Disconnects and establishes a fresh handshake with a causally linked recovery keyframe. */
     fun reconnect(): TelemetryFrame = synchronized(lock) {
         if (connectionState != LoopbackConnectionState.DISCONNECTED) {
-            connectionState = LoopbackConnectionState.DISCONNECTED
-            stateHistory.add(LoopbackConnectionState.DISCONNECTED)
+            recordStateLocked(LoopbackConnectionState.DISCONNECTED)
         }
         connect(reason = "reconnect")
     }
@@ -151,6 +199,23 @@ class LocalLoopbackTransport(
 
     fun connectionHistory(): List<LoopbackConnectionState> = synchronized(lock) {
         stateHistory.toList()
+    }
+
+    override fun telemetrySnapshot(): TelemetrySnapshot = synchronized(lock) {
+        val state = connectionState
+        TelemetrySnapshot(
+            bindingState = if (state == LoopbackConnectionState.CONNECTED) {
+                TelemetryBindingState.LOOPBACK
+            } else {
+                TelemetryBindingState.DISCONNECTED
+            },
+            connectionState = state,
+            lastSeq = lastSeq,
+            frameCount = frames.size,
+            keyframeCount = frames.count { it.isRecoveryKeyframe },
+            feedSize = feed.size,
+            stateHistory = stateHistory.toList(),
+        )
     }
 
     private fun appendFrameLocked(
@@ -243,6 +308,28 @@ class HttpBoardEgressTransport(
 
     override val label: String = "Agency HTTP (${config.baseUrl.ifBlank { "unconfigured" }})"
     private val cachedFeed = CopyOnWriteArrayList<BoardEgressEntry>()
+    @Volatile private var lastHttpAccepted: Boolean = false
+
+    override val bindingState: TelemetryBindingState
+        get() = if (config.baseUrl.isNotBlank() && lastHttpAccepted) {
+            TelemetryBindingState.LIVE
+        } else {
+            TelemetryBindingState.DISCONNECTED
+        }
+
+    override fun telemetrySnapshot(): TelemetrySnapshot = TelemetrySnapshot(
+        bindingState = bindingState,
+        connectionState = if (bindingState == TelemetryBindingState.LIVE) {
+            LoopbackConnectionState.CONNECTED
+        } else {
+            LoopbackConnectionState.DISCONNECTED
+        },
+        lastSeq = cachedFeed.size.toLong(),
+        frameCount = cachedFeed.size,
+        keyframeCount = 0,
+        feedSize = cachedFeed.size,
+        stateHistory = emptyList(),
+    )
 
     /**
      * OkHttp client carrying an explicit overall call timeout so a hung call (including one kept
@@ -262,6 +349,7 @@ class HttpBoardEgressTransport(
     override fun send(entry: BoardEgressEntry): EgressSendResult {
         val base = config.baseUrl.trim().trimEnd('/')
         if (base.isEmpty()) {
+            lastHttpAccepted = false
             val failed = entry.copy(
                 status = EgressStatus.FAILED,
                 detail = "OFFLINE_UNCONFIGURED: set agency endpoint URL before sending live HTTP egress",
@@ -280,6 +368,7 @@ class HttpBoardEgressTransport(
             }
             builder.build()
         } catch (e: Exception) {
+            lastHttpAccepted = false
             val failed = entry.copy(status = EgressStatus.FAILED, detail = "CONNECT_ERROR: ${e.message}")
             cachedFeed.add(0, failed)
             return EgressSendResult.TransportError(failed.detail!!, failed)
@@ -289,6 +378,7 @@ class HttpBoardEgressTransport(
             client.newCall(request).execute().use { response ->
                 val code = response.code
                 if (code in 200..299) {
+                    lastHttpAccepted = true
                     val sent = entry.copy(
                         status = EgressStatus.PROPOSED,
                         receiptId = response.header("X-Receipt-Id") ?: "http-$code-${entry.id.take(8)}",
@@ -297,20 +387,24 @@ class HttpBoardEgressTransport(
                     cachedFeed.add(0, sent)
                     EgressSendResult.Accepted(sent)
                 } else {
+                    lastHttpAccepted = false
                     val failed = entry.copy(status = EgressStatus.FAILED, detail = "HTTP_$code: endpoint rejected payload")
                     cachedFeed.add(0, failed)
                     EgressSendResult.TransportError(failed.detail!!, failed)
                 }
             }
         } catch (e: java.net.SocketTimeoutException) {
+            lastHttpAccepted = false
             val failed = entry.copy(status = EgressStatus.FAILED, detail = "TIMEOUT: ${e.message ?: "request timed out"}")
             cachedFeed.add(0, failed)
             EgressSendResult.TransportError(failed.detail!!, failed)
         } catch (e: java.io.InterruptedIOException) {
+            lastHttpAccepted = false
             val failed = entry.copy(status = EgressStatus.FAILED, detail = "TIMEOUT: ${e.message ?: "request timed out"}")
             cachedFeed.add(0, failed)
             EgressSendResult.TransportError(failed.detail!!, failed)
         } catch (e: java.io.IOException) {
+            lastHttpAccepted = false
             val failed = entry.copy(status = EgressStatus.FAILED, detail = "OFFLINE_IO: ${e.message ?: "network unreachable"}")
             cachedFeed.add(0, failed)
             EgressSendResult.TransportError(failed.detail!!, failed)

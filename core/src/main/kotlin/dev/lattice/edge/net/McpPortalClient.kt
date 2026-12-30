@@ -52,10 +52,12 @@ sealed interface McpDispatchResult {
  *
  * Fail-closed invariants (`S7_FAIL_HANDLE`):
  * - Rejects any dispatch unless [AuditReceipt.approved] == true and [AuditReceipt.status] == [AuditReceiptStatus.CONFIRMED]
+ * - Rejects malformed [AuditReceipt.sha256_12] (must be 12 lowercase hex chars) or non-positive [AuditReceipt.timestampMs]
  * - Rejects any mismatch between [AuditReceipt.sha256_12] and [ScreenContextPayload.sha256_12], and
  *   recomputes the digest from the payload's own fields as a second check behind
  *   [ScreenContextPayload]'s own init check, which already refuses to build a payload whose
  *   fields no longer match its stored digest
+ * - Validates handshake headers via [CfAccess.validateHandshakeHeaders] when [handshakeNonce] is supplied
  * - Rejects any endpoint that is not exactly [AuditReceipt.destination] (the URL the user approved)
  * - Rejects any endpoint carrying userinfo (`user@host` or `user:password@host`)
  * - Rejects any non-https endpoint; plain http is allowed only for loopback hosts and only when
@@ -66,7 +68,7 @@ sealed interface McpDispatchResult {
  * - Never follows redirects: the dispatch client is derived from the given one with
  *   `followRedirects(false)` and `followSslRedirects(false)`, whatever client is injected
  * - Uses [CfAccess.noRedirectClientBuilder] with bounded timeouts (`1500ms` RPC wait / `10s` HTTP timeout)
- * - Returns [McpDispatchResult.NotVerified] (`not_verified`) on 401/403/redirect/timeout/network failure
+ * - Returns [McpDispatchResult.NotVerified] (`not_verified`) on 401/403/redirect/malformed response/timeout/network failure
  *
  * Single use is tracked per client instance only: a receipt refused as used by one instance can
  * still be sent by another. Callers must share one [McpPortalClient] instance for every dispatch.
@@ -94,10 +96,21 @@ class McpPortalClient internal constructor(
         receipt: AuditReceipt,
         cfAccessClientId: String? = null,
         cfAccessClientSecret: String? = null,
+        handshakeNonce: String? = null,
     ): McpDispatchResult {
         if (!receipt.approved || receipt.status != AuditReceiptStatus.CONFIRMED) {
             return McpDispatchResult.NotVerified(
                 reason = "Authorization receipt not confirmed (${receipt.status})",
+            )
+        }
+        if (receipt.timestampMs <= 0L) {
+            return McpDispatchResult.NotVerified(
+                reason = "AuditReceipt timestampMs must be positive",
+            )
+        }
+        if (!SHA256_12_REGEX.matches(receipt.sha256_12)) {
+            return McpDispatchResult.NotVerified(
+                reason = "AuditReceipt sha256_12 is malformed",
             )
         }
         if (receipt.sha256_12 != payload.sha256_12) {
@@ -160,6 +173,20 @@ class McpPortalClient internal constructor(
             .post(wireBody.toRequestBody(JSON_MEDIA_TYPE))
             .header("Accept", "application/json")
 
+        if (handshakeNonce != null) {
+            when (val hsGate = CfAccess.validateHandshakeHeaders(CfAccess.PROTOCOL_VERSION, handshakeNonce)) {
+                is GateResult.HardStop -> return McpDispatchResult.NotVerified(
+                    reason = "Handshake header rejected (${hsGate.failure.gateId}/${hsGate.failure.code})",
+                )
+                is GateResult.Pass -> {
+                    val (version, nonce) = hsGate.value
+                    requestBuilder
+                        .header(CfAccess.HEADER_HANDSHAKE_PROTOCOL, version)
+                        .header(CfAccess.HEADER_HANDSHAKE_NONCE, nonce)
+                }
+            }
+        }
+
         if (receipt.connector == McpConnectorTarget.CLOUDFLARE_PORTAL) {
             when (val credGate = CfAccess.validateCredentials(cfAccessClientId, cfAccessClientSecret)) {
                 is GateResult.HardStop -> return McpDispatchResult.NotVerified(
@@ -183,6 +210,10 @@ class McpPortalClient internal constructor(
         return withContext(Dispatchers.IO) {
             runCatching {
                 client.newCall(requestBuilder.build()).execute().use { response ->
+                    val contentType = response.header("Content-Type").orEmpty().lowercase()
+                    val isSupportedContentType = contentType.isEmpty() ||
+                        contentType.contains("application/json") ||
+                        contentType.contains("text/event-stream")
                     when {
                         CfAccess.isAccessRejection(response) -> McpDispatchResult.NotVerified(
                             reason = "Cloudflare Access rejected request",
@@ -190,6 +221,10 @@ class McpPortalClient internal constructor(
                         )
                         !response.isSuccessful -> McpDispatchResult.NotVerified(
                             reason = "MCP endpoint returned HTTP ${response.code}",
+                            statusCode = response.code,
+                        )
+                        !isSupportedContentType -> McpDispatchResult.NotVerified(
+                            reason = "Malformed MCP response content-type: $contentType",
                             statusCode = response.code,
                         )
                         else -> McpDispatchResult.Delivered(
@@ -215,6 +250,7 @@ class McpPortalClient internal constructor(
 
     companion object {
         private val LOOPBACK_HOSTS = setOf("localhost", "127.0.0.1", "::1")
+        private val SHA256_12_REGEX = Regex("^[0-9a-f]{12}$")
         const val DEFAULT_CLOUDFLARE_PORTAL_URL = "https://lattice.pathofphi.com/mcp"
         const val RPC_WAIT_TIMEOUT_MS = 1_500L
         const val HTTP_TIMEOUT_MS = 10_000L

@@ -80,12 +80,83 @@ class McpPortalClientTest {
                 receipt = confirmedReceipt(McpConnectorTarget.CLOUDFLARE_PORTAL, endpoint),
                 cfAccessClientId = "test-cf-id",
                 cfAccessClientSecret = "test-cf-secret",
+                handshakeNonce = "nonce-abcdef12",
             )
 
             assertTrue(result is McpDispatchResult.Delivered)
             val req = server.takeRequest()
             assertEquals("test-cf-id", req.headers[CfAccess.HEADER_CF_ID])
             assertEquals("test-cf-secret", req.headers[CfAccess.HEADER_CF_SECRET])
+            assertEquals(CfAccess.PROTOCOL_VERSION, req.headers[CfAccess.HEADER_HANDSHAKE_PROTOCOL])
+            assertEquals("nonce-abcdef12", req.headers[CfAccess.HEADER_HANDSHAKE_NONCE])
+        }
+    }
+
+    @Test
+    fun `rejects malformed handshake nonce with zero HTTP requests and leaves receipt unused`() = runTest {
+        MockWebServer().use { server ->
+            server.enqueue(okResponse())
+            server.start()
+
+            val endpoint = server.url("/mcp").toString()
+            val client = McpPortalClient(allowLoopbackHttp = true)
+            val receipt = confirmedReceipt(McpConnectorTarget.VERCEL_MCP, endpoint)
+            val bad = client.dispatchScreenContext(
+                endpointUrl = endpoint,
+                payload = payload,
+                receipt = receipt,
+                handshakeNonce = "bad",
+            )
+            assertTrue(bad is McpDispatchResult.NotVerified)
+            assertEquals(0, server.requestCount)
+        }
+    }
+
+    @Test
+    fun `rejects non-positive receipt timestamp and malformed sha256_12`() = runTest {
+        MockWebServer().use { server ->
+            server.start()
+            val endpoint = server.url("/mcp").toString()
+            val client = McpPortalClient(allowLoopbackHttp = true)
+
+            val badTs = client.dispatchScreenContext(
+                endpointUrl = endpoint,
+                payload = payload,
+                receipt = confirmedReceipt(McpConnectorTarget.VERCEL_MCP, endpoint).copy(timestampMs = 0L),
+            )
+            assertTrue(badTs is McpDispatchResult.NotVerified)
+
+            val badHash = client.dispatchScreenContext(
+                endpointUrl = endpoint,
+                payload = payload,
+                receipt = confirmedReceipt(McpConnectorTarget.VERCEL_MCP, endpoint).copy(sha256_12 = "NOTHEX"),
+            )
+            assertTrue(badHash is McpDispatchResult.NotVerified)
+            assertEquals(0, server.requestCount)
+        }
+    }
+
+    @Test
+    fun `rejects malformed non-JSON 200 response as NotVerified`() = runTest {
+        MockWebServer().use { server ->
+            server.enqueue(
+                MockResponse.Builder()
+                    .code(200)
+                    .addHeader("Content-Type", "application/octet-stream")
+                    .body("garbage")
+                    .build(),
+            )
+            server.start()
+
+            val endpoint = server.url("/mcp").toString()
+            val client = McpPortalClient(allowLoopbackHttp = true)
+            val result = client.dispatchScreenContext(
+                endpointUrl = endpoint,
+                payload = payload,
+                receipt = confirmedReceipt(McpConnectorTarget.VERCEL_MCP, endpoint),
+            )
+            assertTrue(result is McpDispatchResult.NotVerified)
+            assertEquals("not_verified", (result as McpDispatchResult.NotVerified).verificationState)
         }
     }
 
