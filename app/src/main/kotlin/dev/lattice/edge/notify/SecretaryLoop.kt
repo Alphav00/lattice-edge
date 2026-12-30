@@ -2,6 +2,7 @@ package dev.lattice.edge.notify
 
 import android.Manifest
 import android.app.Notification
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.RemoteInput
 import android.content.BroadcastReceiver
@@ -39,6 +40,7 @@ import dev.lattice.edge.model.ChatEvent
 import dev.lattice.edge.model.ChatMsg
 import dev.lattice.edge.model.Role
 import dev.lattice.edge.service.Notifications
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -91,15 +93,15 @@ object SecretaryLoop {
     /** Maximum age (15 minutes) for a live notification draft receipt to remain valid proof. */
     const val LIVE_NOTIFICATION_PROOF_MAX_AGE_MS: Long = 15L * 60L * 1000L
 
-    /** Timestamp (epoch ms) of the last draft posted via real on-device Judge Digest notification (null until observed). */
-    @Volatile var lastLiveNotificationDraftAtMs: Long? = null
-        private set
-    /** Package name of the last draft posted via real on-device Judge Digest notification (null until observed). */
-    @Volatile var lastLiveNotificationDraftPkg: String? = null
-        private set
     /** Full receipt binding notify/draft success state, timestamp, and build SHA. */
     @Volatile var lastLiveNotificationReceipt: LiveNotificationDraftReceipt? = null
         private set
+    /** Timestamp (epoch ms) of the last successful draft posted via real on-device Judge Digest notification (derived atomically from [lastLiveNotificationReceipt]). */
+    val lastLiveNotificationDraftAtMs: Long?
+        get() = lastLiveNotificationReceipt?.takeIf { it.postedOk }?.atMs
+    /** Package name of the last successful draft posted via real on-device Judge Digest notification (derived atomically from [lastLiveNotificationReceipt]). */
+    val lastLiveNotificationDraftPkg: String?
+        get() = lastLiveNotificationReceipt?.takeIf { it.postedOk }?.pkg
 
     /**
      * Fails closed unless a real notification draft succeeded ([LiveNotificationDraftReceipt.postedOk]),
@@ -154,8 +156,6 @@ object SecretaryLoop {
 
     internal fun setLastLiveNotificationReceiptForTest(receipt: LiveNotificationDraftReceipt?) {
         lastLiveNotificationReceipt = receipt
-        lastLiveNotificationDraftAtMs = receipt?.atMs
-        lastLiveNotificationDraftPkg = receipt?.pkg
     }
 
     internal fun resetTestHooks() {
@@ -168,8 +168,6 @@ object SecretaryLoop {
         draftInFlight.set(false)
         mode = SecretaryDeliveryMode.OFF
         judgeWindowOpen = true
-        lastLiveNotificationDraftAtMs = null
-        lastLiveNotificationDraftPkg = null
         lastLiveNotificationReceipt = null
     }
 
@@ -358,17 +356,13 @@ object SecretaryLoop {
                 suggestionPoster?.invoke(key, title, formatted)
                 if (ctx != null) {
                     val posted = postJudgeDigest(ctx, digest)
-                    if (sessionProvider == null) {
+                    if (sessionProvider == null && notifyPoster == null) {
                         lastLiveNotificationReceipt = LiveNotificationDraftReceipt(
                             atMs = nowMs,
                             pkg = pkg,
                             buildSha = dev.lattice.edge.BuildConfig.GIT_SHA,
                             postedOk = posted,
                         )
-                        if (posted) {
-                            lastLiveNotificationDraftAtMs = nowMs
-                            lastLiveNotificationDraftPkg = pkg
-                        }
                     }
                 }
                 digest
@@ -418,7 +412,25 @@ object SecretaryLoop {
         if (!manager.areNotificationsEnabled()) {
             return false
         }
-        Notifications.ensureChannels(ctx)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return false
+            if (nm.getNotificationChannel(Notifications.CH_ALERTS) == null) {
+                Notifications.ensureChannels(ctx)
+            }
+            val channel = nm.getNotificationChannel(Notifications.CH_ALERTS) ?: return false
+            if (channel.importance == NotificationManager.IMPORTANCE_NONE) {
+                return false
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                val groupId = channel.group
+                if (groupId != null) {
+                    val group = nm.getNotificationChannelGroup(groupId)
+                    if (group?.isBlocked == true) {
+                        return false
+                    }
+                }
+            }
+        }
         val actionKey = active.actionKey ?: active.agentId
         val actionPkg = active.actionPkg.orEmpty()
         val actionText = active.actionText ?: active.summary
@@ -483,6 +495,10 @@ object SecretaryLoop {
         builder.addAction(0, "Mode: ${digest.mode.label}", cycleMode)
         return try {
             val notification = builder.build()
+            if (digest.activeDecision == null) {
+                runCatching { manager.cancel(JUDGE_DIGEST_NOTIFICATION_ID) }
+                return false
+            }
             val customPoster = notifyPoster
             if (customPoster != null) {
                 customPoster(ctx, JUDGE_DIGEST_NOTIFICATION_ID, notification)
@@ -490,6 +506,8 @@ object SecretaryLoop {
                 manager.notify(JUDGE_DIGEST_NOTIFICATION_ID, notification)
             }
             true
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: SecurityException) {
             false
         } catch (_: Throwable) {
