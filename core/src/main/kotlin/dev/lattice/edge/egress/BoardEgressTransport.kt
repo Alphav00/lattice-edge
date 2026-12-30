@@ -6,10 +6,10 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
-import java.io.IOException
 import java.time.Instant
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicLong
 
 enum class EgressStatus {
     QUEUED,
@@ -19,6 +19,32 @@ enum class EgressStatus {
     PASS,
     FAILED,
 }
+
+enum class LoopbackConnectionState {
+    DISCONNECTED,
+    HANDSHAKING,
+    CONNECTED,
+}
+
+enum class TelemetryFrameKind {
+    KEYFRAME,
+    DELTA,
+    RECEIPT,
+}
+
+/**
+ * Immutable frame recorded by [LocalLoopbackTransport] with monotonic sequence ID,
+ * explicit causal parent link, and recovery-keyframe pinning flag.
+ */
+data class TelemetryFrame(
+    val seq: Long,
+    val parentSeq: Long?,
+    val kind: TelemetryFrameKind,
+    val isRecoveryKeyframe: Boolean,
+    val entryId: String?,
+    val payload: String,
+    val timestampUtc: String,
+)
 
 data class BoardEgressEntry(
     val id: String,
@@ -46,25 +72,151 @@ interface BoardEgressTransport {
 }
 
 /**
- * In-memory loopback transport so Chi can exercise the full validate -> send -> receive
- * round-trip on-device with zero ADB or live backend dependencies.
+ * In-process loopback transport with explicit handshake state machine
+ * (`DISCONNECTED` -> `HANDSHAKING` -> `CONNECTED`), monotonic `seq` counter,
+ * causal `parentSeq` ordering, and drop-oldest eviction that never drops recovery keyframes.
+ *
+ * Strictly local in-process loopback only — no external WebSocket server is claimed or opened.
  */
-class LocalLoopbackTransport : BoardEgressTransport {
-    override val label: String = "Local Loopback (in-memory)"
+class LocalLoopbackTransport(
+    val maxFrames: Int = 64,
+) : BoardEgressTransport {
+    override val label: String = "Local Loopback (in-process · no external WebSocket)"
     private val feed = CopyOnWriteArrayList<BoardEgressEntry>()
+    private val lock = Any()
+    private val seqCounter = AtomicLong(0L)
+    private val frames = mutableListOf<TelemetryFrame>()
+    private val stateHistory = mutableListOf(LoopbackConnectionState.DISCONNECTED)
+
+    @Volatile
+    var connectionState: LoopbackConnectionState = LoopbackConnectionState.DISCONNECTED
+        private set
+
+    @Volatile
+    var lastSeq: Long = 0L
+        private set
+
+    /** Transitions `DISCONNECTED -> HANDSHAKING -> CONNECTED` and emits a pinned recovery keyframe. */
+    fun connect(reason: String = "handshake"): TelemetryFrame = synchronized(lock) {
+        if (connectionState == LoopbackConnectionState.CONNECTED) {
+            return@synchronized frames.last { it.isRecoveryKeyframe }
+        }
+        connectionState = LoopbackConnectionState.HANDSHAKING
+        stateHistory.add(LoopbackConnectionState.HANDSHAKING)
+        val kf = appendFrameLocked(
+            kind = TelemetryFrameKind.KEYFRAME,
+            isRecoveryKeyframe = true,
+            entryId = null,
+            payload = "handshake:$reason",
+        )
+        connectionState = LoopbackConnectionState.CONNECTED
+        stateHistory.add(LoopbackConnectionState.CONNECTED)
+        kf
+    }
+
+    /** Transitions to `DISCONNECTED` while keeping all pinned recovery keyframes intact. */
+    fun disconnect(reason: String = "manual") = synchronized(lock) {
+        if (connectionState == LoopbackConnectionState.DISCONNECTED) return@synchronized
+        connectionState = LoopbackConnectionState.DISCONNECTED
+        stateHistory.add(LoopbackConnectionState.DISCONNECTED)
+    }
+
+    /** Disconnects and establishes a fresh handshake with a causally linked recovery keyframe. */
+    fun reconnect(): TelemetryFrame = synchronized(lock) {
+        if (connectionState != LoopbackConnectionState.DISCONNECTED) {
+            connectionState = LoopbackConnectionState.DISCONNECTED
+            stateHistory.add(LoopbackConnectionState.DISCONNECTED)
+        }
+        connect(reason = "reconnect")
+    }
+
+    /** Emits a causal delta frame. Fails closed unless transport is `CONNECTED`. */
+    fun emitDelta(payload: String, entryId: String? = null): TelemetryFrame = synchronized(lock) {
+        check(connectionState == LoopbackConnectionState.CONNECTED) {
+            "Loopback transport not CONNECTED (state=$connectionState)"
+        }
+        appendFrameLocked(
+            kind = TelemetryFrameKind.DELTA,
+            isRecoveryKeyframe = false,
+            entryId = entryId,
+            payload = payload,
+        )
+    }
+
+    fun telemetryFrames(): List<TelemetryFrame> = synchronized(lock) { frames.toList() }
+
+    fun pinnedKeyframes(): List<TelemetryFrame> = synchronized(lock) {
+        frames.filter { it.isRecoveryKeyframe }
+    }
+
+    fun connectionHistory(): List<LoopbackConnectionState> = synchronized(lock) {
+        stateHistory.toList()
+    }
+
+    private fun appendFrameLocked(
+        kind: TelemetryFrameKind,
+        isRecoveryKeyframe: Boolean,
+        entryId: String?,
+        payload: String,
+    ): TelemetryFrame {
+        val nextSeq = seqCounter.incrementAndGet()
+        val parent = lastSeq.takeIf { it > 0L }
+        val frame = TelemetryFrame(
+            seq = nextSeq,
+            parentSeq = parent,
+            kind = kind,
+            isRecoveryKeyframe = isRecoveryKeyframe,
+            entryId = entryId,
+            payload = payload,
+            timestampUtc = Instant.now().toString(),
+        )
+        frames.add(frame)
+        lastSeq = nextSeq
+        trimLocked()
+        return frame
+    }
+
+    /** Drop-oldest eviction that strictly preserves every pinned recovery keyframe. */
+    private fun trimLocked() {
+        val cap = maxFrames.coerceAtLeast(1)
+        while (frames.size > cap) {
+            val evictIndex = frames.indexOfFirst { !it.isRecoveryKeyframe }
+            if (evictIndex < 0) break
+            frames.removeAt(evictIndex)
+        }
+    }
 
     override fun send(entry: BoardEgressEntry): EgressSendResult {
+        val deltaFrame = synchronized(lock) {
+            if (connectionState == LoopbackConnectionState.DISCONNECTED) {
+                connect(reason = "auto-on-send")
+            }
+            appendFrameLocked(
+                kind = TelemetryFrameKind.DELTA,
+                isRecoveryKeyframe = false,
+                entryId = entry.id,
+                payload = "send:${entry.targetSeat}:${entry.id}",
+            )
+        }
         val sent = entry.copy(
             status = EgressStatus.SENT,
-            receiptId = entry.receiptId ?: "loopback-${entry.id.take(8)}",
-            detail = "Delivered to in-memory loopback transport",
+            receiptId = entry.receiptId ?: "loopback-seq${deltaFrame.seq}-${entry.id.take(8)}",
+            detail = "Delivered to in-process loopback transport (seq=${deltaFrame.seq}, parent=${deltaFrame.parentSeq ?: "root"})",
         )
+        val receiptFrame = synchronized(lock) {
+            appendFrameLocked(
+                kind = TelemetryFrameKind.RECEIPT,
+                isRecoveryKeyframe = false,
+                entryId = "rcpt-${entry.id}",
+                payload = "receipt:${sent.receiptId}:NOT_VERIFIED",
+            )
+        }
         val echoReceipt = entry.copy(
             id = "rcpt-${entry.id}",
             status = EgressStatus.NOT_VERIFIED,
-            timestampUtc = Instant.now().toString(),
+            timestampUtc = receiptFrame.timestampUtc,
             receiptId = sent.receiptId,
-            detail = "Loopback receipt awaiting independent S4_AUDITOR / HUMAN_AUTHORITY verification",
+            detail = "Loopback receipt (seq=${receiptFrame.seq}, parent=${receiptFrame.parentSeq}) awaiting independent S4_AUDITOR / HUMAN_AUTHORITY verification",
         )
         feed.add(0, echoReceipt)
         feed.add(1, sent)
