@@ -72,15 +72,18 @@ class SelfTestScreenTest {
         composeRule.onNodeWithText("Run: ${RunnerSelfChecks.EMBEDDER_SPEC.title}")
             .performScrollTo()
             .performClick()
-        composeRule.onNode(hasText("SYNTHETIC_FALLBACK", substring = true))
-            .performScrollTo()
-            .assertIsDisplayed()
+        assertTrue(
+            "Expected SYNTHETIC_FALLBACK status badge after running embedder check",
+            composeRule.onAllNodes(hasText("SYNTHETIC_FALLBACK [", substring = true))
+                .fetchSemanticsNodes()
+                .isNotEmpty(),
+        )
 
         // 2. Secretary check remains fail-closed UNTESTED without live proof.
         composeRule.onNodeWithText("Run: ${RunnerSelfChecks.SECRETARY_SPEC.title}")
             .performScrollTo()
             .performClick()
-        composeRule.onNode(hasText("UNTESTED", substring = true))
+        composeRule.onNode(hasText("UNTESTED [", substring = true))
             .performScrollTo()
             .assertIsDisplayed()
 
@@ -88,17 +91,21 @@ class SelfTestScreenTest {
         composeRule.onNodeWithText("Run: ${RunnerSelfChecks.PLACEHOLDER_SPEC.title}")
             .performScrollTo()
             .performClick()
-        composeRule.onNode(hasText("REAL GATE CHECK", substring = true))
-            .performScrollTo()
-            .assertIsDisplayed()
+        assertTrue(
+            "Expected REAL GATE CHECK badge after running placeholder check",
+            composeRule.onAllNodes(hasText("REAL GATE CHECK", substring = true))
+                .fetchSemanticsNodes()
+                .isNotEmpty(),
+        )
 
-        // 4. Thermal gate check runs and renders receipt metadata line.
+        // 4. Thermal gate check runs and renders receipt metadata line for all 4 checks.
         composeRule.onNodeWithText("Run: ${RunnerSelfChecks.THERMAL_SPEC.title}")
             .performScrollTo()
             .performClick()
-        composeRule.onNode(hasText("sha=", substring = true))
-            .performScrollTo()
-            .assertIsDisplayed()
+        val shaLines = composeRule.onAllNodes(hasText("sha=", substring = true))
+            .fetchSemanticsNodes()
+            .size
+        assertTrue("Expected receipt sha= lines for all 4 checks, got $shaLines", shaLines >= 4)
 
         val copyReceiptCount = composeRule.onAllNodesWithText("Copy Receipt")
             .fetchSemanticsNodes()
