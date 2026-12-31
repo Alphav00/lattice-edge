@@ -453,7 +453,7 @@ class Router(
         var (source, keepFirst) = pruned(engine.id, history, w)
         var summarised = 0
         val c = compressor
-        if (c != null && ContextBudget.estimate(history) + toolTokens > w.inputBudget) {
+        if (c != null && ContextBudget.estimate(history) + toolTokens + systemTokens > w.inputBudget) {
             val summaryChars = minOf(w.inputBudget * 4 / 5, ContextBudget.summaryMaxChars(w))
             c.summaryMessage(history, maxChars = summaryChars)?.let { (msg, n) ->
                 val at = source.indexOfFirst { it.role != Role.SYSTEM }.let { if (it < 0) source.size else it }

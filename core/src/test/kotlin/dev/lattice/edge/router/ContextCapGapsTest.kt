@@ -3,6 +3,7 @@ package dev.lattice.edge.router
 import dev.lattice.edge.engine.ChatEngine
 import dev.lattice.edge.model.ChatEvent
 import dev.lattice.edge.engine.ContextBudget
+import dev.lattice.edge.engine.ContextCompressor
 import dev.lattice.edge.engine.LocalPrompt
 import dev.lattice.edge.memory.MemoryContext
 import dev.lattice.edge.model.ChatMsg
@@ -144,5 +145,34 @@ class ContextCapGapsTest {
         val total = ContextBudget.estimate(engine.lastHistory) + ContextBudget.estimate(overhead)
         assertTrue("total=$total budget=$budget", total <= budget)
         assertTrue(engine.lastHistory.size < history.size)
+    }
+
+    @Test fun compression_trigger_counts_system_overhead_tokens() = runTest {
+        val compressor = ContextCompressor()
+        val history = (0 until ContextCompressor.BLOCK_GROUPS).flatMap { i ->
+            listOf(
+                ChatMsg(Role.USER, "question $i " + "q".repeat(650)),
+                ChatMsg(Role.ASSISTANT, "answer $i " + "a".repeat(650)),
+            )
+        } + ChatMsg(Role.USER, "current question")
+        val block = compressor.blocks(history).single()
+        compressor.remember(block, "earlier summary fact")
+
+        val budget = ContextBudget.windowFor(4_096, null).inputBudget
+        val overhead = "R".repeat(3_500)
+        assertTrue(ContextBudget.estimate(history) <= budget)
+        assertTrue(ContextBudget.estimate(history) + ContextBudget.estimate(overhead) > budget)
+
+        val engine = OverheadFake(EngineId.GEMMA, 4_096, overhead)
+        val router = Router(
+            mapOf(EngineId.GEMMA to engine),
+            network = { false },
+            tools = emptyList(),
+            compressor = compressor,
+        )
+        val events = router.run(RouteRequest(history, private = true)).toList()
+        val trimmed = events.filterIsInstance<RouterEvent.ContextTrimmed>().single()
+        assertEquals(ContextCompressor.BLOCK_GROUPS, trimmed.summarised)
+        assertTrue(engine.lastHistory.any { it.summary && it.content.contains("earlier summary fact") })
     }
 }
