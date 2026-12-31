@@ -312,7 +312,7 @@ internal class RunnerActions(
 )
 
 @Composable
-fun RunnerScreen(gemma: ChatEngine, onClose: () -> Unit, onResetModel: suspend () -> Unit = {}) {
+fun RunnerScreen(gemma: ChatEngine, onClose: () -> Unit, onResetModel: suspend () -> Unit = {}, hasLiveModel: Boolean = false) {
     val ctx = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
@@ -347,7 +347,7 @@ fun RunnerScreen(gemma: ChatEngine, onClose: () -> Unit, onResetModel: suspend (
             },
         )
     }
-    RunnerContent(state, tab, { tab = it; tile = null }, tile, { tile = it; tab = RunnerTab.QUESTS }, onClose, actions, entry = entry, phiDraft = phiDraft, onResetModel = onResetModel, onBackFromQuest = { tile = null }, advocate = advocate)
+    RunnerContent(state, tab, { tab = it; tile = null }, tile, { tile = it; tab = RunnerTab.QUESTS }, onClose, actions, entry = entry, phiDraft = phiDraft, onResetModel = onResetModel, onBackFromQuest = { tile = null }, advocate = advocate, hasLiveModel = hasLiveModel)
 }
 
 @Composable
@@ -366,6 +366,7 @@ internal fun RunnerContent(
     scroll: ScrollState = rememberScrollState(),
     onBackFromQuest: () -> Unit = {},
     advocate: AdvocateEntry = remember { AdvocateEntry() },
+    hasLiveModel: Boolean = false,
 ) {
     val ready = state?.view as? RunnerView.Ready
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
@@ -409,7 +410,7 @@ internal fun RunnerContent(
                 return@Column
             }
             if (tab == RunnerTab.SELF_TEST) {
-                SelfTestTabHost(modifier = Modifier.weight(1f))
+                SelfTestTabHost(modifier = Modifier.weight(1f), hasLiveModel = hasLiveModel)
                 return@Column
             }
             Column(
@@ -510,7 +511,7 @@ internal fun RunnerContent(
 }
 
 @Composable
-private fun SelfTestTabHost(modifier: Modifier = Modifier) {
+private fun SelfTestTabHost(modifier: Modifier = Modifier, hasLiveModel: Boolean = false) {
     val context = LocalContext.current
     var boundService by remember { mutableStateOf<AutonomousBenchmarkService?>(null) }
     val fallbackState = remember { MutableStateFlow(BenchmarkUiState()) }
@@ -546,6 +547,7 @@ private fun SelfTestTabHost(modifier: Modifier = Modifier) {
                 .setAction(AutonomousBenchmarkService.ACTION_STOP)
             context.startService(intent)
         },
+        hasLiveModel = hasLiveModel,
         modifier = modifier,
     )
 }

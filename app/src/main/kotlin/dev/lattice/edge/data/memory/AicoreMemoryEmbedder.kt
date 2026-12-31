@@ -23,10 +23,23 @@ class AicoreMemoryEmbedder : MemoryEmbedder {
     private val mutex = Mutex()
     private var model: EmbeddingModel? = null
     private var signature: String? = null
+    private var unavailableMemoized: Boolean = false
+
+    /** Clears the memoized unavailable verdict so the caller may explicitly retry after model install. */
+    suspend fun resetAvailability() = mutex.withLock {
+        unavailableMemoized = false
+        signature = null
+        model?.let { runCatching { it.close() } }
+        model = null
+    }
 
     override suspend fun signature(): String? = mutex.withLock {
         signature?.let { return@withLock it }
-        val ready = acquire() ?: return@withLock null
+        if (unavailableMemoized) return@withLock null
+        val ready = acquire() ?: run {
+            unavailableMemoized = true
+            return@withLock null
+        }
         model = ready
         ready.getModelSignature().also { signature = it }
     }

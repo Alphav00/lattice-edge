@@ -16,7 +16,7 @@
     {
       "gate_id": "ZP-06",
       "code": "ERR_UNFILLED_BRACKET_TOKEN",
-      "pattern": "\\[T[B]D\\]|\\[Insert\\s+[^\\]]+\\]|\\[XX\\]%",
+      "pattern": "\\[T[B]D\\]|\\[(?:[Ii]nsert|[Yy]our|[Aa]dd|[Bb]riefly|[Ee]nter|[Ff]ill)\\s+[^\\]]+\\]|\\[XX\\]%",
       "ignore_case": false,
       "word_boundary": false
     },

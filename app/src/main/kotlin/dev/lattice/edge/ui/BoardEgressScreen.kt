@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
@@ -50,6 +51,8 @@ import dev.lattice.edge.egress.BoardEgressEntry
 import dev.lattice.edge.egress.EgressSendResult
 import dev.lattice.edge.egress.EgressStatus
 import dev.lattice.edge.egress.LocalLoopbackTransport
+import dev.lattice.edge.egress.LoopbackConnectionState
+import dev.lattice.edge.egress.TelemetryBindingState
 import dev.lattice.edge.ui.theme.InstrumentShapes
 import dev.lattice.edge.ui.theme.InstrumentSize
 import dev.lattice.edge.ui.theme.InstrumentSpacing
@@ -93,6 +96,18 @@ fun BoardEgressScreen(
     val feedItems = remember {
         mutableStateListOf<BoardEgressEntry>().apply { addAll(controller.feed()) }
     }
+    val loopback = controller.transport as? LocalLoopbackTransport
+    var telemetry by remember { mutableStateOf(controller.transport.telemetrySnapshot()) }
+
+    fun syncTelemetrySnapshot() {
+        telemetry = controller.transport.telemetrySnapshot()
+    }
+
+    val bindingColor = when (telemetry.bindingState) {
+        TelemetryBindingState.LIVE -> BoardV025Palette.Emerald
+        TelemetryBindingState.LOOPBACK -> BoardV025Palette.Amber
+        TelemetryBindingState.DISCONNECTED -> BoardV025Palette.TextDim
+    }
 
     Surface(
         modifier = modifier
@@ -124,6 +139,64 @@ fun BoardEgressScreen(
                         fontSize = 12.sp,
                         fontFamily = FontFamily.Monospace,
                     )
+                }
+            }
+
+            item {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(BoardV025Palette.Surface1, InstrumentShapes.large)
+                        .border(InstrumentSize.hairline, BoardV025Palette.Border, InstrumentShapes.large)
+                        .padding(InstrumentSpacing.md),
+                    verticalArrangement = Arrangement.spacedBy(InstrumentSpacing.sm),
+                ) {
+                    Text(
+                        text = "Binding: ${telemetry.bindingState.name} · ${telemetry.connectionState.name} | seq=${telemetry.lastSeq} | frames=${telemetry.frameCount} | keyframes=${telemetry.keyframeCount} | history=${telemetry.stateHistory.size}",
+                        color = bindingColor,
+                        fontSize = 12.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    if (loopback != null) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(InstrumentSpacing.sm),
+                        ) {
+                            OutlinedButton(
+                                onClick = {
+                                    if (telemetry.connectionState == LoopbackConnectionState.CONNECTED) {
+                                        loopback.reconnect()
+                                    } else {
+                                        loopback.connect()
+                                    }
+                                    syncTelemetrySnapshot()
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .sizeIn(minHeight = InstrumentSpacing.minTouchTarget),
+                                shape = InstrumentShapes.small,
+                            ) {
+                                Text(
+                                    text = if (telemetry.connectionState == LoopbackConnectionState.CONNECTED) "Reconnect" else "Connect",
+                                    fontSize = 12.sp,
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    loopback.disconnect()
+                                    syncTelemetrySnapshot()
+                                },
+                                enabled = telemetry.connectionState != LoopbackConnectionState.DISCONNECTED,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .sizeIn(minHeight = InstrumentSpacing.minTouchTarget),
+                                shape = InstrumentShapes.small,
+                            ) {
+                                Text(text = "Disconnect", fontSize = 12.sp)
+                            }
+                        }
+                    }
                 }
             }
 
@@ -292,6 +365,7 @@ fun BoardEgressScreen(
                                     lastTransportNotice = result.message
                                 }
                             }
+                            syncTelemetrySnapshot()
                             feedItems.clear()
                             feedItems.addAll(controller.feed())
                         },

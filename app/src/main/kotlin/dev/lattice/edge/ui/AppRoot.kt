@@ -36,17 +36,20 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import dev.lattice.edge.harness.ui.SelfTestSuiteScreen
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import dev.lattice.edge.ime.data.SavedPromptEntity
 import dev.lattice.edge.ime.data.StarterPromptPackSeeder
 import dev.lattice.edge.BuildConfig
+import dev.lattice.edge.agent.AgentScreen
 import dev.lattice.edge.hash.sha256
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -100,7 +103,7 @@ import dev.lattice.edge.ui.theme.InstrumentSize
  * release APK; only its dock tab and route are hidden behind BuildConfig.DEBUG.
  */
 internal fun visibleDockTabs(isDebug: Boolean): List<String> =
-    if (isDebug) listOf("Hub", "Chat", "Prompts", "Settings", "Status", "Horus")
+    if (isDebug) listOf("Hub", "Chat", "Prompts", "Settings", "Status", "Tests")
     else listOf("Hub", "Chat", "Prompts", "Settings", "Status")
 
 internal fun clampDockTab(index: Int, isDebug: Boolean): Int {
@@ -114,7 +117,7 @@ internal const val TAB_CHAT = 1
 internal const val TAB_PROMPTS = 2
 internal const val TAB_SETTINGS = 3
 internal const val TAB_STATUS = 4
-internal const val TAB_HORUS = 5
+internal const val TAB_TESTS = 5
 
 /**
  * Settings > Keyboard's own small stack: the root screen (mockup artboard 1) and its three sub-screens.
@@ -172,6 +175,8 @@ fun AppRoot(
     var hexLabOpen by rememberSaveable { mutableStateOf(false) }
     // Runner: start, answer and stop one run by hand, opened from its Hub node.
     var runnerOpen by rememberSaveable { mutableStateOf(false) }
+    // Agent: the three demo chains, opened from its Hub node.
+    var agentOpen by rememberSaveable { mutableStateOf(false) }
     // The decision helper's own screen, full screen over the tabs; opened from Settings or a Decide chat.
     var decideOpen by rememberSaveable { mutableStateOf(false) }
     val decisionState by graph.decisions.state.collectAsStateWithLifecycle()
@@ -226,7 +231,19 @@ fun AppRoot(
     } else if (runnerOpen) {
         BackHandler { runnerOpen = false }
         AppFrame(tab, { tab = it; runnerOpen = false }, hex = false) {
-            RunnerScreen(graph.gemma, onClose = { runnerOpen = false }, onResetModel = { graph.gemma.release() })
+            RunnerScreen(graph.gemma, onClose = { runnerOpen = false }, onResetModel = { graph.gemma.release() }, hasLiveModel = graph.gemma.isLoaded || graph.gguf.isLoaded)
+        }
+    } else if (agentOpen) {
+        BackHandler { agentOpen = false }
+        AppFrame(tab, { tab = it; agentOpen = false }, hex = false) {
+            val agentVm by produceState<dev.lattice.edge.agent.AgentViewModel?>(initialValue = null) {
+                value = withContext(Dispatchers.IO) { graph.agentViewModel }
+            }
+            if (agentVm == null) {
+                androidx.compose.material3.CircularProgressIndicator()
+            } else {
+                AgentScreen(agentVm!!, onBack = { agentOpen = false })
+            }
         }
     } else if (hexLabOpen) {
         BackHandler { hexLabOpen = false }
@@ -292,6 +309,7 @@ fun AppRoot(
                         HubTarget.MEMORY -> memoryOpen = true
                         HubTarget.HEX_LAB -> hexLabOpen = true
                         HubTarget.RUNNER -> runnerOpen = true
+                        HubTarget.AGENT -> agentOpen = true
                         HubTarget.STATUS -> tab = TAB_STATUS
                         // Keyboard setup lives in Settings (enable the IME, per-app rules).
                         HubTarget.SETTINGS, HubTarget.KEYBOARD -> tab = TAB_SETTINGS
@@ -319,7 +337,7 @@ fun AppRoot(
                 )
                 TAB_SETTINGS -> SettingsScreen(graph, onOpenMemory = { memoryOpen = true }, onOpenDecide = openDecide, onOpenConnections = { connectionsOpen = true }, onOpenKit = { kitOpen = true }, onOpenHexLab = { hexLabOpen = true }, onOpenKeyboard = { keyboardRoute = KeyboardRoute.Root })
                 // Release builds are gated, not stripped: CockpitScreen still compiles into the release APK (#458 F1).
-                TAB_HORUS -> if (BuildConfig.DEBUG) CockpitScreen() else StatusScreen(graph, onOpenSettings = { tab = TAB_SETTINGS })
+                TAB_TESTS -> if (BuildConfig.DEBUG) SelfTestSuiteScreen(hasLiveModel = graph.gemma.isLoaded || graph.gguf.isLoaded) else StatusScreen(graph, onOpenSettings = { tab = TAB_SETTINGS })
                 else -> StatusScreen(graph, onOpenSettings = { tab = TAB_SETTINGS })
             }
         }

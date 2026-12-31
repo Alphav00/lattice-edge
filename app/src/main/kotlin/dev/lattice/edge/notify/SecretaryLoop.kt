@@ -1,15 +1,22 @@
 package dev.lattice.edge.notify
 
+import android.Manifest
 import android.app.Notification
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.RemoteInput
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
+import java.util.concurrent.atomic.AtomicBoolean
 import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
 import dev.lattice.edge.R
 import dev.lattice.edge.context.AgentLaneState
 import dev.lattice.edge.context.BoundedReplyCache
@@ -33,6 +40,7 @@ import dev.lattice.edge.model.ChatEvent
 import dev.lattice.edge.model.ChatMsg
 import dev.lattice.edge.model.Role
 import dev.lattice.edge.service.Notifications
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -71,9 +79,47 @@ class EngineLlmSession(private val engine: ChatEngine, private val timeoutMs: Lo
  * name without either their tap or that disclosure.
  */
 object SecretaryLoop {
-    @JvmField @Volatile var mode: SecretaryDeliveryMode = SecretaryDeliveryMode.REQUIRE_USER_TAP
+    @JvmField @Volatile var mode: SecretaryDeliveryMode = SecretaryDeliveryMode.OFF
     @JvmField @Volatile var judgeWindowOpen: Boolean = true
     @JvmField @Volatile var lastPolicyDiagnostic: String? = null
+    /** Structured receipt for a draft posted via real on-device Judge Digest notification (null until observed). */
+    data class LiveNotificationDraftReceipt(
+        val atMs: Long,
+        val pkg: String,
+        val buildSha: String,
+        val postedOk: Boolean,
+    )
+
+    /** Maximum age (15 minutes) for a live notification draft receipt to remain valid proof. */
+    const val LIVE_NOTIFICATION_PROOF_MAX_AGE_MS: Long = 15L * 60L * 1000L
+
+    /** Full receipt binding notify/draft success state, timestamp, and build SHA. */
+    @Volatile var lastLiveNotificationReceipt: LiveNotificationDraftReceipt? = null
+        private set
+    /** Timestamp (epoch ms) of the last successful draft posted via real on-device Judge Digest notification (derived atomically from [lastLiveNotificationReceipt]). */
+    val lastLiveNotificationDraftAtMs: Long?
+        get() = lastLiveNotificationReceipt?.takeIf { it.postedOk }?.atMs
+    /** Package name of the last successful draft posted via real on-device Judge Digest notification (derived atomically from [lastLiveNotificationReceipt]). */
+    val lastLiveNotificationDraftPkg: String?
+        get() = lastLiveNotificationReceipt?.takeIf { it.postedOk }?.pkg
+
+    /**
+     * Fails closed unless a real notification draft succeeded ([LiveNotificationDraftReceipt.postedOk]),
+     * falls within [maxAgeMs] of [nowMs] (no future or stale timestamps), and matches [currentBuildSha]
+     * (never blank or `NOT_AVAILABLE`).
+     */
+    fun isLiveNotificationProofValid(
+        currentBuildSha: String,
+        nowMs: Long = System.currentTimeMillis(),
+        maxAgeMs: Long = LIVE_NOTIFICATION_PROOF_MAX_AGE_MS,
+    ): Boolean {
+        val r = lastLiveNotificationReceipt ?: return false
+        if (!r.postedOk) return false
+        if (r.atMs <= 0L || r.atMs > nowMs) return false
+        if ((nowMs - r.atMs) > maxAgeMs) return false
+        if (currentBuildSha.isBlank() || currentBuildSha == "NOT_AVAILABLE") return false
+        return r.buildSha == currentBuildSha
+    }
 
     const val ACTION_SEND = "dev.lattice.edge.SECRETARY_SEND"
     const val ACTION_DEFER = "dev.lattice.edge.SECRETARY_DEFER"
@@ -93,6 +139,68 @@ object SecretaryLoop {
         rollupScheduler.snapshot(System.currentTimeMillis(), judgeWindowOpen).activeDecision?.actionKey
     }
     @Volatile private var router: LocalRouter? = null
+    private val draftInFlight = AtomicBoolean(false)
+    @Volatile internal var sessionProvider: ((Context?) -> LocalLlmSession)? = null
+    @Volatile internal var suggestionPoster: ((key: String, title: String, draftText: String) -> Unit)? = null
+    @Volatile internal var notifyPoster: ((ctx: Context, id: Int, notification: Notification) -> Unit)? = null
+    @Volatile internal var thermalBlockReasonProvider: (() -> String?)? = null
+    @Volatile internal var powerSaveProvider: (() -> Boolean)? = null
+
+    internal fun isDraftInFlight(): Boolean = draftInFlight.get()
+
+    internal fun tryAcquireDraftSlotForTest(): Boolean = draftInFlight.compareAndSet(false, true)
+
+    internal fun releaseDraftSlotForTest() {
+        draftInFlight.set(false)
+    }
+
+    internal fun setLastLiveNotificationReceiptForTest(receipt: LiveNotificationDraftReceipt?) {
+        lastLiveNotificationReceipt = receipt
+    }
+
+    internal fun resetTestHooks() {
+        router = null
+        sessionProvider = null
+        suggestionPoster = null
+        notifyPoster = null
+        thermalBlockReasonProvider = null
+        powerSaveProvider = null
+        draftInFlight.set(false)
+        mode = SecretaryDeliveryMode.OFF
+        judgeWindowOpen = true
+        lastLiveNotificationReceipt = null
+    }
+
+    /** Pure production gate evaluated by [canRunBackgroundInference] and self-tests without mutating global state. */
+    internal fun evaluateBackgroundInferenceGate(
+        deliveryMode: SecretaryDeliveryMode,
+        thermalPolicy: dev.lattice.edge.power.ThermalPolicy?,
+        thermalBlockReasonOverride: String? = null,
+        powerSaveMode: Boolean,
+        inFlight: Boolean,
+    ): Pair<Boolean, String> {
+        if (deliveryMode == SecretaryDeliveryMode.OFF) return false to "Secretary mode is OFF"
+        val thermalReason = thermalBlockReasonOverride
+            ?: thermalPolicy?.let { p ->
+                p.inferenceBlockReason() ?: if (p.throttleHeavyModels) "Device hot: background Secretary paused." else null
+            }
+        if (thermalReason != null) return false to thermalReason
+        if (powerSaveMode) return false to "Battery Saver is active: background Secretary paused."
+        if (inFlight) return false to "Another Secretary draft is already in flight."
+        return true to "allowed"
+    }
+
+    /** Checks mode, thermal policy, Battery Saver, and single-slot concurrency before background LLM work. */
+    internal fun canRunBackgroundInference(ctx: Context?): Pair<Boolean, String> =
+        evaluateBackgroundInferenceGate(
+            deliveryMode = mode,
+            thermalPolicy = ctx?.applicationContext?.graph?.thermalMonitor?.policy?.value,
+            thermalBlockReasonOverride = thermalBlockReasonProvider?.invoke(),
+            powerSaveMode = powerSaveProvider?.invoke()
+                ?: (ctx?.getSystemService(Context.POWER_SERVICE) as? PowerManager)?.isPowerSaveMode
+                ?: false,
+            inFlight = draftInFlight.get(),
+        )
 
     /** Records an agent/thread pulse into the critical-path rollup scheduler without invoking the LLM or sending. */
     fun recordAgentPulse(
@@ -155,8 +263,9 @@ object SecretaryLoop {
     /** Called by the listener after the store took a new non-self message in [key]. */
     fun onNewMessage(ctx: Context, pkg: String, key: String, title: String) {
         val m = mode
-        if (m == SecretaryDeliveryMode.OFF) {
-            lastPolicyDiagnostic = "Skipped $pkg: Secretary mode is OFF"
+        val (allowedByThermal, thermalMsg) = canRunBackgroundInference(ctx)
+        if (!allowedByThermal) {
+            lastPolicyDiagnostic = "Skipped $pkg: $thermalMsg"
             android.util.Log.i(TAG, lastPolicyDiagnostic!!)
             return
         }
@@ -172,32 +281,98 @@ object SecretaryLoop {
             return
         }
         if (!cooldown.tryAcquire(key, SystemClock.elapsedRealtime())) return
+        if (!draftInFlight.compareAndSet(false, true)) {
+            cooldown.release(key)
+            lastPolicyDiagnostic = "Skipped $pkg: Another Secretary draft is already in flight."
+            android.util.Log.i(TAG, lastPolicyDiagnostic!!)
+            return
+        }
         val app = ctx.applicationContext
         scope.launch {
-            runCatching {
-                val r = router ?: LocalRouter(EngineLlmSession(app.graph.gemma)).also { router = it }
-                val env = Threads.store.snapshotEnvelope(pkg, key, mode = OperatingMode.SECRETARY)
-                val d = r.route(env)
-                val draft = d.autoReplyDraft.trim()
-                android.util.Log.i(TAG, "pkg=$pkg action=${d.action} draft=${draft.length} chips=${d.replyChips.size}")
-                if (draft.isEmpty()) { cooldown.release(key); return@launch }
-                val severity = if (d.action.contains("URGENT", ignoreCase = true)) {
-                    JudgeSeverity.P0_BLOCKER
-                } else {
-                    JudgeSeverity.P2_REVIEW
+            try {
+                try {
+                    draftAndPost(pkg = pkg, key = key, title = title, ctx = app, deliveryMode = m)
+                } catch (e: CancellationException) {
+                    cooldown.release(key)
+                    throw e
+                } catch (e: Throwable) {
+                    android.util.Log.w(TAG, "failed: " + e.message)
+                    cooldown.release(key)
                 }
-                val token = "${d.action}:${draft.hashCode()}"
-                when (m) {
-                    SecretaryDeliveryMode.AUTONOMOUS_DISCLOSED -> send(app, pkg, key, SecretaryReplyFormatter.formatForSend(draft, autonomous = true))
-                    else -> postDraft(
-                        app, pkg, key, title,
-                        SecretaryReplyFormatter.formatForSend(draft, autonomous = false),
-                        severity = severity,
-                        downstreamBlockedCount = 0,
-                        progressToken = token,
-                    )
+            } finally {
+                draftInFlight.set(false)
+            }
+        }
+    }
+
+    /**
+     * Core secretary routing + draft suggestion step. Accepts nullable [ctx] and uses injectable
+     * [sessionProvider] / [suggestionPoster] seams so JVM tests can exercise the pipeline without a device.
+     */
+    internal suspend fun draftAndPost(
+        pkg: String,
+        key: String,
+        title: String,
+        ctx: Context? = null,
+        deliveryMode: SecretaryDeliveryMode = mode,
+        nowMs: Long = System.currentTimeMillis(),
+    ): JudgeDigest? {
+        val r = router ?: run {
+            val session = sessionProvider?.invoke(ctx)
+                ?: EngineLlmSession(requireNotNull(ctx) { "Context required when sessionProvider is not set" }.graph.gemma)
+            LocalRouter(session).also { router = it }
+        }
+        val env = Threads.store.snapshotEnvelope(pkg, key, mode = OperatingMode.SECRETARY)
+        val d = r.route(env)
+        val draft = d.autoReplyDraft.trim()
+        if (ctx != null) {
+            android.util.Log.i(TAG, "pkg=$pkg action=${d.action} draft=${draft.length} chips=${d.replyChips.size}")
+        }
+        if (draft.isEmpty()) {
+            cooldown.release(key)
+            return null
+        }
+        val severity = if (d.action.contains("URGENT", ignoreCase = true)) {
+            JudgeSeverity.P0_BLOCKER
+        } else {
+            JudgeSeverity.P2_REVIEW
+        }
+        val token = "${d.action}:${draft.hashCode()}"
+        return when (deliveryMode) {
+            SecretaryDeliveryMode.AUTONOMOUS_DISCLOSED -> {
+                if (ctx != null) send(ctx, pkg, key, SecretaryReplyFormatter.formatForSend(draft, autonomous = true))
+                null
+            }
+            else -> {
+                val formatted = SecretaryReplyFormatter.formatForSend(draft, autonomous = false)
+                val digest = recordAgentPulse(
+                    agentId = key,
+                    displayName = title,
+                    summary = formatted,
+                    nowMs = nowMs,
+                    reportedState = AgentLaneState.NEEDS_JUDGE,
+                    needsJudgeAction = true,
+                    actionKey = key,
+                    actionText = formatted,
+                    actionPkg = pkg,
+                    severity = severity,
+                    downstreamBlockedCount = 0,
+                    progressToken = token,
+                )
+                suggestionPoster?.invoke(key, title, formatted)
+                if (ctx != null) {
+                    val posted = postJudgeDigest(ctx, digest)
+                    if (sessionProvider == null && notifyPoster == null) {
+                        lastLiveNotificationReceipt = LiveNotificationDraftReceipt(
+                            atMs = nowMs,
+                            pkg = pkg,
+                            buildSha = dev.lattice.edge.BuildConfig.GIT_SHA,
+                            postedOk = posted,
+                        )
+                    }
                 }
-            }.onFailure { android.util.Log.w(TAG, "failed: " + it.message); cooldown.release(key) }
+                digest
+            }
         }
     }
 
@@ -229,12 +404,39 @@ object SecretaryLoop {
     }
 
     /** Posts or updates the single Judge Digest notification surfacing at most 1 active 1-tap Send action plus Defer/Skip/Dismiss. */
-    private fun postJudgeDigest(ctx: Context, digest: JudgeDigest, failureNotice: String? = null) {
+    internal fun postJudgeDigest(ctx: Context, digest: JudgeDigest, failureNotice: String? = null): Boolean {
         val active = digest.activeDecision ?: run {
             runCatching { NotificationManagerCompat.from(ctx).cancel(JUDGE_DIGEST_NOTIFICATION_ID) }
-            return
+            return false
         }
-        Notifications.ensureChannels(ctx)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            return false
+        }
+        val manager = NotificationManagerCompat.from(ctx)
+        if (!manager.areNotificationsEnabled()) {
+            return false
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return false
+            if (nm.getNotificationChannel(Notifications.CH_ALERTS) == null) {
+                Notifications.ensureChannels(ctx)
+            }
+            val channel = nm.getNotificationChannel(Notifications.CH_ALERTS) ?: return false
+            if (channel.importance == NotificationManager.IMPORTANCE_NONE) {
+                return false
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                val groupId = channel.group
+                if (groupId != null) {
+                    val group = nm.getNotificationChannelGroup(groupId)
+                    if (group?.isBlocked == true) {
+                        return false
+                    }
+                }
+            }
+        }
         val actionKey = active.actionKey ?: active.agentId
         val actionPkg = active.actionPkg.orEmpty()
         val actionText = active.actionText ?: active.summary
@@ -297,7 +499,26 @@ object SecretaryLoop {
         )
         builder.addAction(0, "Defer 2h", defer)
         builder.addAction(0, "Mode: ${digest.mode.label}", cycleMode)
-        runCatching { NotificationManagerCompat.from(ctx).notify(JUDGE_DIGEST_NOTIFICATION_ID, builder.build()) }
+        return try {
+            val notification = builder.build()
+            if (digest.activeDecision == null) {
+                runCatching { manager.cancel(JUDGE_DIGEST_NOTIFICATION_ID) }
+                return false
+            }
+            val customPoster = notifyPoster
+            if (customPoster != null) {
+                customPoster(ctx, JUDGE_DIGEST_NOTIFICATION_ID, notification)
+            } else {
+                manager.notify(JUDGE_DIGEST_NOTIFICATION_ID, notification)
+            }
+            true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: SecurityException) {
+            false
+        } catch (_: Throwable) {
+            false
+        }
     }
 
     /** Sends [text] through the chat app's own inline reply action. False when there is none or it was cancelled. */

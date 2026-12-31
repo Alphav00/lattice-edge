@@ -109,6 +109,7 @@ class AutonomousBenchmarkService : Service() {
         ).apply {
             setReferenceCounted(false)
         }
+        wakeLockHeld = false
         thermalMonitor = ThermalMonitor(this)
         runner = LiteRtBenchmarkRunner(this)
     }
@@ -141,6 +142,7 @@ class AutonomousBenchmarkService : Service() {
         if (!wakeLock.isHeld) {
             wakeLock.acquire(WAKE_LOCK_TIMEOUT_MS)
         }
+        wakeLockHeld = wakeLock.isHeld
         thermalMonitor.start()
 
         pipelineJob = serviceScope.launch {
@@ -243,6 +245,7 @@ class AutonomousBenchmarkService : Service() {
                     if (wakeLock.isHeld) {
                         wakeLock.release()
                     }
+                    wakeLockHeld = wakeLock.isHeld
                     stopForeground(STOP_FOREGROUND_DETACH)
                 }
             }
@@ -260,6 +263,7 @@ class AutonomousBenchmarkService : Service() {
         if (wakeLock.isHeld) {
             wakeLock.release()
         }
+        wakeLockHeld = wakeLock.isHeld
         serviceScope.cancel()
         super.onDestroy()
     }
@@ -321,5 +325,11 @@ class AutonomousBenchmarkService : Service() {
         private const val WAKE_LOCK_TIMEOUT_MS = 20L * 60L * 1000L
 
         const val UNSUPPLIED_SENTINEL = "UNSUPPLIED"
+
+        /** Read-only wake-lock state: null until service initializes, true/false thereafter. */
+        @Volatile
+        @JvmStatic
+        var wakeLockHeld: Boolean? = null
+            private set
     }
 }

@@ -245,6 +245,8 @@ class HexBoundaryTest {
             "NeuralEngine" to "app/src/main/kotlin/dev/lattice/edge/tts/NeuralTts.kt",
             "PlaybackHooks" to "app/src/main/kotlin/dev/lattice/edge/tts/SpeechController.kt",
             "SpeechSynthesizer" to "app/src/main/kotlin/dev/lattice/edge/tts/AndroidTts.kt",
+            "TemplateStore" to "app/src/main/kotlin/dev/lattice/edge/agent/AgentFiles.kt",
+            "Embedder" to "app/src/main/kotlin/dev/lattice/edge/agent/AicoreEmbedder.kt",
         )
     }
 }

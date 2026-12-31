@@ -104,6 +104,18 @@ class ConfirmationBroker(
     private val queued = ConcurrentHashMap<Long, Request>()
     private val inflightByKey = ConcurrentHashMap<String, Request>()
     private val approvals = ToolCallApprovals(approvalTtlMs)
+    /** Short-lived id -> link, so a supersede that arrives after the request left queued (because
+     *  answer already granted) can still revoke the live approval. Kept for about [approvalTtlMs]. */
+    private data class RecentLink(
+        val callKey: String,
+        val generation: Long,
+        val sessionId: String,
+        val timestampMs: Long,
+    )
+    private val recentCallKeys = ConcurrentHashMap<Long, RecentLink>()
+    /** Per callKey generation of the latest grant, so a stale supersede cannot revoke a newer grant. */
+    private val grantGenerationByKey = ConcurrentHashMap<String, Long>()
+    private val nextGrantGeneration = AtomicLong()
 
     /** Serialises answering, cancelling and expiring requests, so each request is settled once. */
     private val answerLock = Any()
@@ -233,13 +245,17 @@ class ConfirmationBroker(
                 targetLabel = targetLabel,
                 argumentsText = argumentsText,
             )
-            val raced = inflightByKey.putIfAbsent(callKey, created)
-            if (raced != null) {
-                raced
-            } else {
-                queued[created.id] = created
-                syncPendingStates()
-                created
+            // Insert under the answer lock so a supersede/clear cannot race this insert.
+            synchronized(answerLock) {
+                val current = inflightByKey[callKey]
+                if (current != null) {
+                    current
+                } else {
+                    inflightByKey[callKey] = created
+                    queued[created.id] = created
+                    syncPendingStates()
+                    created
+                }
             }
         }
 
@@ -310,8 +326,76 @@ class ConfirmationBroker(
             if (req != null && !req.answer.isCompleted && req.answered.compareAndSet(false, true)) {
                 inflightByKey.remove(req.callKey, req)
                 // One approval for this call's exact content; the waiting call (or the next identical one) uses it up.
-                if (allow) approvals.grant(req.callKey, req.sessionId, clock()) else approvals.revoke(req.callKey)
+                if (allow) {
+                    val now = clock()
+                    sweepRecentCallKeys(now)
+                    val generation = nextGrantGeneration.incrementAndGet()
+                    grantGenerationByKey[req.callKey] = generation
+                    approvals.grant(req.callKey, req.sessionId, now)
+                    recentCallKeys[req.id] = RecentLink(req.callKey, generation, req.sessionId, now)
+                } else {
+                    approvals.revoke(req.callKey)
+                    grantGenerationByKey.remove(req.callKey)
+                }
                 req.answer.complete(allow)
+            }
+            syncPendingStates()
+        }
+    }
+
+    /**
+     * Marks a queued request as superseded: a run that was waiting for the user's tap has finished,
+     * so a late Allow (or Deny) for it does nothing and grants nothing. Revokes any live approval,
+     * including one granted just before this call by an answer that already removed the request.
+     */
+    fun supersede(id: Long?, sessionId: String? = null) {
+        synchronized(answerLock) {
+            val now = clock()
+            sweepRecentCallKeys(now)
+            val normSession = sessionId?.takeIf { it.isNotBlank() }
+            if (id == null) {
+                // Scope the clear to one session when it is known; with no session, clear everything.
+                val toCancel = if (normSession == null) {
+                    queued.values.toList()
+                } else {
+                    queued.values.filter { it.sessionId == normSession }
+                }
+                for (req in toCancel) {
+                    queued.remove(req.id)
+                    inflightByKey.remove(req.callKey, req)
+                    approvals.revoke(req.callKey)
+                    grantGenerationByKey.remove(req.callKey)
+                    req.answered.set(true)
+                    if (!req.answer.isCompleted) req.answer.complete(false)
+                }
+                val linksToRevoke = recentCallKeys.filterValues { link ->
+                    normSession == null || link.sessionId == normSession
+                }
+                for ((linkId, link) in linksToRevoke) {
+                    // Revoke only the exact grant generation this link points at.
+                    if (grantGenerationByKey[link.callKey] == link.generation) {
+                        approvals.revoke(link.callKey)
+                        grantGenerationByKey.remove(link.callKey)
+                    }
+                    recentCallKeys.remove(linkId)
+                }
+                syncPendingStates()
+                return
+            }
+            val req = queued.remove(id) ?: _pending.value?.takeIf { it.id == id }
+            if (req != null) {
+                inflightByKey.remove(req.callKey, req)
+                approvals.revoke(req.callKey)
+                grantGenerationByKey.remove(req.callKey)
+                req.answered.set(true)
+                if (!req.answer.isCompleted) req.answer.complete(false)
+            } else {
+                recentCallKeys.remove(id)?.let { link ->
+                    if (grantGenerationByKey[link.callKey] == link.generation) {
+                        approvals.revoke(link.callKey)
+                        grantGenerationByKey.remove(link.callKey)
+                    }
+                }
             }
             syncPendingStates()
         }
@@ -334,6 +418,7 @@ class ConfirmationBroker(
     private fun pruneExpired(now: Long) {
         approvals.pruneExpired(now)
         synchronized(answerLock) {
+            sweepRecentCallKeys(now)
             val expired = queued.values.filter { now - it.createdAtMs > approvalTtlMs }
             if (expired.isNotEmpty()) {
                 for (req in expired) {
@@ -350,6 +435,21 @@ class ConfirmationBroker(
         val ordered = queued.values.sortedBy { it.id }
         _queuedRequests.value = ordered
         _pending.value = ordered.firstOrNull()
+    }
+
+    private fun sweepRecentCallKeys(now: Long) {
+        val entries = recentCallKeys.entries.iterator()
+        while (entries.hasNext()) {
+            val (id, link) = entries.next()
+            if (now - link.timestampMs > approvalTtlMs) {
+                // The grant has lapsed with its link; drop the generation too so distinct
+                // approved calls do not grow this map for the life of the process.
+                if (grantGenerationByKey[link.callKey] == link.generation) {
+                    grantGenerationByKey.remove(link.callKey)
+                }
+                entries.remove()
+            }
+        }
     }
 
     private fun recordReceipt(

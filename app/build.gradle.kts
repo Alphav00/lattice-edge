@@ -48,6 +48,23 @@ android {
     defaultConfig {
         applicationId = "dev.lattice.edge"
         buildConfigField("String", "BUILD_LABEL", "\"standard\"")
+        val gitShaRegex = Regex("^[0-9a-fA-F]{7,40}$")
+        val gitSha = System.getenv("GITHUB_SHA")
+            ?.trim()
+            ?.takeIf { gitShaRegex.matches(it) }
+            ?: providers.gradleProperty("LATTICE_GIT_SHA").orNull
+                ?.trim()
+                ?.takeIf { gitShaRegex.matches(it) }
+            ?: runCatching {
+                val proc = ProcessBuilder("git", "rev-parse", "HEAD")
+                    .directory(rootDir)
+                    .redirectErrorStream(true)
+                    .start()
+                val out = proc.inputStream.bufferedReader().readText().trim()
+                if (proc.waitFor() == 0 && gitShaRegex.matches(out)) out else null
+            }.getOrNull()
+            ?: "NOT_AVAILABLE"
+        buildConfigField("String", "GIT_SHA", "\"$gitSha\"")
         minSdk = 31
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         targetSdk = 37
@@ -73,7 +90,9 @@ android {
                     ?: providers.gradleProperty("LATTICE_KEYSTORE_PASS").orNull
                     ?: "android"
                 keyAlias = System.getenv("LATTICE_KEY_ALIAS")
+                    ?: System.getenv("LATTICE_KEYSTORE_ALIAS")
                     ?: providers.gradleProperty("LATTICE_KEY_ALIAS").orNull
+                    ?: providers.gradleProperty("LATTICE_KEYSTORE_ALIAS").orNull
                     ?: "androiddebugkey"
                 keyPassword = System.getenv("LATTICE_KEY_PASS")
                     ?: providers.gradleProperty("LATTICE_KEY_PASS").orNull
@@ -164,6 +183,8 @@ dependencies {
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.ext.junit)
     androidTestImplementation(libs.room.testing)
+    androidTestImplementation(platform(libs.compose.bom))
+    androidTestImplementation(libs.compose.ui.test.junit4)
     implementation(libs.datastore.preferences)
     implementation(libs.work.runtime.ktx)
     implementation(libs.tink.android)

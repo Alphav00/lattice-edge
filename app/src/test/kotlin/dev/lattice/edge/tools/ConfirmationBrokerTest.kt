@@ -261,4 +261,143 @@ class ConfirmationBrokerTest {
         assertFalse(late.allowed)
         assertEquals(ConfirmationStatus.PENDING_QUEUED, late.status)
     }
+
+    @Test fun a_superseded_request_revokes_a_grant_landed_just_before() = runTest {
+        val broker = ConfirmationBroker(approvalTtlMs = 60_000L)
+        broker.uiVisible(true)
+        val asked = broker.confirmWithOutcome("open_url", "Open https://example.com", "s-1", rpcWaitMs = 5L)
+        assertEquals(ConfirmationStatus.PENDING_QUEUED, asked.status)
+        // Allow lands just before supersede
+        broker.answer(asked.requestId!!, true)
+        broker.supersede(asked.requestId)
+        val later = broker.confirmWithOutcome("open_url", "Open https://example.com", "s-1", rpcWaitMs = 5L)
+        assertFalse(later.allowed)
+        assertEquals(ConfirmationStatus.PENDING_QUEUED, later.status)
+    }
+
+    @Test fun a_superseded_request_grants_nothing_on_a_late_allow() = runTest {
+        val broker = ConfirmationBroker(approvalTtlMs = 1_000L)
+        broker.uiVisible(true)
+        val asked = broker.confirmWithOutcome("open_url", "Open https://example.com", "s-1", rpcWaitMs = 5L)
+        assertEquals(ConfirmationStatus.PENDING_QUEUED, asked.status)
+        broker.supersede(asked.requestId)
+        // late tap does nothing
+        broker.answer(asked.requestId!!, true)
+        val later = broker.confirmWithOutcome("open_url", "Open https://example.com", "s-1", rpcWaitMs = 5L)
+        assertFalse(later.allowed)
+        assertEquals(ConfirmationStatus.PENDING_QUEUED, later.status)
+    }
+
+    @Test fun a_pending_marker_without_an_id_leaves_no_queued_request_and_no_grant() = runTest {
+        val broker = ConfirmationBroker(approvalTtlMs = 60_000L)
+        broker.uiVisible(true)
+        val asked = broker.confirmWithOutcome("open_url", "Open https://example.com", "s-1", rpcWaitMs = 5L)
+        assertEquals(ConfirmationStatus.PENDING_QUEUED, asked.status)
+        // A grant lands just before the run ends without a usable id.
+        broker.answer(asked.requestId!!, true)
+        broker.supersede(null)
+        assertEquals(0, broker.queuedRequests.value.size)
+        assertNull(broker.pending.value)
+        // The grant is revoked: the next identical call is not cached.
+        val later = broker.confirmWithOutcome("open_url", "Open https://example.com", "s-1", rpcWaitMs = 5L)
+        assertFalse(later.allowed)
+        assertEquals(ConfirmationStatus.PENDING_QUEUED, later.status)
+    }
+
+    @Test fun old_recent_call_keys_entries_are_dropped() = runTest {
+        var now = 1_000L
+        val broker = ConfirmationBroker(approvalTtlMs = 100L, clock = { now })
+        broker.uiVisible(true)
+        val asked = broker.confirmWithOutcome("open_url", "Open https://example.com", "s-1", rpcWaitMs = 5L)
+        broker.answer(asked.requestId!!, true)
+        // Advance beyond the TTL so the entry becomes old.
+        now = 1_000L + 200L
+        // Trigger a sweep by answering a fresh request.
+        val asked2 = broker.confirmWithOutcome("open_url2", "Open https://example.com/2", "s-1", rpcWaitMs = 5L)
+        broker.answer(asked2.requestId!!, true)
+        val field = broker.javaClass.getDeclaredField("recentCallKeys")
+        field.isAccessible = true
+        @Suppress("UNCHECKED_CAST")
+        val map = field.get(broker) as Map<Long, Any>
+        assertFalse(map.containsKey(asked.requestId))
+        assertTrue(map.containsKey(asked2.requestId))
+    }
+
+    @Test fun a_swept_link_drops_its_grant_generation_too() = runTest {
+        var now = 1_000L
+        val broker = ConfirmationBroker(approvalTtlMs = 100L, clock = { now })
+        broker.uiVisible(true)
+        val asked = broker.confirmWithOutcome("open_url", "Open https://example.com", "s-1", rpcWaitMs = 5L)
+        broker.answer(asked.requestId!!, true)
+        val generations = broker.javaClass.getDeclaredField("grantGenerationByKey")
+        generations.isAccessible = true
+        @Suppress("UNCHECKED_CAST")
+        val map = generations.get(broker) as MutableMap<String, Long>
+        assertEquals(1, map.size)
+        now += 200L
+        // A fresh confirm triggers pruneExpired, which sweeps the old link and its generation.
+        broker.confirmWithOutcome("get_time", "Time", "s-1", rpcWaitMs = 5L)
+        assertEquals(0, map.size)
+    }
+
+    @Test fun supersede_null_in_one_session_leaves_another_session_live() = runTest {
+        val broker = ConfirmationBroker(approvalTtlMs = 60_000L, clock = { 1_000L })
+        broker.uiVisible(true)
+        // s-1 has a queued request.
+        val s1 = broker.confirmWithOutcome("open_url", "Open https://example.com", "s-1", rpcWaitMs = 5L)
+        assertEquals(ConfirmationStatus.PENDING_QUEUED, s1.status)
+        // s-2 has a queued request and a live grant for a different call.
+        val s2Queued = broker.confirmWithOutcome("open_url", "Open https://example.com", "s-2", rpcWaitMs = 5L)
+        assertEquals(ConfirmationStatus.PENDING_QUEUED, s2Queued.status)
+        val s2Grant = broker.confirmWithOutcome("remember", "Save note", "s-2", rpcWaitMs = 5L)
+        broker.answer(s2Grant.requestId!!, true)
+
+        broker.supersede(null, "s-1")
+
+        // s-1 is cleared; s-2's queued request and grant stay live.
+        assertTrue(broker.queuedRequests.value.none { it.sessionId == "s-1" })
+        assertTrue(broker.queuedRequests.value.any { it.id == s2Queued.requestId })
+        val s2Used = broker.confirmWithOutcome("remember", "Save note", "s-2", rpcWaitMs = 5L)
+        assertTrue(s2Used.allowed)
+        assertEquals(ConfirmationStatus.CACHED_GRANT, s2Used.status)
+    }
+
+    @Test fun a_stale_supersede_after_a_newer_grant_does_not_revoke_it() = runTest {
+        val broker = ConfirmationBroker(approvalTtlMs = 60_000L, clock = { 1_000L })
+        broker.uiVisible(true)
+        // Call A: ask, allow, then the identical call uses the grant up.
+        val a = broker.confirmWithOutcome("open_url", "Open https://example.com", "s-1", rpcWaitMs = 5L)
+        broker.answer(a.requestId!!, true)
+        val usedA = broker.confirmWithOutcome("open_url", "Open https://example.com", "s-1", rpcWaitMs = 5L)
+        assertTrue(usedA.allowed)
+        // Call B: identical call asks again and gets a newer grant.
+        val b = broker.confirmWithOutcome("open_url", "Open https://example.com", "s-1", rpcWaitMs = 5L)
+        assertEquals(ConfirmationStatus.PENDING_QUEUED, b.status)
+        broker.answer(b.requestId!!, true)
+        // Stale supersede for A arrives after B's grant.
+        broker.supersede(a.requestId)
+        val usedB = broker.confirmWithOutcome("open_url", "Open https://example.com", "s-1", rpcWaitMs = 5L)
+        assertTrue(usedB.allowed)
+        assertEquals(ConfirmationStatus.CACHED_GRANT, usedB.status)
+    }
+
+    @Test fun the_sweep_drops_an_old_link_and_revokes_nothing_live() = runTest {
+        var now = 1_000L
+        val broker = ConfirmationBroker(approvalTtlMs = 1_000L, clock = { now })
+        broker.uiVisible(true)
+        val a = broker.confirmWithOutcome("open_url", "Open https://example.com", "s-1", rpcWaitMs = 5L)
+        broker.answer(a.requestId!!, true)
+        now = 1_500L
+        val b = broker.confirmWithOutcome("remember", "Save note", "s-1", rpcWaitMs = 5L)
+        broker.answer(b.requestId!!, true)
+        // Move past A's link TTL but keep B's grant live.
+        now = 2_200L
+        // Any confirm call triggers pruneExpired, which sweeps old links.
+        broker.confirmWithOutcome("get_time", "Time", "s-1", rpcWaitMs = 5L)
+        // The old link for A is gone, so its supersede revokes nothing live.
+        broker.supersede(a.requestId)
+        val usedB = broker.confirmWithOutcome("remember", "Save note", "s-1", rpcWaitMs = 5L)
+        assertTrue(usedB.allowed)
+        assertEquals(ConfirmationStatus.CACHED_GRANT, usedB.status)
+    }
 }
