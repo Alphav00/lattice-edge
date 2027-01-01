@@ -93,6 +93,7 @@ import androidx.core.content.ContextCompat
 import dev.lattice.edge.engine.ChatEngine
 import dev.lattice.edge.engine.ContextBudget
 import dev.lattice.edge.egress.BoardEgressController
+import dev.lattice.edge.egress.HttpBoardEgressTransport
 import dev.lattice.edge.egress.LocalLoopbackTransport
 import dev.lattice.edge.engine.TurnContext
 import dev.lattice.edge.harness.AutonomousBenchmarkService
@@ -402,10 +403,23 @@ internal fun RunnerContent(
                 }
             }
             if (tab == RunnerTab.EGRESS) {
+                var useLiveHttps by rememberSaveable { mutableStateOf(false) }
+                var liveEndpointUrl by rememberSaveable { mutableStateOf("") }
                 val loopbackController = remember { BoardEgressController(transport = LocalLoopbackTransport()) }
+                val liveController = remember(liveEndpointUrl) {
+                    BoardEgressController(
+                        transport = HttpBoardEgressTransport(
+                            HttpBoardEgressTransport.EndpointConfig(baseUrl = liveEndpointUrl.trim()),
+                        ),
+                    )
+                }
                 BoardEgressScreen(
-                    controller = loopbackController,
+                    controller = if (useLiveHttps) liveController else loopbackController,
                     modifier = Modifier.weight(1f),
+                    useLiveHttps = useLiveHttps,
+                    liveEndpointUrl = liveEndpointUrl,
+                    onToggleLiveHttps = { useLiveHttps = it },
+                    onLiveEndpointUrlChange = { liveEndpointUrl = it },
                 )
                 return@Column
             }

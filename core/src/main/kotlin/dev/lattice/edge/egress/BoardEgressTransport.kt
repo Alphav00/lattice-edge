@@ -8,6 +8,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import java.time.Instant
 import java.util.UUID
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicLong
 
@@ -300,6 +301,7 @@ class LocalLoopbackTransport(
  */
 class HttpBoardEgressTransport(
     val config: EndpointConfig,
+    clientOverride: okhttp3.OkHttpClient? = null,
 ) : BoardEgressTransport {
     data class EndpointConfig(
         val baseUrl: String,
@@ -338,7 +340,7 @@ class HttpBoardEgressTransport(
      * OkHttp client carrying an explicit overall call timeout so a hung call (including one kept
      * alive by SSE heartbeats) cannot stay open indefinitely. Auth stays off network interceptors.
      */
-    val client = dev.lattice.edge.net.CfAccess.noRedirectClientBuilder(
+    val client = clientOverride ?: dev.lattice.edge.net.CfAccess.noRedirectClientBuilder(
         connectTimeoutMs = config.connectTimeoutMs.toLong(),
         readTimeoutMs = config.readTimeoutMs.toLong(),
         callTimeoutMs = config.callTimeoutMs.toLong(),
@@ -356,6 +358,16 @@ class HttpBoardEgressTransport(
             val failed = entry.copy(
                 status = EgressStatus.FAILED,
                 detail = "OFFLINE_UNCONFIGURED: set agency endpoint URL before sending live HTTP egress",
+            )
+            cachedFeed.add(0, failed)
+            return EgressSendResult.TransportError(failed.detail!!, failed)
+        }
+        val parsedBase = base.toHttpUrlOrNull()
+        if (parsedBase == null || !parsedBase.isHttps || parsedBase.username.isNotEmpty() || parsedBase.password.isNotEmpty()) {
+            lastHttpAccepted = false
+            val failed = entry.copy(
+                status = EgressStatus.FAILED,
+                detail = "INVALID_ENDPOINT: live egress requires a valid https:// URL without userinfo",
             )
             cachedFeed.add(0, failed)
             return EgressSendResult.TransportError(failed.detail!!, failed)

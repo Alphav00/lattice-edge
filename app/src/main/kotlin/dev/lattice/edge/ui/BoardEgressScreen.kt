@@ -28,6 +28,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -85,6 +86,10 @@ object BoardV025Palette {
 fun BoardEgressScreen(
     controller: BoardEgressController = remember { BoardEgressController(LocalLoopbackTransport()) },
     modifier: Modifier = Modifier,
+    useLiveHttps: Boolean = false,
+    liveEndpointUrl: String = "",
+    onToggleLiveHttps: ((Boolean) -> Unit)? = null,
+    onLiveEndpointUrlChange: ((String) -> Unit)? = null,
 ) {
     val seats = StructuredDispatchEnforcer.CANONICAL_SEATS
     var selectedSeat by rememberSaveable { mutableStateOf("S1_BUILDER") }
@@ -92,6 +97,7 @@ fun BoardEgressScreen(
     var boldMoveText by rememberSaveable { mutableStateOf("") }
     var validationErrors by remember { mutableStateOf<List<String>>(emptyList()) }
     var lastTransportNotice by remember { mutableStateOf<String?>(null) }
+    var lastTransportError by remember { mutableStateOf<String?>(null) }
     var expandedEntryId by rememberSaveable { mutableStateOf<String?>(null) }
     val feedItems = remember {
         mutableStateListOf<BoardEgressEntry>().apply { addAll(controller.feed()) }
@@ -101,6 +107,16 @@ fun BoardEgressScreen(
 
     fun syncTelemetrySnapshot() {
         telemetry = controller.transport.telemetrySnapshot()
+    }
+
+    LaunchedEffect(controller) {
+        validationErrors = emptyList()
+        lastTransportNotice = null
+        lastTransportError = null
+        expandedEntryId = null
+        syncTelemetrySnapshot()
+        feedItems.clear()
+        feedItems.addAll(controller.feed())
     }
 
     val bindingColor = when (telemetry.bindingState) {
@@ -151,6 +167,94 @@ fun BoardEgressScreen(
                         .padding(InstrumentSpacing.md),
                     verticalArrangement = Arrangement.spacedBy(InstrumentSpacing.sm),
                 ) {
+                    if (onToggleLiveHttps != null) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(InstrumentSpacing.sm),
+                        ) {
+                            val loopbackSelected = !useLiveHttps
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .sizeIn(minHeight = InstrumentSpacing.minTouchTarget)
+                                    .background(
+                                        if (loopbackSelected) BoardV025Palette.Amber.copy(alpha = 0.16f) else BoardV025Palette.Surface2,
+                                        InstrumentShapes.small,
+                                    )
+                                    .border(
+                                        BorderStroke(
+                                            InstrumentSize.hairline,
+                                            if (loopbackSelected) BoardV025Palette.Amber else BoardV025Palette.Muted,
+                                        ),
+                                        InstrumentShapes.small,
+                                    )
+                                    .clickable(role = Role.RadioButton) { onToggleLiveHttps(false) }
+                                    .semantics {
+                                        contentDescription = "Transport mode Local Loopback, ${if (loopbackSelected) "selected" else "not selected"}"
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = "Local Loopback",
+                                    color = if (loopbackSelected) BoardV025Palette.Amber else BoardV025Palette.TextPrimary,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .sizeIn(minHeight = InstrumentSpacing.minTouchTarget)
+                                    .background(
+                                        if (useLiveHttps) BoardV025Palette.Emerald.copy(alpha = 0.16f) else BoardV025Palette.Surface2,
+                                        InstrumentShapes.small,
+                                    )
+                                    .border(
+                                        BorderStroke(
+                                            InstrumentSize.hairline,
+                                            if (useLiveHttps) BoardV025Palette.Emerald else BoardV025Palette.Muted,
+                                        ),
+                                        InstrumentShapes.small,
+                                    )
+                                    .clickable(role = Role.RadioButton) { onToggleLiveHttps(true) }
+                                    .semantics {
+                                        contentDescription = "Transport mode Live HTTPS, ${if (useLiveHttps) "selected" else "not selected"}"
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = "Live HTTPS",
+                                    color = if (useLiveHttps) BoardV025Palette.Emerald else BoardV025Palette.TextPrimary,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                            }
+                        }
+                        if (useLiveHttps && onLiveEndpointUrlChange != null) {
+                            OutlinedTextField(
+                                value = liveEndpointUrl,
+                                onValueChange = onLiveEndpointUrlChange,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .semantics { contentDescription = "Live HTTPS agency endpoint URL" },
+                                singleLine = true,
+                                label = {
+                                    Text("Agency HTTPS endpoint URL", color = BoardV025Palette.TextDim, fontSize = 12.sp)
+                                },
+                                placeholder = {
+                                    Text("https://agency.example", color = BoardV025Palette.Muted, fontSize = 12.sp)
+                                },
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedTextColor = BoardV025Palette.TextPrimary,
+                                    unfocusedTextColor = BoardV025Palette.TextPrimary,
+                                    focusedBorderColor = BoardV025Palette.Emerald,
+                                    unfocusedBorderColor = BoardV025Palette.Muted,
+                                    focusedContainerColor = BoardV025Palette.Surface2,
+                                    unfocusedContainerColor = BoardV025Palette.Surface2,
+                                ),
+                            )
+                        }
+                    }
                     Text(
                         text = "Binding: ${telemetry.bindingState.name} · ${telemetry.connectionState.name} | seq=${telemetry.lastSeq} | frames=${telemetry.frameCount} | keyframes=${telemetry.keyframeCount} | history=${telemetry.stateHistory.size}",
                         color = bindingColor,
@@ -333,6 +437,33 @@ fun BoardEgressScreen(
                         }
                     }
 
+                    lastTransportError?.let { err ->
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(BoardV025Palette.Red.copy(alpha = 0.14f), InstrumentShapes.small)
+                                .border(InstrumentSize.hairline, BoardV025Palette.Red, InstrumentShapes.small)
+                                .padding(InstrumentSpacing.md)
+                                .semantics {
+                                    contentDescription = "Transport failed closed: $err"
+                                },
+                            verticalArrangement = Arrangement.spacedBy(InstrumentSpacing.xs),
+                        ) {
+                            Text(
+                                text = "FAIL_CLOSED: transport rejected or failed",
+                                color = BoardV025Palette.Red,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Text(
+                                text = err,
+                                color = BoardV025Palette.TextPrimary,
+                                fontSize = 12.sp,
+                                fontFamily = FontFamily.Monospace,
+                            )
+                        }
+                    }
+
                     lastTransportNotice?.let { notice ->
                         Text(
                             text = notice,
@@ -352,17 +483,20 @@ fun BoardEgressScreen(
                             ) {
                                 is EgressSendResult.Accepted -> {
                                     validationErrors = emptyList()
+                                    lastTransportError = null
                                     lastTransportNotice = "Sent to $selectedSeat · ${result.entry.receiptId ?: result.entry.id}"
                                     messageText = ""
                                     boldMoveText = ""
                                 }
                                 is EgressSendResult.RejectedValidation -> {
                                     validationErrors = result.reasons
+                                    lastTransportError = null
                                     lastTransportNotice = null
                                 }
                                 is EgressSendResult.TransportError -> {
                                     validationErrors = emptyList()
-                                    lastTransportNotice = result.message
+                                    lastTransportError = result.message
+                                    lastTransportNotice = null
                                 }
                             }
                             syncTelemetrySnapshot()
