@@ -241,13 +241,16 @@ class LocalLoopbackTransport(
         return frame
     }
 
-    /** Drop-oldest eviction that strictly preserves every pinned recovery keyframe. */
+    /**
+     * Bounded drop-oldest eviction: evicts non-keyframe deltas first, and if the ring
+     * is entirely filled with pinned recovery keyframes, drops the oldest keyframe so
+     * memory can never grow unboundedly across reconnect loops.
+     */
     private fun trimLocked() {
         val cap = maxFrames.coerceAtLeast(1)
         while (frames.size > cap) {
             val evictIndex = frames.indexOfFirst { !it.isRecoveryKeyframe }
-            if (evictIndex < 0) break
-            frames.removeAt(evictIndex)
+            frames.removeAt(if (evictIndex >= 0) evictIndex else 0)
         }
     }
 
@@ -369,7 +372,7 @@ class HttpBoardEgressTransport(
             builder.build()
         } catch (e: Exception) {
             lastHttpAccepted = false
-            val failed = entry.copy(status = EgressStatus.FAILED, detail = "CONNECT_ERROR: ${e.message}")
+            val failed = entry.copy(status = EgressStatus.FAILED, detail = "CONNECT_ERROR: ${scrubDetail(e.message)}")
             cachedFeed.add(0, failed)
             return EgressSendResult.TransportError(failed.detail!!, failed)
         }
@@ -377,15 +380,34 @@ class HttpBoardEgressTransport(
         return try {
             client.newCall(request).execute().use { response ->
                 val code = response.code
-                if (code in 200..299) {
-                    lastHttpAccepted = true
-                    val sent = entry.copy(
-                        status = EgressStatus.PROPOSED,
-                        receiptId = response.header("X-Receipt-Id") ?: "http-$code-${entry.id.take(8)}",
-                        detail = "HTTP $code accepted by agency endpoint",
+                if (dev.lattice.edge.net.CfAccess.isAccessRejection(response)) {
+                    lastHttpAccepted = false
+                    val failed = entry.copy(
+                        status = EgressStatus.FAILED,
+                        detail = "ACCESS_REJECTED_$code: Cloudflare Access rejected egress request",
                     )
-                    cachedFeed.add(0, sent)
-                    EgressSendResult.Accepted(sent)
+                    cachedFeed.add(0, failed)
+                    EgressSendResult.TransportError(failed.detail!!, failed)
+                } else if (code in 200..299) {
+                    val receiptId = response.header("X-Receipt-Id")?.trim().orEmpty()
+                    if (receiptId.isEmpty()) {
+                        lastHttpAccepted = false
+                        val failed = entry.copy(
+                            status = EgressStatus.FAILED,
+                            detail = "MISSING_RECEIPT_ID: HTTP $code lacked X-Receipt-Id header",
+                        )
+                        cachedFeed.add(0, failed)
+                        EgressSendResult.TransportError(failed.detail!!, failed)
+                    } else {
+                        lastHttpAccepted = true
+                        val sent = entry.copy(
+                            status = EgressStatus.PROPOSED,
+                            receiptId = receiptId,
+                            detail = "HTTP $code accepted by agency endpoint",
+                        )
+                        cachedFeed.add(0, sent)
+                        EgressSendResult.Accepted(sent)
+                    }
                 } else {
                     lastHttpAccepted = false
                     val failed = entry.copy(status = EgressStatus.FAILED, detail = "HTTP_$code: endpoint rejected payload")
@@ -395,23 +417,26 @@ class HttpBoardEgressTransport(
             }
         } catch (e: java.net.SocketTimeoutException) {
             lastHttpAccepted = false
-            val failed = entry.copy(status = EgressStatus.FAILED, detail = "TIMEOUT: ${e.message ?: "request timed out"}")
+            val failed = entry.copy(status = EgressStatus.FAILED, detail = "TIMEOUT: ${scrubDetail(e.message ?: "request timed out")}")
             cachedFeed.add(0, failed)
             EgressSendResult.TransportError(failed.detail!!, failed)
         } catch (e: java.io.InterruptedIOException) {
             lastHttpAccepted = false
-            val failed = entry.copy(status = EgressStatus.FAILED, detail = "TIMEOUT: ${e.message ?: "request timed out"}")
+            val failed = entry.copy(status = EgressStatus.FAILED, detail = "TIMEOUT: ${scrubDetail(e.message ?: "request timed out")}")
             cachedFeed.add(0, failed)
             EgressSendResult.TransportError(failed.detail!!, failed)
         } catch (e: java.io.IOException) {
             lastHttpAccepted = false
-            val failed = entry.copy(status = EgressStatus.FAILED, detail = "OFFLINE_IO: ${e.message ?: "network unreachable"}")
+            val failed = entry.copy(status = EgressStatus.FAILED, detail = "OFFLINE_IO: ${scrubDetail(e.message ?: "network unreachable")}")
             cachedFeed.add(0, failed)
             EgressSendResult.TransportError(failed.detail!!, failed)
         }
     }
 
     override fun fetchFeed(): List<BoardEgressEntry> = cachedFeed.toList()
+
+    private fun scrubDetail(raw: String?): String =
+        dev.lattice.edge.net.McpPortalClient.scrubSensitive(raw.orEmpty())
 }
 
 /**
