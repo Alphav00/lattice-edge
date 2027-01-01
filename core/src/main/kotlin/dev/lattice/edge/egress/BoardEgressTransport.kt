@@ -8,6 +8,8 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import java.time.Instant
 import java.util.UUID
+import java.net.URI
+import java.util.Locale
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicLong
 
@@ -300,12 +302,18 @@ class LocalLoopbackTransport(
  */
 class HttpBoardEgressTransport(
     val config: EndpointConfig,
+    private val requestExecutor: ((url: String, bodyJson: String, authHeader: Pair<String, String>?) -> dev.lattice.edge.net.CfAccess.RawPostResult)? = null,
 ) : BoardEgressTransport {
+    companion object {
+        val DEFAULT_ALLOWED_HOSTS: Set<String> = setOf("pathofphi.com")
+    }
+
     data class EndpointConfig(
         val baseUrl: String,
         val connectTimeoutMs: Int = 5_000,
         val readTimeoutMs: Int = 10_000,
         val callTimeoutMs: Int = 30_000,
+        val allowedHosts: Set<String> = DEFAULT_ALLOWED_HOSTS,
         val authHeaderProvider: () -> Pair<String, String>? = { null },
     )
 
@@ -360,16 +368,35 @@ class HttpBoardEgressTransport(
             cachedFeed.add(0, failed)
             return EgressSendResult.TransportError(failed.detail!!, failed)
         }
-        val request = try {
-            val body = okhttp3.RequestBody.create(null, entry.payloadJson)
-            val builder = okhttp3.Request.Builder()
-                .url("$base/egress/dispatch")
-                .post(body)
-                .header("Content-Type", "application/json; charset=utf-8")
-            config.authHeaderProvider()?.let { (k, v) ->
-                if (k.isNotBlank() && v.isNotBlank()) builder.header(k, v)
-            }
-            builder.build()
+        val parsedBase = try {
+            URI(base)
+        } catch (_: Exception) {
+            null
+        }
+        val scheme = parsedBase?.scheme
+        val host = parsedBase?.host
+        val userInfo = parsedBase?.rawUserInfo
+        if (parsedBase == null || !scheme.equals("https", ignoreCase = true) || host.isNullOrBlank() || !userInfo.isNullOrEmpty()) {
+            lastHttpAccepted = false
+            val failed = entry.copy(
+                status = EgressStatus.FAILED,
+                detail = "INVALID_ENDPOINT: live egress requires a valid https:// URL without userinfo",
+            )
+            cachedFeed.add(0, failed)
+            return EgressSendResult.TransportError(failed.detail!!, failed)
+        }
+        if (!isHostAllowed(host, config.allowedHosts)) {
+            lastHttpAccepted = false
+            val failed = entry.copy(
+                status = EgressStatus.FAILED,
+                detail = "HOST_NOT_ALLOWLISTED: host '$host' is not in allowedHosts",
+            )
+            cachedFeed.add(0, failed)
+            return EgressSendResult.TransportError(failed.detail!!, failed)
+        }
+        val targetUrl = "$base/egress/dispatch"
+        val authHeader = try {
+            config.authHeaderProvider()
         } catch (e: Exception) {
             lastHttpAccepted = false
             val failed = entry.copy(status = EgressStatus.FAILED, detail = "CONNECT_ERROR: ${scrubDetail(e.message)}")
@@ -378,42 +405,42 @@ class HttpBoardEgressTransport(
         }
 
         return try {
-            client.newCall(request).execute().use { response ->
-                val code = response.code
-                if (dev.lattice.edge.net.CfAccess.isAccessRejection(response)) {
+            val response = requestExecutor?.invoke(targetUrl, entry.payloadJson, authHeader)
+                ?: dev.lattice.edge.net.CfAccess.postJson(client, targetUrl, entry.payloadJson, authHeader)
+            val code = response.code
+            if (dev.lattice.edge.net.CfAccess.isAccessRejection(code, response.isRedirect, response.contentType)) {
+                lastHttpAccepted = false
+                val failed = entry.copy(
+                    status = EgressStatus.FAILED,
+                    detail = "ACCESS_REJECTED_$code: Cloudflare Access rejected egress request",
+                )
+                cachedFeed.add(0, failed)
+                EgressSendResult.TransportError(failed.detail!!, failed)
+            } else if (code in 200..299) {
+                val receiptId = response.receiptId?.trim().orEmpty()
+                if (receiptId.isEmpty()) {
                     lastHttpAccepted = false
                     val failed = entry.copy(
                         status = EgressStatus.FAILED,
-                        detail = "ACCESS_REJECTED_$code: Cloudflare Access rejected egress request",
+                        detail = "MISSING_RECEIPT_ID: HTTP $code lacked X-Receipt-Id header",
                     )
                     cachedFeed.add(0, failed)
                     EgressSendResult.TransportError(failed.detail!!, failed)
-                } else if (code in 200..299) {
-                    val receiptId = response.header("X-Receipt-Id")?.trim().orEmpty()
-                    if (receiptId.isEmpty()) {
-                        lastHttpAccepted = false
-                        val failed = entry.copy(
-                            status = EgressStatus.FAILED,
-                            detail = "MISSING_RECEIPT_ID: HTTP $code lacked X-Receipt-Id header",
-                        )
-                        cachedFeed.add(0, failed)
-                        EgressSendResult.TransportError(failed.detail!!, failed)
-                    } else {
-                        lastHttpAccepted = true
-                        val sent = entry.copy(
-                            status = EgressStatus.PROPOSED,
-                            receiptId = receiptId,
-                            detail = "HTTP $code accepted by agency endpoint",
-                        )
-                        cachedFeed.add(0, sent)
-                        EgressSendResult.Accepted(sent)
-                    }
                 } else {
-                    lastHttpAccepted = false
-                    val failed = entry.copy(status = EgressStatus.FAILED, detail = "HTTP_$code: endpoint rejected payload")
-                    cachedFeed.add(0, failed)
-                    EgressSendResult.TransportError(failed.detail!!, failed)
+                    lastHttpAccepted = true
+                    val sent = entry.copy(
+                        status = EgressStatus.PROPOSED,
+                        receiptId = receiptId,
+                        detail = "HTTP $code accepted by agency endpoint",
+                    )
+                    cachedFeed.add(0, sent)
+                    EgressSendResult.Accepted(sent)
                 }
+            } else {
+                lastHttpAccepted = false
+                val failed = entry.copy(status = EgressStatus.FAILED, detail = "HTTP_$code: endpoint rejected payload")
+                cachedFeed.add(0, failed)
+                EgressSendResult.TransportError(failed.detail!!, failed)
             }
         } catch (e: java.net.SocketTimeoutException) {
             lastHttpAccepted = false
@@ -434,6 +461,15 @@ class HttpBoardEgressTransport(
     }
 
     override fun fetchFeed(): List<BoardEgressEntry> = cachedFeed.toList()
+
+    private fun isHostAllowed(host: String, allowedHosts: Set<String>): Boolean {
+        val normalizedHost = host.trim().trimEnd('.').lowercase(Locale.US)
+        if (normalizedHost.isEmpty()) return false
+        return allowedHosts.any { rawAllowed ->
+            val allowed = rawAllowed.trim().trimStart('.').trimEnd('.').lowercase(Locale.US)
+            allowed.isNotEmpty() && (normalizedHost == allowed || normalizedHost.endsWith(".$allowed"))
+        }
+    }
 
     private fun scrubDetail(raw: String?): String =
         dev.lattice.edge.net.McpPortalClient.scrubSensitive(raw.orEmpty())
