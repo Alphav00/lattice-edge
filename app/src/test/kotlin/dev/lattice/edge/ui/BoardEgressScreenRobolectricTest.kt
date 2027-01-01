@@ -16,11 +16,7 @@ import androidx.compose.ui.test.performTextInput
 import dev.lattice.edge.egress.BoardEgressController
 import dev.lattice.edge.egress.HttpBoardEgressTransport
 import dev.lattice.edge.egress.LocalLoopbackTransport
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
-import okhttp3.Protocol
-import okhttp3.Response
-import okhttp3.ResponseBody.Companion.toResponseBody
+import dev.lattice.edge.net.CfAccess
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -99,23 +95,17 @@ class BoardEgressScreenRobolectricTest {
 
     @Test
     fun liveHttpsMissingReceiptId_surfacesFailClosedBannerAndStaysDisconnected() {
-        val client = OkHttpClient.Builder()
-            .followRedirects(false)
-            .addInterceptor { chain ->
-                Response.Builder()
-                    .request(chain.request())
-                    .protocol(Protocol.HTTP_1_1)
-                    .code(200)
-                    .message("OK")
-                    .header("Content-Type", "application/json")
-                    .body("{\"ok\":true}".toResponseBody("application/json".toMediaType()))
-                    .build()
-            }
-            .build()
         val controller = BoardEgressController(
             HttpBoardEgressTransport(
-                config = HttpBoardEgressTransport.EndpointConfig(baseUrl = "https://agency.example.test"),
-                clientOverride = client,
+                config = HttpBoardEgressTransport.EndpointConfig(baseUrl = "https://board.pathofphi.com"),
+                requestExecutor = { _, _, _ ->
+                    CfAccess.RawPostResult(
+                        code = 200,
+                        isRedirect = false,
+                        contentType = "application/json",
+                        receiptId = null,
+                    )
+                },
             ),
         )
         composeRule.setContent {
@@ -136,23 +126,17 @@ class BoardEgressScreenRobolectricTest {
 
     @Test
     fun liveHttpsAccessRejection_surfacesFailClosedBannerAndStaysDisconnected() {
-        val client = OkHttpClient.Builder()
-            .followRedirects(false)
-            .addInterceptor { chain ->
-                Response.Builder()
-                    .request(chain.request())
-                    .protocol(Protocol.HTTP_1_1)
-                    .code(200)
-                    .message("OK")
-                    .header("Content-Type", "text/html; charset=utf-8")
-                    .body("<html>cloudflareaccess login</html>".toResponseBody("text/html".toMediaType()))
-                    .build()
-            }
-            .build()
         val controller = BoardEgressController(
             HttpBoardEgressTransport(
-                config = HttpBoardEgressTransport.EndpointConfig(baseUrl = "https://agency.example.test"),
-                clientOverride = client,
+                config = HttpBoardEgressTransport.EndpointConfig(baseUrl = "https://board.pathofphi.com"),
+                requestExecutor = { _, _, _ ->
+                    CfAccess.RawPostResult(
+                        code = 200,
+                        isRedirect = false,
+                        contentType = "text/html; charset=utf-8",
+                        receiptId = null,
+                    )
+                },
             ),
         )
         composeRule.setContent {

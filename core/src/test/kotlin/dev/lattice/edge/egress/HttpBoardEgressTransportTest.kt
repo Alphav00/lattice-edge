@@ -1,11 +1,6 @@
 package dev.lattice.edge.egress
 
-import okhttp3.Interceptor
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
-import okhttp3.Protocol
-import okhttp3.Response
-import okhttp3.ResponseBody.Companion.toResponseBody
+import dev.lattice.edge.net.CfAccess
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -25,16 +20,12 @@ class HttpBoardEgressTransportTest {
         timestampUtc = "2027-01-01T00:00:00Z",
     )
 
-    private fun fakeClient(handler: (Interceptor.Chain) -> Response): OkHttpClient =
-        OkHttpClient.Builder()
-            .followRedirects(false)
-            .addInterceptor { chain -> handler(chain) }
-            .build()
-
     @Test
     fun client_hasCallTimeout() {
         val transport = HttpBoardEgressTransport(HttpBoardEgressTransport.EndpointConfig(baseUrl = ""))
         assertTrue("callTimeoutMillis must be positive", transport.client.callTimeoutMillis > 0)
+        assertFalse("followRedirects must be false", transport.client.followRedirects)
+        assertFalse("retryOnConnectionFailure must be false", transport.client.retryOnConnectionFailure)
         assertEquals(TelemetryBindingState.DISCONNECTED, transport.bindingState)
         assertEquals(TelemetryBindingState.DISCONNECTED, transport.telemetrySnapshot().bindingState)
     }
@@ -60,7 +51,7 @@ class HttpBoardEgressTransportTest {
     @Test
     fun nonHttpsEndpoint_failsClosed() {
         val transport = HttpBoardEgressTransport(
-            config = HttpBoardEgressTransport.EndpointConfig(baseUrl = "http://insecure.example.test"),
+            config = HttpBoardEgressTransport.EndpointConfig(baseUrl = "http://board.pathofphi.com"),
         )
         val result = transport.send(fakeEntry())
         assertTrue(result is EgressSendResult.TransportError)
@@ -69,45 +60,54 @@ class HttpBoardEgressTransportTest {
     }
 
     @Test
-    fun blankReceiptId_failsClosedWithMissingReceiptIdAndNeverFlipsLive() {
-        val client = fakeClient { chain ->
-            Response.Builder()
-                .request(chain.request())
-                .protocol(Protocol.HTTP_1_1)
-                .code(200)
-                .message("OK")
-                .header("Content-Type", "application/json")
-                .header("X-Receipt-Id", "   ")
-                .body("{\"ok\":true}".toResponseBody("application/json".toMediaType()))
-                .build()
-        }
+    fun unallowlistedHost_failsClosedWithHostNotAllowlisted() {
         val transport = HttpBoardEgressTransport(
-            config = HttpBoardEgressTransport.EndpointConfig(baseUrl = "https://agency.example.test"),
-            clientOverride = client,
+            config = HttpBoardEgressTransport.EndpointConfig(baseUrl = "https://evil.example.test"),
+            requestExecutor = { _, _, _ ->
+                throw AssertionError("requestExecutor must not be called for unallowlisted host")
+            },
+        )
+        val result = transport.send(fakeEntry())
+        assertTrue(result is EgressSendResult.TransportError)
+        val err = result as EgressSendResult.TransportError
+        assertTrue("Expected HOST_NOT_ALLOWLISTED, got ${err.message}", err.message.startsWith("HOST_NOT_ALLOWLISTED"))
+        assertEquals(TelemetryBindingState.DISCONNECTED, transport.bindingState)
+        assertEquals(EgressStatus.FAILED, err.entry.status)
+    }
+
+    @Test
+    fun blankReceiptId_failsClosedWithMissingReceiptIdAndNeverFlipsLive() {
+        val transport = HttpBoardEgressTransport(
+            config = HttpBoardEgressTransport.EndpointConfig(baseUrl = "https://board.pathofphi.com"),
+            requestExecutor = { _, _, _ ->
+                CfAccess.RawPostResult(
+                    code = 200,
+                    isRedirect = false,
+                    contentType = "application/json",
+                    receiptId = "   ",
+                )
+            },
         )
         val result = transport.send(fakeEntry())
         assertTrue(result is EgressSendResult.TransportError)
         val err = result as EgressSendResult.TransportError
         assertTrue("Expected MISSING_RECEIPT_ID, got ${err.message}", err.message.contains("MISSING_RECEIPT_ID"))
         assertEquals(TelemetryBindingState.DISCONNECTED, transport.bindingState)
-        assertEquals(EgressStatus.FAILED, err.entry?.status)
+        assertEquals(EgressStatus.FAILED, err.entry.status)
     }
 
     @Test
     fun cloudflareAccessHtmlRejection_failsClosedWithAccessRejected() {
-        val client = fakeClient { chain ->
-            Response.Builder()
-                .request(chain.request())
-                .protocol(Protocol.HTTP_1_1)
-                .code(200)
-                .message("OK")
-                .header("Content-Type", "text/html; charset=utf-8")
-                .body("<html>cloudflareaccess login</html>".toResponseBody("text/html".toMediaType()))
-                .build()
-        }
         val transport = HttpBoardEgressTransport(
-            config = HttpBoardEgressTransport.EndpointConfig(baseUrl = "https://agency.example.test"),
-            clientOverride = client,
+            config = HttpBoardEgressTransport.EndpointConfig(baseUrl = "https://board.pathofphi.com"),
+            requestExecutor = { _, _, _ ->
+                CfAccess.RawPostResult(
+                    code = 200,
+                    isRedirect = false,
+                    contentType = "text/html; charset=utf-8",
+                    receiptId = null,
+                )
+            },
         )
         val result = transport.send(fakeEntry())
         assertTrue(result is EgressSendResult.TransportError)
@@ -119,24 +119,22 @@ class HttpBoardEgressTransportTest {
     @Test
     fun timeoutAndIoErrors_scrubSensitiveTokens() {
         val secret = "sk-testsecretvalue1234567890"
-        val timeoutClient = fakeClient {
-            throw SocketTimeoutException("read timeout Authorization: Bearer $secret")
-        }
         val timeoutTransport = HttpBoardEgressTransport(
-            config = HttpBoardEgressTransport.EndpointConfig(baseUrl = "https://agency.example.test"),
-            clientOverride = timeoutClient,
+            config = HttpBoardEgressTransport.EndpointConfig(baseUrl = "https://board.pathofphi.com"),
+            requestExecutor = { _, _, _ ->
+                throw SocketTimeoutException("read timeout Authorization: Bearer $secret")
+            },
         )
         val tResult = timeoutTransport.send(fakeEntry()) as EgressSendResult.TransportError
         assertTrue(tResult.message.startsWith("TIMEOUT:"))
         assertFalse("Secret leaked: ${tResult.message}", tResult.message.contains(secret))
         assertTrue(tResult.message.contains("[REDACTED]"))
 
-        val ioClient = fakeClient {
-            throw IOException("CF-Access-Client-Secret: topsecretvalue123456")
-        }
         val ioTransport = HttpBoardEgressTransport(
-            config = HttpBoardEgressTransport.EndpointConfig(baseUrl = "https://agency.example.test"),
-            clientOverride = ioClient,
+            config = HttpBoardEgressTransport.EndpointConfig(baseUrl = "https://board.pathofphi.com"),
+            requestExecutor = { _, _, _ ->
+                throw IOException("CF-Access-Client-Secret: topsecretvalue123456")
+            },
         )
         val ioResult = ioTransport.send(fakeEntry()) as EgressSendResult.TransportError
         assertTrue(ioResult.message.startsWith("OFFLINE_IO:"))
@@ -146,20 +144,16 @@ class HttpBoardEgressTransportTest {
 
     @Test
     fun validReceiptId_acceptsAndFlipsLive() {
-        val client = fakeClient { chain ->
-            Response.Builder()
-                .request(chain.request())
-                .protocol(Protocol.HTTP_1_1)
-                .code(200)
-                .message("OK")
-                .header("Content-Type", "application/json")
-                .header("X-Receipt-Id", "rcpt-live-001")
-                .body("{\"ok\":true}".toResponseBody("application/json".toMediaType()))
-                .build()
-        }
         val transport = HttpBoardEgressTransport(
-            config = HttpBoardEgressTransport.EndpointConfig(baseUrl = "https://agency.example.test"),
-            clientOverride = client,
+            config = HttpBoardEgressTransport.EndpointConfig(baseUrl = "https://board.pathofphi.com"),
+            requestExecutor = { _, _, _ ->
+                CfAccess.RawPostResult(
+                    code = 200,
+                    isRedirect = false,
+                    contentType = "application/json",
+                    receiptId = "rcpt-live-001",
+                )
+            },
         )
         val result = transport.send(fakeEntry())
         assertTrue(result is EgressSendResult.Accepted)

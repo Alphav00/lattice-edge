@@ -3,8 +3,10 @@ package dev.lattice.edge.net
 import dev.lattice.edge.gate.GateFailure
 import dev.lattice.edge.gate.GateResult
 import dev.lattice.edge.gate.ZeroPlaceholderGate
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import java.util.concurrent.TimeUnit
 
@@ -85,13 +87,28 @@ object CfAccess {
      * (or, behind some proxies, an HTML login page on 2xx/401/403) instead of JSON or audio.
      * HTML on any other status, such as Cloudflare's 502/530 origin-down page, is not Access.
      */
+    data class RawPostResult(
+        val code: Int,
+        val isRedirect: Boolean,
+        val contentType: String,
+        val receiptId: String?,
+    )
+
+    fun isAccessRejection(code: Int, isRedirect: Boolean, contentType: String): Boolean =
+        isRedirect || ((code in 200..299 || code == 401 || code == 403) &&
+            contentType.startsWith("text/html"))
+
     fun isAccessRejection(r: Response): Boolean =
-        r.isRedirect || ((r.isSuccessful || r.code == 401 || r.code == 403) &&
-            r.header("Content-Type").orEmpty().startsWith("text/html"))
+        isAccessRejection(
+            code = r.code,
+            isRedirect = r.isRedirect,
+            contentType = r.header("Content-Type").orEmpty(),
+        )
 
     /**
      * OkHttp builder with the defaults every Access-routed client needs: redirects are never
-     * followed, because a redirect means Access wants an interactive login.
+     * followed (a redirect means Access wants an interactive login) and connection failures are
+     * never blindly auto-retried.
      */
     fun noRedirectClientBuilder(
         connectTimeoutMs: Long = 10_000,
@@ -102,4 +119,30 @@ object CfAccess {
         .readTimeout(readTimeoutMs, TimeUnit.MILLISECONDS)
         .callTimeout(callTimeoutMs, TimeUnit.MILLISECONDS)
         .followRedirects(false)
+        .retryOnConnectionFailure(false)
+
+    /** Executes an HTTP POST with a JSON body using [client], returning a pure-Kotlin summary. */
+    fun postJson(
+        client: OkHttpClient,
+        url: String,
+        bodyJson: String,
+        authHeader: Pair<String, String>?,
+    ): RawPostResult {
+        val body = bodyJson.toRequestBody("application/json; charset=utf-8".toMediaType())
+        val builder = Request.Builder()
+            .url(url)
+            .post(body)
+            .header("Content-Type", "application/json; charset=utf-8")
+        authHeader?.let { (k, v) ->
+            if (k.isNotBlank() && v.isNotBlank()) builder.header(k, v)
+        }
+        client.newCall(builder.build()).execute().use { response ->
+            return RawPostResult(
+                code = response.code,
+                isRedirect = response.isRedirect,
+                contentType = response.header("Content-Type").orEmpty(),
+                receiptId = response.header("X-Receipt-Id"),
+            )
+        }
+    }
 }
