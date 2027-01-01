@@ -210,10 +210,10 @@ class McpPortalClient internal constructor(
         return withContext(Dispatchers.IO) {
             runCatching {
                 client.newCall(requestBuilder.build()).execute().use { response ->
-                    val contentType = response.header("Content-Type").orEmpty().lowercase()
-                    val isSupportedContentType = contentType.isEmpty() ||
-                        contentType.contains("application/json") ||
-                        contentType.contains("text/event-stream")
+                    val rawContentType = response.header("Content-Type").orEmpty()
+                    val mediaType = rawContentType.substringBefore(';').trim().lowercase()
+                    val isSupportedContentType = mediaType == "application/json" ||
+                        mediaType == "text/event-stream"
                     when {
                         CfAccess.isAccessRejection(response) -> McpDispatchResult.NotVerified(
                             reason = "Cloudflare Access rejected request",
@@ -224,7 +224,7 @@ class McpPortalClient internal constructor(
                             statusCode = response.code,
                         )
                         !isSupportedContentType -> McpDispatchResult.NotVerified(
-                            reason = "Malformed MCP response content-type: $contentType",
+                            reason = "Malformed MCP response content-type: ${mediaType.ifEmpty { "missing" }}",
                             statusCode = response.code,
                         )
                         else -> McpDispatchResult.Delivered(
@@ -236,7 +236,7 @@ class McpPortalClient internal constructor(
                 }
             }.getOrElse { err ->
                 McpDispatchResult.NotVerified(
-                    reason = err.message ?: "MCP transport failure",
+                    reason = scrubSensitive(err.message ?: "MCP transport failure"),
                 )
             }
         }
@@ -251,6 +251,14 @@ class McpPortalClient internal constructor(
     companion object {
         private val LOOPBACK_HOSTS = setOf("localhost", "127.0.0.1", "::1")
         private val SHA256_12_REGEX = Regex("^[0-9a-f]{12}$")
+        private val SECRET_VALUE_REGEX = Regex(
+            """(?i)(CF-Access-Client-Secret\s*[:=]\s*|Authorization\s*[:=]\s*Bearer\s+)([^\s,;"']+)"""
+        )
+        private val TOKEN_LITERAL_REGEX = Regex("""\b(ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9_\-]{16,})\b""")
+
+        internal fun scrubSensitive(raw: String): String =
+            raw.replace(SECRET_VALUE_REGEX, "$1[REDACTED]")
+                .replace(TOKEN_LITERAL_REGEX, "[REDACTED]")
         const val DEFAULT_CLOUDFLARE_PORTAL_URL = "https://lattice.pathofphi.com/mcp"
         const val RPC_WAIT_TIMEOUT_MS = 1_500L
         const val HTTP_TIMEOUT_MS = 10_000L
